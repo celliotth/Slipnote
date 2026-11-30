@@ -2,6 +2,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { jsonError, jsonOk } from "@/lib/api";
 import { requireApiAuth } from "@/lib/auth/guard";
+import { applyRecurringResets } from "@/lib/todos/apply-recurrence";
 
 const schema = z.object({
   listId: z.string(),
@@ -30,4 +31,61 @@ export async function POST(req: Request) {
     },
   });
   return jsonOk({ item });
+}
+
+/** Flat household items for Open / Done / All inbox view */
+export async function GET(req: Request) {
+  const auth = await requireApiAuth();
+  if ("error" in auth && auth.error) return auth.error;
+  await applyRecurringResets(auth.session!.householdId);
+
+  const url = new URL(req.url);
+  const filter = url.searchParams.get("filter") ?? "all";
+
+  const whereBase = { list: { householdId: auth.session!.householdId } };
+  const where =
+    filter === "open"
+      ? { ...whereBase, done: false }
+      : filter === "done"
+        ? { ...whereBase, done: true }
+        : whereBase;
+
+  const items = await prisma.todoItem.findMany({
+    where,
+    include: {
+      list: { select: { id: true, title: true } },
+      completions: {
+        orderBy: { completedAt: "desc" },
+        take: 1,
+        include: { user: { select: { name: true } } },
+      },
+    },
+    orderBy: [{ done: "asc" }, { dueAt: "asc" }, { createdAt: "desc" }],
+  });
+
+  const counts = {
+    open: await prisma.todoItem.count({ where: { ...whereBase, done: false } }),
+    done: await prisma.todoItem.count({ where: { ...whereBase, done: true } }),
+    all: await prisma.todoItem.count({ where: whereBase }),
+  };
+
+  return jsonOk({
+    counts,
+    items: items.map((item) => ({
+      id: item.id,
+      title: item.title,
+      done: item.done,
+      dueAt: item.dueAt,
+      doneAt: item.doneAt,
+      streak: item.streak,
+      recurring: item.recurring,
+      listId: item.list.id,
+      listTitle: item.list.title,
+      completedBy:
+        item.done && item.completions[0]?.user?.name
+          ? item.completions[0].user.name
+          : null,
+      completedAt: item.completions[0]?.completedAt ?? item.doneAt,
+    })),
+  });
 }

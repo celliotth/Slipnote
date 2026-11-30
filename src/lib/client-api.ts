@@ -40,6 +40,12 @@ export const clientApi = {
       body: JSON.stringify({ currentPassword, newPassword }),
     }),
   todos: () => api<{ lists: TodoListWire[] }>("/api/todos"),
+  inbox: (filter: "open" | "done" | "all") =>
+    api<{ counts: InboxCountsWire; items: InboxItemWire[] }>(
+      `/api/todos/items?filter=${filter}`,
+    ),
+  notesFeed: (q?: string) =>
+    api<{ notes: NoteFeedWire[] }>(`/api/notes${q ? `?q=${encodeURIComponent(q)}` : ""}`),
   createList: (title: string) =>
     api<{ list: { id: string; title: string } }>("/api/todos", {
       method: "POST",
@@ -120,6 +126,35 @@ export const clientApi = {
       body: JSON.stringify(body),
     }),
 };
+
+export interface InboxCountsWire {
+  open: number;
+  done: number;
+  all: number;
+}
+
+export interface InboxItemWire {
+  id: string;
+  title: string;
+  done: boolean;
+  dueAt: string | null;
+  doneAt: string | null;
+  listId: string;
+  listTitle: string;
+  completedBy: string | null;
+  completedAt: string | null;
+  streak: number;
+  recurring: string | null;
+}
+
+export interface NoteFeedWire {
+  id: string;
+  title: string | null;
+  body: string;
+  template: string;
+  createdAt: string;
+  author: { id: string; name: string; email: string };
+}
 
 export interface TodoItemWire {
   id: string;

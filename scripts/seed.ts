@@ -4,19 +4,37 @@ import bcrypt from "bcryptjs";
 
 const prisma = new PrismaClient();
 
+const ACCOUNTS = [
+  { email: "owner@home.local", name: "Owner", role: "Owner" },
+  { email: "partner@home.local", name: "Partner", role: "Partner (wife)" },
+] as const;
+
 function resolveSeedPassword(): string {
   const fromEnv = process.env.SLIPNOTE_SEED_PASSWORD?.trim();
   if (fromEnv) return fromEnv;
-  const generated = crypto.randomBytes(18).toString("base64url");
+  return crypto.randomBytes(18).toString("base64url");
+}
+
+function printSignInBanner(password: string) {
+  const publicUrl = process.env.SLIPNOTE_PUBLIC_URL?.trim();
   console.log("");
-  console.log("═".repeat(60));
-  console.log("SLIPNOTE FIRST-RUN LOGIN PASSWORD (shown once — save it now)");
-  console.log(`  owner@home.local  /  partner@home.local`);
-  console.log(`  Password: ${generated}`);
-  console.log("Each user must change this password on first login.");
-  console.log("═".repeat(60));
+  console.log("═".repeat(62));
+  console.log("  SLIPNOTE — household sign-in (save this; shown once)");
+  console.log("═".repeat(62));
+  for (const u of ACCOUNTS) {
+    console.log(`  ${u.role}`);
+    console.log(`    Email:    ${u.email}`);
+    console.log(`    Password: ${password}`);
+    console.log("");
+  }
+  console.log("  First login requires a new password (each person).");
+  if (publicUrl) {
+    console.log(`  App URL (share with partner): ${publicUrl}`);
+  } else {
+    console.log("  Tip: set SLIPNOTE_PUBLIC_URL in .env for tunnel/PWA links.");
+  }
+  console.log("═".repeat(62));
   console.log("");
-  return generated;
 }
 
 async function main() {
@@ -30,12 +48,10 @@ async function main() {
   if (plainPassword === "changeme") {
     throw new Error("Refusing to seed with password 'changeme'. Set SLIPNOTE_SEED_PASSWORD.");
   }
+
   const passwordHash = await bcrypt.hash(plainPassword, 12);
 
-  for (const u of [
-    { email: "owner@home.local", name: "Owner" },
-    { email: "partner@home.local", name: "Partner" },
-  ]) {
+  for (const u of ACCOUNTS) {
     await prisma.user.upsert({
       where: { email: u.email },
       update: {},
@@ -48,6 +64,8 @@ async function main() {
       },
     });
   }
+
+  printSignInBanner(plainPassword);
 
   const list = await prisma.todoList.upsert({
     where: { id: "seed-list" },

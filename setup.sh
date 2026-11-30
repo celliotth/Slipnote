@@ -18,11 +18,15 @@ POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
 SLIPNOTE_SESSION_SECRET=${SESSION_SECRET}
 SLIPNOTE_HTTP_PORT=43123
 SLIPNOTE_SEED_PRINTER_HOST=192.168.1.50
+# SLIPNOTE_PUBLIC_URL=https://slipnote.yourdomain.com
 # SLIPNOTE_SEED_PASSWORD=   # optional; if unset a random password prints during seed
 # CLOUDFLARE_TUNNEL_TOKEN=
 EOF
   echo "Wrote .env"
 fi
+
+# shellcheck disable=SC1091
+set -a && source .env && set +a
 
 echo "Building and starting Slipnote (Postgres + app + print worker)…"
 docker compose up -d --build
@@ -38,15 +42,30 @@ done
 echo "Running migrations…"
 docker compose exec -T app npx prisma migrate deploy
 
-echo "Seeding household (watch for one-time password in output below)…"
+echo "Seeding household (sign-in details below)…"
 docker compose exec -T app npm run db:seed
 
 HOST_IP="$(hostname -I 2>/dev/null | awk '{print $1}' || echo '127.0.0.1')"
-PORT="$(grep -E '^SLIPNOTE_HTTP_PORT=' .env | cut -d= -f2 || echo 43123)"
+PORT="${SLIPNOTE_HTTP_PORT:-43123}"
+PUBLIC="${SLIPNOTE_PUBLIC_URL:-}"
+
 echo ""
-echo "Slipnote is up: http://${HOST_IP}:${PORT:-43123}"
+echo "══════════════════════════════════════════════════════════════"
+echo "  Slipnote is running"
+if [[ -n "$PUBLIC" ]]; then
+  echo "  Share with your partner: ${PUBLIC}"
+  echo "  (PWA + manifest use this URL)"
+else
+  echo "  LAN: http://${HOST_IP}:${PORT}"
+  echo "  Set SLIPNOTE_PUBLIC_URL in .env when using Cloudflare Tunnel."
+fi
+echo ""
+echo "  Partner sign-in:"
+echo "    Email:    partner@home.local"
+echo "    Password: see seed output above (same as owner until changed)"
+echo "  On her phone: open the URL → Sign in → Add to Home Screen banner"
+echo "══════════════════════════════════════════════════════════════"
+echo ""
 echo "Voice (optional): docker compose --profile whisper up -d"
-echo "  then set SLIPNOTE_TRANSCRIBE_URL=http://whisper:9000/v1 in .env and restart app"
-echo "LLM structuring (optional): docker compose --profile ollama up -d"
-echo "  SLIPNOTE_LLM_ENABLED=true, pull model: docker compose exec ollama ollama pull llama3.2:3b"
-echo "Tunnel: set CLOUDFLARE_TUNNEL_TOKEN in .env then: docker compose --profile tunnel up -d"
+echo "LLM (optional): docker compose --profile ollama up -d"
+echo "Tunnel: docker compose --profile tunnel up -d"

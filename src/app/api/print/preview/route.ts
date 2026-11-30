@@ -44,6 +44,11 @@ const schema = z.discriminatedUnion("kind", [
     printerId: z.string().optional(),
   }),
   z.object({
+    kind: z.literal("note-reprint"),
+    noteId: z.string(),
+    printerId: z.string().optional(),
+  }),
+  z.object({
     kind: z.literal("note"),
     template: z.enum(["love", "reminder", "shopping"]),
     title: z.string().optional(),
@@ -78,6 +83,17 @@ export async function POST(req: Request) {
   let receipt;
   if (parsed.data.kind === "test") {
     receipt = formatTestReceipt(columns);
+  } else if (parsed.data.kind === "note-reprint") {
+    const note = await prisma.note.findFirst({
+      where: { id: parsed.data.noteId, householdId },
+    });
+    if (!note) return jsonError("Note not found", 404);
+    receipt = await formatNoteReceipt({
+      template: note.template as "love" | "reminder" | "shopping",
+      title: note.title,
+      body: note.body,
+      columns,
+    });
   } else if (parsed.data.kind === "note") {
     const logoImage = parsed.data.logoBase64
       ? await logoBase64ToBitonal(parsed.data.logoBase64, Math.min(columns * 8, 384))

@@ -52,7 +52,20 @@ If you omit `SLIPNOTE_SEED_PASSWORD`, the **one-time household password** is pri
 
 Logins: `owner@home.local` and `partner@home.local` → **forced password change** on first sign-in.
 
-Open `http://<server-ip>:43123` — add to home screen on phones.
+Open `http://<server-ip>:43123` — or your `SLIPNOTE_PUBLIC_URL` when using a tunnel.
+
+### Getting your partner set up
+
+1. Run `./setup.sh` and **save the seed log** — it lists **Owner** and **Partner** emails with the one-time password.
+2. Set `SLIPNOTE_PUBLIC_URL=https://your-tunnel-host` in `.env` before seed (or update and restart) so links and the PWA manifest match what she bookmarks.
+3. On her phone, open that URL in **Safari** (iOS) or **Chrome** (Android), sign in as `partner@home.local`, and set a new password when prompted.
+4. Follow the **Add to Home Screen** banner at the top of the app.
+5. She can use **Voice**, **Feed** (shared notes), and **Inbox** (open/done items across all lists).
+
+| Account | Email |
+|---------|--------|
+| Owner | `owner@home.local` |
+| Partner | `partner@home.local` |
 
 ### Lighter Pi profile (SQLite, no Postgres container)
 
