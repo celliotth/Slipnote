@@ -20,6 +20,7 @@ const createSchema = z.object({
   port: z.number().int().min(1).max(65535).default(9100),
   paperWidthMm: z.union([z.literal(58), z.literal(80)]),
   columns: z.number().int().min(24).max(64).optional(),
+  role: z.enum(["DEFAULT", "KITCHEN", "OFFICE"]).optional(),
 });
 
 export async function POST(req: Request) {
@@ -39,6 +40,7 @@ export async function POST(req: Request) {
       port: parsed.data.port,
       paperWidthMm: parsed.data.paperWidthMm,
       columns,
+      role: parsed.data.role ?? "DEFAULT",
     },
   });
   return jsonOk({ printer });

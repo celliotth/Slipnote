@@ -19,6 +19,8 @@ const patchSchema = z.object({
   quoteEnabled: z.boolean().optional(),
   verseEnabled: z.boolean().optional(),
   verseBundle: z.enum(["KJV", "WEB"]).optional(),
+  theme: z.enum(["warm", "slate", "forest"]).optional(),
+  setupCompleted: z.boolean().optional(),
 });
 
 export async function GET() {
@@ -39,6 +41,8 @@ export async function GET() {
       quoteEnabled: true,
       verseEnabled: true,
       verseBundle: true,
+      theme: true,
+      setupCompleted: true,
       name: true,
     },
   });
@@ -68,6 +72,8 @@ export async function PATCH(req: Request) {
       quoteEnabled: true,
       verseEnabled: true,
       verseBundle: true,
+      theme: true,
+      setupCompleted: true,
       name: true,
     },
   });

@@ -9,6 +9,7 @@ const patchSchema = z.object({
   port: z.number().int().min(1).max(65535).optional(),
   enabled: z.boolean().optional(),
   lowPaperThreshold: z.number().int().min(1).max(1_000_000).nullable().optional(),
+  role: z.enum(["DEFAULT", "KITCHEN", "OFFICE"]).optional(),
 });
 
 type Params = { params: Promise<{ id: string }> };

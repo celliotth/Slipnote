@@ -223,6 +223,36 @@ Static UI screenshot (no DB): `http://localhost:43123/demo`
 - Login rate limiting by email + IP
 - Print enqueue requires session
 
+## Printer health, morning slip, and household extras
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `SLIPNOTE_PRINTER_HEALTH_INTERVAL_MS` | `120000` | Worker ESC/POS health poll interval |
+| Household settings API | — | `weatherEnabled` + lat/lon (Open-Meteo), `quoteEnabled`, `verseEnabled` (`KJV` / `WEB`) |
+
+## Inbound email / SMS to print (optional, off by default)
+
+| Variable | Purpose |
+|----------|---------|
+| `SLIPNOTE_INBOUND_EMAIL_ENABLED` | Set `true` to expose `POST /api/inbound/mailgun` |
+| `SLIPNOTE_INBOUND_SMS_ENABLED` | Set `true` to expose `POST /api/inbound/twilio` |
+| `SLIPNOTE_INBOUND_DEFAULT_HOUSEHOLD` | Household id when webhooks lack routing metadata |
+
+Configure allowlists and rotate encrypted webhook secrets via **Settings** → inbound config API (`/api/inbound/config`). Rate limit: **30 requests/minute/IP** on inbound routes; guest and integration tokens use per-token limits (**30–60/min**).
+
+## Integrations (Siri / Home Assistant)
+
+- Mint hashed API tokens (`print_note`, `print_today`, `add_todo`) at `/api/integrations/tokens`.
+- Call `POST /api/integrations/v1/*` with `Authorization: Bearer slip_…`.
+- Examples: `docs/shortcuts/print-note.shortcut.md`, `docs/home-assistant/rest-print-today.yaml`.
+
+## Guest links & multi-printer routing
+
+- **Guest links** — time-limited hashed tokens; `POST /api/guest/print` (**30/min** per link).
+- **Printer roles** — `DEFAULT`, `KITCHEN`, `OFFICE`; shopping slips auto-route to `KITCHEN` when set.
+- **Setup wizard** — `/setup` scans subnet prefix on port **9100** (max **64** hosts per scan).
+- Household **theme** (`warm` / `slate` / `forest`) via settings API.
+
 ## v1 limits
 
 - Multi-household schema; seed creates one home

@@ -9,8 +9,9 @@ import {
 } from "@slipnote/print-engine";
 import { appConfig } from "@/config/app";
 import { prisma } from "@/lib/db";
-import { PrintJobStatus } from "@prisma/client";
+import { PrintJobStatus, type PrinterRole } from "@prisma/client";
 import { incrementPaperUsage } from "./printer-health";
+import { resolvePrinterIdByRole } from "@/lib/printers/resolve-role";
 
 const PAYLOAD_DIR = process.env.SLIPNOTE_PRINT_PAYLOAD_DIR ?? "/data/print-jobs";
 
@@ -19,7 +20,7 @@ export async function enqueueReceipt(
   printerId: string | null,
   label: string,
   receipt: ReceiptBuildResult,
-  options?: { ephemeral?: boolean },
+  options?: { ephemeral?: boolean; printerRole?: PrinterRole },
 ): Promise<string> {
   const payload = receiptToEscPos(receipt);
   await fs.mkdir(PAYLOAD_DIR, { recursive: true });
@@ -27,11 +28,19 @@ export async function enqueueReceipt(
   const payloadPath = path.join(PAYLOAD_DIR, `${jobId}.bin`);
   await fs.writeFile(payloadPath, payload);
 
+  let resolvedPrinterId = printerId;
+  if (!resolvedPrinterId && options?.printerRole) {
+    resolvedPrinterId = await resolvePrinterIdByRole(householdId, options.printerRole);
+  }
+  if (!resolvedPrinterId && /shopping/i.test(label)) {
+    resolvedPrinterId = await resolvePrinterIdByRole(householdId, "KITCHEN");
+  }
+
   const job = await prisma.printJob.create({
     data: {
       id: jobId,
       householdId,
-      printerId: printerId ?? undefined,
+      printerId: resolvedPrinterId ?? undefined,
       label,
       payloadPath,
       status: PrintJobStatus.QUEUED,

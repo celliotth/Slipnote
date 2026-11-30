@@ -283,6 +283,11 @@ export const clientApi = {
     ),
   saveMealWeek: (body: Record<string, unknown>) =>
     api<{ week: unknown }>("/api/meals/week", { method: "PUT", body: JSON.stringify(body) }),
+  setupScan: (subnetPrefix: string) =>
+    api<{ hosts: string[]; port: number }>("/api/setup/scan", {
+      method: "POST",
+      body: JSON.stringify({ subnetPrefix, maxHosts: 32 }),
+    }),
   scheduledNotes: () =>
     api<{ notes: unknown[] }>("/api/scheduled-notes"),
   createScheduledNote: (body: Record<string, unknown>) =>

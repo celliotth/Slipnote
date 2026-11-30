@@ -23,6 +23,8 @@ model Household {
   quoteEnabled   Boolean @default(false)
   verseEnabled   Boolean @default(false)
   verseBundle    String  @default("KJV")
+  theme          String  @default("warm")
+  setupCompleted Boolean @default(false)
   createdAt DateTime @default(now())
   users     User[]
   lists     TodoList[]
@@ -32,6 +34,12 @@ model Household {
   dailyPrintLogs DailyPrintLog[]
   children      ChildProfile[]
   chores        ChoreAssignment[]
+  mealWeeks     MealPlanWeek[]
+  escalationRules TodoEscalationRule[]
+  inboundEmail  InboundEmailConfig?
+  inboundSms    InboundSmsConfig?
+  apiTokens     ApiToken[]
+  guestLinks    GuestLink[]
 }
 
 model DailyPrintLog {
@@ -100,6 +108,7 @@ model User {
   scheduledNotes ScheduledNote[]
   scheduledNotesToReceive ScheduledNote[] @relation("ScheduledNoteRecipient")
   choreCompletions ChoreCompletion[]
+  apiTokens        ApiToken[]
 }
 
 model ChildProfile {
@@ -268,6 +277,7 @@ model TodoList {
   sortOrder   Int        @default(0)
   createdAt   DateTime   @default(now())
   items       TodoItem[]
+  escalationRules TodoEscalationRule[]
 
   @@index([householdId, kind])
 }
@@ -288,6 +298,7 @@ model TodoItem {
   shoppingAisle String?
   createdAt   DateTime   @default(now())
   completions TodoCompletion[]
+  escalationRules TodoEscalationRule[]
 }
 
 model TodoCompletion {
@@ -312,6 +323,12 @@ model Note {
   createdAt   DateTime  @default(now())
 }
 
+enum PrinterRole {
+  DEFAULT
+  KITCHEN
+  OFFICE
+}
+
 model Printer {
   id          String    @id @default(cuid())
   householdId String
@@ -322,6 +339,7 @@ model Printer {
   paperWidthMm Int      @default(80)
   columns     Int       @default(48)
   enabled     Boolean   @default(true)
+  role        PrinterRole @default(DEFAULT)
   statusOffline Boolean @default(false)
   statusPaperOut Boolean @default(false)
   statusPaperLow Boolean @default(false)
@@ -377,6 +395,97 @@ model ScheduledNoteFire {
   firedAt         DateTime      @default(now())
 
   @@unique([scheduledNoteId, fireKey])
+}
+
+model MealPlanWeek {
+  id          String   @id @default(cuid())
+  householdId String
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  weekStart   String
+  dinnerMon   String   @default("")
+  dinnerTue   String   @default("")
+  dinnerWed   String   @default("")
+  dinnerThu   String   @default("")
+  dinnerFri   String   @default("")
+  dinnerSat   String   @default("")
+  dinnerSun   String   @default("")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([householdId, weekStart])
+}
+
+model TodoEscalationRule {
+  id          String   @id @default(cuid())
+  householdId String
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  todoItemId  String?
+  todoItem    TodoItem? @relation(fields: [todoItemId], references: [id], onDelete: Cascade)
+  listId      String?
+  list        TodoList? @relation(fields: [listId], references: [id], onDelete: Cascade)
+  localTime   String   @default("18:00")
+  doPrint     Boolean  @default(true)
+  doPush      Boolean  @default(true)
+  enabled     Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  fires       TodoEscalationFire[]
+
+  @@index([householdId, enabled])
+}
+
+model TodoEscalationFire {
+  id        String   @id @default(cuid())
+  ruleId    String
+  rule      TodoEscalationRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  fireKey   String
+  firedAt   DateTime @default(now())
+
+  @@unique([ruleId, fireKey])
+}
+
+model InboundEmailConfig {
+  householdId            String   @id
+  household              Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  enabled                Boolean  @default(false)
+  webhookSecretCiphertext String
+  allowlist              String   @default("")
+  updatedAt              DateTime @updatedAt
+}
+
+model InboundSmsConfig {
+  householdId            String   @id
+  household              Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  enabled                Boolean  @default(false)
+  webhookSecretCiphertext String
+  allowlist              String   @default("")
+  updatedAt              DateTime @updatedAt
+}
+
+model ApiToken {
+  id          String   @id @default(cuid())
+  householdId String
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  userId      String?
+  user        User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  label       String
+  tokenHash   String   @unique
+  scopes      String
+  lastUsedAt  DateTime?
+  createdAt   DateTime @default(now())
+
+  @@index([householdId])
+}
+
+model GuestLink {
+  id          String   @id @default(cuid())
+  householdId String
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  label       String   @default("Guest")
+  tokenHash   String   @unique
+  expiresAt   DateTime
+  createdAt   DateTime @default(now())
+
+  @@index([householdId])
 }
 
 model PrintJob {
