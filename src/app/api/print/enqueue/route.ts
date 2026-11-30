@@ -8,6 +8,11 @@ const schema = z.object({
   label: z.string().min(1).max(120),
   printerId: z.string().optional(),
   receipt: z.object({
+    document: z.object({
+      blocks: z.array(z.unknown()),
+      columns: z.number(),
+      title: z.string(),
+    }),
     displayLines: z.array(z.string()),
     columns: z.number(),
     title: z.string(),

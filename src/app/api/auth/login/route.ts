@@ -39,7 +39,12 @@ export async function POST(req: Request) {
   await session.save();
 
   return jsonOk({
-    user: { id: user!.id, name: user!.name, email: user!.email },
+    user: {
+      id: user!.id,
+      name: user!.name,
+      email: user!.email,
+      mustChangePassword: user!.mustChangePassword,
+    },
     csrfToken,
   });
 }

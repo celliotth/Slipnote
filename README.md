@@ -37,24 +37,31 @@ Likely paths (not shipped in v1):
 
 Build multi-arch images today with `docker-bake.hcl` (`linux/amd64`, `linux/arm64`, `linux/arm/v7`).
 
-## Quick start (any Docker host)
+## Quick start (Unraid / any Docker host)
+
+**Origin repo:** `https://origin.cursor.com/git/celliotth/tmp-b2df4941f3c9aed3.git`
 
 ```bash
-cp .env.example .env
-# Edit: SLIPNOTE_SESSION_SECRET (32+ random chars), POSTGRES_PASSWORD, printer IP for seed
-
-docker compose up -d --build
-docker compose exec app npx prisma migrate deploy
-docker compose exec app npm run db:seed
+git clone https://origin.cursor.com/git/celliotth/tmp-b2df4941f3c9aed3.git slipnote
+cd slipnote
+./setup.sh
 ```
+
+`setup.sh` creates `.env` with strong secrets, builds Compose, migrates, and seeds.  
+If you omit `SLIPNOTE_SEED_PASSWORD`, the **one-time household password** is printed in the seed logs — save it.
+
+Logins: `owner@home.local` and `partner@home.local` → **forced password change** on first sign-in.
 
 Open `http://<server-ip>:43123` — add to home screen on phones.
 
-Default seed users (change password via env):
+### Lighter Pi profile (SQLite, no Postgres container)
 
-- `owner@home.local`
-- `partner@home.local`
-- Password: `changeme` (or `SLIPNOTE_SEED_PASSWORD`)
+```bash
+docker compose -f docker-compose.sqlite.yml up -d --build
+docker compose -f docker-compose.sqlite.yml exec app npm run db:seed
+```
+
+Uses `prisma/schema.sqlite.prisma` + `file:/data/slipnote.db` on the shared volume.
 
 ### Printer setup
 
@@ -122,10 +129,9 @@ Static UI screenshot (no DB): `http://localhost:43123/demo`
 
 ## v1 limits
 
-- QR / logo on notes: preview placeholder (full 1-bit GS v 0 raster not yet wired)
 - Multi-household schema; seed creates one home
 - Remote print agent: interface only
-- Recurring field stored; no cron expansion yet
+- SQLite profile uses `db push` (not full migration parity with Postgres)
 
 ## Tests
 

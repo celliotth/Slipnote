@@ -1,7 +1,23 @@
+import crypto from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import bcrypt from "bcryptjs";
 
 const prisma = new PrismaClient();
+
+function resolveSeedPassword(): string {
+  const fromEnv = process.env.SLIPNOTE_SEED_PASSWORD?.trim();
+  if (fromEnv) return fromEnv;
+  const generated = crypto.randomBytes(18).toString("base64url");
+  console.log("");
+  console.log("═".repeat(60));
+  console.log("SLIPNOTE FIRST-RUN LOGIN PASSWORD (shown once — save it now)");
+  console.log(`  owner@home.local  /  partner@home.local`);
+  console.log(`  Password: ${generated}`);
+  console.log("Each user must change this password on first login.");
+  console.log("═".repeat(60));
+  console.log("");
+  return generated;
+}
 
 async function main() {
   const household = await prisma.household.upsert({
@@ -10,7 +26,11 @@ async function main() {
     create: { id: "seed-household", name: "Home" },
   });
 
-  const passwordHash = await bcrypt.hash(process.env.SLIPNOTE_SEED_PASSWORD ?? "changeme", 12);
+  const plainPassword = resolveSeedPassword();
+  if (plainPassword === "changeme") {
+    throw new Error("Refusing to seed with password 'changeme'. Set SLIPNOTE_SEED_PASSWORD.");
+  }
+  const passwordHash = await bcrypt.hash(plainPassword, 12);
 
   for (const u of [
     { email: "owner@home.local", name: "Owner" },
@@ -23,6 +43,7 @@ async function main() {
         email: u.email,
         name: u.name,
         passwordHash,
+        mustChangePassword: true,
         householdId: household.id,
       },
     });
@@ -46,6 +67,7 @@ async function main() {
       listId: list.id,
       title: "Try a test print",
       dueAt: new Date(),
+      recurring: "daily",
     },
   });
 
@@ -63,8 +85,7 @@ async function main() {
     },
   });
 
-  console.log("Seed complete. Logins: owner@home.local / partner@home.local");
-  console.log("Default password:", process.env.SLIPNOTE_SEED_PASSWORD ?? "changeme");
+  console.log("Seed complete.");
 }
 
 main()

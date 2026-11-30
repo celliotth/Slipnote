@@ -8,7 +8,13 @@ export async function GET() {
 
   const user = await prisma.user.findUnique({
     where: { id: auth.session!.userId },
-    select: { id: true, name: true, email: true, householdId: true },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      householdId: true,
+      mustChangePassword: true,
+    },
   });
   if (!user) return jsonError("User not found", 404);
   return jsonOk({ user, csrfToken: auth.session!.csrfToken });

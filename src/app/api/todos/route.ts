@@ -2,10 +2,12 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { jsonError, jsonOk } from "@/lib/api";
 import { requireApiAuth } from "@/lib/auth/guard";
+import { applyRecurringResets } from "@/lib/todos/apply-recurrence";
 
 export async function GET() {
   const auth = await requireApiAuth();
   if ("error" in auth && auth.error) return auth.error;
+  await applyRecurringResets(auth.session!.householdId);
   const lists = await prisma.todoList.findMany({
     where: { householdId: auth.session!.householdId },
     include: {

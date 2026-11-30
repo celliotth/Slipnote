@@ -24,6 +24,7 @@ model User {
   email        String    @unique
   name         String
   passwordHash String
+  mustChangePassword Boolean @default(false)
   householdId  String
   household    Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
   createdAt    DateTime  @default(now())

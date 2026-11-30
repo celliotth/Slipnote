@@ -3,12 +3,13 @@ import {
   formatNoteReceipt,
   formatTodoItemReceipt,
   formatTestReceipt,
-  receiptToPreviewLines,
+  receiptToPreviewItems,
 } from "@slipnote/print-engine";
 import { prisma } from "@/lib/db";
 import { jsonError, jsonOk } from "@/lib/api";
 import { requireApiAuth } from "@/lib/auth/guard";
 import { defaultColumnsForWidth } from "@slipnote/config";
+import { logoBase64ToBitonal } from "@/lib/image/bitonal";
 
 const schema = z.discriminatedUnion("kind", [
   z.object({
@@ -35,6 +36,7 @@ const schema = z.discriminatedUnion("kind", [
     title: z.string().optional(),
     body: z.string(),
     qrPayload: z.string().optional(),
+    logoBase64: z.string().max(1_500_000).optional(),
     printerId: z.string().optional(),
   }),
 ]);
@@ -64,12 +66,16 @@ export async function POST(req: Request) {
   if (parsed.data.kind === "test") {
     receipt = formatTestReceipt(columns);
   } else if (parsed.data.kind === "note") {
-    receipt = formatNoteReceipt({
+    const logoImage = parsed.data.logoBase64
+      ? await logoBase64ToBitonal(parsed.data.logoBase64, Math.min(columns * 8, 384))
+      : null;
+    receipt = await formatNoteReceipt({
       template: parsed.data.template,
       title: parsed.data.title,
       body: parsed.data.body,
       columns,
       qrPayload: parsed.data.qrPayload,
+      logoImage,
     });
   } else if (parsed.data.kind === "item") {
     const item = await prisma.todoItem.findFirst({
@@ -118,7 +124,7 @@ export async function POST(req: Request) {
 
   return jsonOk({
     columns,
-    preview: receiptToPreviewLines(receipt),
+    previewItems: receiptToPreviewItems(receipt),
     receipt,
   });
 }

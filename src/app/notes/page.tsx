@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { ReceiptPreview } from "@/components/ReceiptPreview";
-import { clientApi, type PreviewLineWire } from "@/lib/client-api";
+import { clientApi, type PreviewItemWire } from "@/lib/client-api";
 
 const templates = [
   { id: "love" as const, label: "Love Note" },
@@ -16,7 +16,8 @@ export default function NotesPage() {
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [qr, setQr] = useState("");
-  const [preview, setPreview] = useState<PreviewLineWire[] | null>(null);
+  const [logoData, setLogoData] = useState<string | null>(null);
+  const [preview, setPreview] = useState<PreviewItemWire[] | null>(null);
   const [columns, setColumns] = useState(48);
   const [receipt, setReceipt] = useState<unknown>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -28,8 +29,9 @@ export default function NotesPage() {
       title: title || undefined,
       body,
       qrPayload: qr || undefined,
+      logoBase64: logoData ?? undefined,
     });
-    setPreview(res.preview);
+    setPreview(res.previewItems);
     setColumns(res.columns);
     setReceipt(res.receipt);
   }
@@ -92,6 +94,21 @@ export default function NotesPage() {
           value={qr}
           onChange={(e) => setQr(e.target.value)}
         />
+        <label className="block text-sm text-stone-400">
+          Logo image (optional, dithered on print)
+          <input
+            type="file"
+            accept="image/*"
+            className="mt-1 w-full text-xs"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (!file) return;
+              const reader = new FileReader();
+              reader.onload = () => setLogoData(String(reader.result));
+              reader.readAsDataURL(file);
+            }}
+          />
+        </label>
       </div>
 
       <div className="mt-4 flex gap-2">
@@ -115,7 +132,7 @@ export default function NotesPage() {
 
       {preview ? (
         <div className="mt-6">
-          <ReceiptPreview lines={preview} columns={columns} />
+          <ReceiptPreview items={preview} columns={columns} />
         </div>
       ) : null}
     </div>

@@ -7,7 +7,7 @@ const schema = z.object({
   listId: z.string(),
   title: z.string().min(1).max(200),
   dueAt: z.string().datetime().optional().nullable(),
-  recurring: z.string().max(32).optional().nullable(),
+  recurring: z.enum(["daily", "weekly", "monthly"]).optional().nullable(),
 });
 
 export async function POST(req: Request) {

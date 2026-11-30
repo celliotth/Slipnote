@@ -1,0 +1,38 @@
+# Lighter Pi profile: no Postgres container — SQLite file on slipnote_data volume.
+# Usage: docker compose -f docker-compose.sqlite.yml up -d --build
+# Note: first boot runs prisma generate with schema.sqlite.prisma inside the entrypoint.
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: slipnote/app:local
+    restart: unless-stopped
+    ports:
+      - "${SLIPNOTE_HTTP_PORT:-43123}:43123"
+    environment:
+      SLIPNOTE_DB: sqlite
+      DATABASE_URL: file:/data/slipnote.db
+      SLIPNOTE_SESSION_SECRET: ${SLIPNOTE_SESSION_SECRET:?Set SLIPNOTE_SESSION_SECRET}
+      SLIPNOTE_PRINT_PAYLOAD_DIR: /data/print-jobs
+    volumes:
+      - slipnote_data:/data
+    entrypoint: ["/bin/sh", "/app/scripts/docker-entrypoint-app.sh"]
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    image: slipnote/worker:local
+    restart: unless-stopped
+    environment:
+      SLIPNOTE_DB: sqlite
+      DATABASE_URL: file:/data/slipnote.db
+      SLIPNOTE_PRINT_PAYLOAD_DIR: /data/print-jobs
+      SLIPNOTE_WORKER_INTERVAL_MS: "3000"
+    volumes:
+      - slipnote_data:/data
+
+volumes:
+  slipnote_data:

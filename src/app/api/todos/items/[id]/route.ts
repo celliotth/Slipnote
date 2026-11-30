@@ -2,6 +2,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { jsonError, jsonOk } from "@/lib/api";
 import { requireApiAuth } from "@/lib/auth/guard";
+import { dueAfterCompletion, parseRecurringRule } from "@/lib/todos/recurrence";
 
 const patchSchema = z.object({
   title: z.string().min(1).max(200).optional(),
@@ -22,19 +23,22 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   if (!item) return jsonError("Not found", 404);
 
   const done = parsed.data.done;
+  const rule = parseRecurringRule(item.recurring);
+  const completedAt = new Date();
   const updated = await prisma.$transaction(async (tx) => {
+    let nextDue = undefined as Date | null | undefined;
+    if (done === true && rule) {
+      nextDue = dueAfterCompletion(completedAt, rule);
+    } else if (parsed.data.dueAt !== undefined) {
+      nextDue = parsed.data.dueAt ? new Date(parsed.data.dueAt) : null;
+    }
     const row = await tx.todoItem.update({
       where: { id },
       data: {
         title: parsed.data.title,
-        dueAt:
-          parsed.data.dueAt === undefined
-            ? undefined
-            : parsed.data.dueAt
-              ? new Date(parsed.data.dueAt)
-              : null,
+        dueAt: nextDue,
         done,
-        doneAt: done === true ? new Date() : done === false ? null : undefined,
+        doneAt: done === true ? completedAt : done === false ? null : undefined,
         streak:
           done === true ? { increment: 1 } : done === false ? { set: 0 } : undefined,
       },

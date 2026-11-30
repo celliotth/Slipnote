@@ -7,7 +7,7 @@ import { ReceiptPreview } from "@/components/ReceiptPreview";
 import {
   clientApi,
   setCsrfToken,
-  type PreviewLineWire,
+  type PreviewItemWire,
   type TodoListWire,
 } from "@/lib/client-api";
 
@@ -15,7 +15,7 @@ export default function HomePage() {
   const [userName, setUserName] = useState<string>("");
   const [lists, setLists] = useState<TodoListWire[]>([]);
   const [newItem, setNewItem] = useState("");
-  const [preview, setPreview] = useState<PreviewLineWire[] | null>(null);
+  const [preview, setPreview] = useState<PreviewItemWire[] | null>(null);
   const [previewColumns, setPreviewColumns] = useState(48);
   const [pendingReceipt, setPendingReceipt] = useState<unknown>(null);
   const [status, setStatus] = useState<string | null>(null);
@@ -24,6 +24,10 @@ export default function HomePage() {
   const load = useCallback(async () => {
     const me = await clientApi.me();
     if (me.csrfToken) setCsrfToken(me.csrfToken);
+    if (me.user.mustChangePassword) {
+      window.location.href = "/login/change-password";
+      return;
+    }
     setUserName(me.user.name);
     const { lists: data } = await clientApi.todos();
     setLists(data);
@@ -51,14 +55,14 @@ export default function HomePage() {
   async function previewToday() {
     setStatus(null);
     const res = await clientApi.printPreview({ kind: "today" });
-    setPreview(res.preview);
+    setPreview(res.previewItems);
     setPreviewColumns(res.columns);
     setPendingReceipt(res.receipt);
   }
 
   async function previewItem(itemId: string) {
     const res = await clientApi.printPreview({ kind: "item", itemId });
-    setPreview(res.preview);
+    setPreview(res.previewItems);
     setPreviewColumns(res.columns);
     setPendingReceipt(res.receipt);
   }
@@ -114,7 +118,7 @@ export default function HomePage() {
         {preview ? (
           <section>
             <h2 className="mb-3 text-sm font-medium text-stone-400">Receipt preview</h2>
-            <ReceiptPreview lines={preview} columns={previewColumns} />
+            <ReceiptPreview items={preview} columns={previewColumns} />
           </section>
         ) : null}
 

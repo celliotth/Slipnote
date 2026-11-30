@@ -23,11 +23,22 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const clientApi = {
   login: (email: string, password: string) =>
-    api<{ csrfToken: string; user: { name: string } }>("/api/auth/login", {
+    api<{ csrfToken: string; user: { name: string; mustChangePassword?: boolean } }>(
+      "/api/auth/login",
+      {
+        method: "POST",
+        body: JSON.stringify({ email, password }),
+      },
+    ),
+  me: () =>
+    api<{ csrfToken?: string; user: { name: string; email: string; mustChangePassword: boolean } }>(
+      "/api/auth/me",
+    ),
+  changePassword: (currentPassword: string, newPassword: string) =>
+    api<{ ok: boolean }>("/api/auth/change-password", {
       method: "POST",
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({ currentPassword, newPassword }),
     }),
-  me: () => api<{ csrfToken?: string; user: { name: string; email: string } }>("/api/auth/me"),
   todos: () => api<{ lists: TodoListWire[] }>("/api/todos"),
   createList: (title: string) =>
     api<{ list: { id: string; title: string } }>("/api/todos", {
@@ -57,10 +68,11 @@ export const clientApi = {
       body: JSON.stringify(body),
     }),
   printPreview: (body: Record<string, unknown>) =>
-    api<{ preview: PreviewLineWire[]; receipt: unknown; columns: number }>(
-      "/api/print/preview",
-      { method: "POST", body: JSON.stringify(body) },
-    ),
+    api<{
+      previewItems: PreviewItemWire[];
+      receipt: unknown;
+      columns: number;
+    }>("/api/print/preview", { method: "POST", body: JSON.stringify(body) }),
   printEnqueue: (body: { label: string; receipt: unknown; printerId?: string }) =>
     api<{ jobId: string }>("/api/print/enqueue", {
       method: "POST",
@@ -107,6 +119,15 @@ export interface PreviewLineWire {
   text: string;
   style: "normal" | "bold" | "large" | "center";
 }
+
+export type PreviewItemWire =
+  | ({ type: "text" } & PreviewLineWire)
+  | {
+      type: "bitmap";
+      widthPx: number;
+      heightPx: number;
+      pixels: number[][];
+    };
 
 export interface PrintJobWire {
   id: string;

@@ -1,7 +1,10 @@
 export * from "./escpos";
+export * from "./raster";
+export * from "./qrcode-escpos";
+export * from "./receipt-blocks";
 export * from "./columns";
 export * from "./transport";
 export * from "./preview";
 export * from "./templates";
 export * from "./queue";
-export * from "./remote-agent";
+export type { RemotePrintAgentClient } from "./remote-agent";

@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { encodeReceipt, cut } from "./escpos";
+import { cut } from "./escpos";
 import { escPosHasCutCommand, receiptToEscPos } from "./preview";
 import { formatTestReceipt } from "./templates";
 
 describe("ESC/POS", () => {
   it("includes cut command at end of receipt", () => {
-    const buf = encodeReceipt(["Hello"], { cut: true });
+    const r = formatTestReceipt(48);
+    const buf = receiptToEscPos(r);
     expect(escPosHasCutCommand(buf)).toBe(true);
     expect(buf.subarray(buf.length - 3).equals(cut(false))).toBe(true);
   });
@@ -15,5 +16,6 @@ describe("ESC/POS", () => {
     const buf = receiptToEscPos(r48);
     expect(escPosHasCutCommand(buf)).toBe(true);
     expect(r48.columns).toBe(48);
+    expect(r48.document.blocks.length).toBeGreaterThan(3);
   });
 });

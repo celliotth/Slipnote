@@ -19,7 +19,11 @@ export default function LoginPage() {
     try {
       const res = await clientApi.login(email, password);
       setCsrfToken(res.csrfToken);
-      router.replace("/");
+      if (res.user.mustChangePassword) {
+        router.replace("/login/change-password");
+      } else {
+        router.replace("/");
+      }
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Login failed");

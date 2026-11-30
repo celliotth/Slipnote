@@ -1,0 +1,137 @@
+generator client {
+  provider      = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Household {
+  id        String   @id @default(cuid())
+  name      String
+  createdAt DateTime @default(now())
+  users     User[]
+  lists     TodoList[]
+  notes     Note[]
+  printers  Printer[]
+  printJobs PrintJob[]
+}
+
+model User {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  name         String
+  passwordHash String
+  mustChangePassword Boolean @default(false)
+  householdId  String
+  household    Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  createdAt    DateTime  @default(now())
+  sessions     Session[]
+  completions  TodoCompletion[]
+  notes        Note[]
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  csrfToken String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+}
+
+model LoginAttempt {
+  id        String   @id @default(cuid())
+  email     String
+  ip        String
+  success   Boolean
+  createdAt DateTime @default(now())
+
+  @@index([email, createdAt])
+  @@index([ip, createdAt])
+}
+
+model TodoList {
+  id          String     @id @default(cuid())
+  householdId String
+  household   Household  @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  title       String
+  sortOrder   Int        @default(0)
+  createdAt   DateTime   @default(now())
+  items       TodoItem[]
+}
+
+model TodoItem {
+  id          String    @id @default(cuid())
+  listId      String
+  list        TodoList  @relation(fields: [listId], references: [id], onDelete: Cascade)
+  title       String
+  dueAt       DateTime?
+  done        Boolean   @default(false)
+  doneAt      DateTime?
+  recurring   String?
+  streak      Int       @default(0)
+  sortOrder   Int       @default(0)
+  createdAt   DateTime  @default(now())
+  completions TodoCompletion[]
+}
+
+model TodoCompletion {
+  id        String   @id @default(cuid())
+  itemId    String
+  item      TodoItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  completedAt DateTime @default(now())
+}
+
+model Note {
+  id          String    @id @default(cuid())
+  householdId String
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  authorId    String
+  author      User      @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  template    String    @default("love")
+  title       String?
+  body        String
+  createdAt   DateTime  @default(now())
+}
+
+model Printer {
+  id          String    @id @default(cuid())
+  householdId String
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  name        String
+  host        String
+  port        Int       @default(9100)
+  paperWidthMm Int      @default(80)
+  columns     Int       @default(48)
+  enabled     Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  printJobs   PrintJob[]
+}
+
+enum PrintJobStatus {
+  QUEUED
+  PRINTING
+  DONE
+  FAILED
+}
+
+model PrintJob {
+  id          String         @id @default(cuid())
+  householdId String
+  household   Household      @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  printerId   String?
+  printer     Printer?       @relation(fields: [printerId], references: [id], onDelete: SetNull)
+  status      PrintJobStatus @default(QUEUED)
+  label       String
+  payloadPath String?
+  error       String?
+  attempts    Int            @default(0)
+  maxAttempts Int            @default(5)
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+}

@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { clientApi, setCsrfToken, type PrintJobWire, type PrinterWire } from "@/lib/client-api";
 import { DEFAULT_PRINTER_PORT } from "@slipnote/config";
 import { ReceiptPreview } from "@/components/ReceiptPreview";
-import type { PreviewLineWire } from "@/lib/client-api";
+import type { PreviewItemWire } from "@/lib/client-api";
 
 export default function SettingsPage() {
   const [printers, setPrinters] = useState<PrinterWire[]>([]);
@@ -15,7 +15,7 @@ export default function SettingsPage() {
   const [port, setPort] = useState(DEFAULT_PRINTER_PORT);
   const [width, setWidth] = useState<58 | 80>(80);
   const [columns, setColumns] = useState(48);
-  const [preview, setPreview] = useState<PreviewLineWire[] | null>(null);
+  const [preview, setPreview] = useState<PreviewItemWire[] | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
 
   async function refresh() {
@@ -47,7 +47,7 @@ export default function SettingsPage() {
 
   async function testPrint() {
     const res = await clientApi.printPreview({ kind: "test" });
-    setPreview(res.preview);
+    setPreview(res.previewItems);
     await clientApi.printEnqueue({ label: "Test print", receipt: res.receipt });
     setMsg("Test job queued");
     await refresh();
@@ -119,7 +119,7 @@ export default function SettingsPage() {
 
       {preview ? (
         <div className="mt-6">
-          <ReceiptPreview lines={preview} columns={width === 58 ? 32 : columns} />
+          <ReceiptPreview items={preview} columns={width === 58 ? 32 : columns} />
         </div>
       ) : null}
 

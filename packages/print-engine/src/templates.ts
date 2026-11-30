@@ -1,11 +1,32 @@
 import { BRAND } from "@slipnote/config";
 import { checkbox, divider, padCenter, wrapText } from "./columns";
 import { format } from "date-fns";
+import {
+  type ReceiptDocument,
+  imageBlock,
+  textBlock,
+  documentToLegacyLines,
+} from "./receipt-blocks";
+import type { BitonalImage } from "./raster";
+import { encodeQrWithFallback, parseQrMatrix } from "./qrcode-escpos";
+import { qrModulesToBitonal } from "./raster";
 
 export interface ReceiptBuildResult {
+  document: ReceiptDocument;
+  /** Text lines for backward-compatible APIs */
   displayLines: string[];
   columns: number;
   title: string;
+  qrMethod?: "native" | "raster";
+}
+
+function finalize(doc: ReceiptDocument): ReceiptBuildResult {
+  return {
+    document: doc,
+    displayLines: documentToLegacyLines(doc),
+    columns: doc.columns,
+    title: doc.title,
+  };
 }
 
 export function formatTodoItemReceipt(input: {
@@ -17,42 +38,45 @@ export function formatTodoItemReceipt(input: {
 }): ReceiptBuildResult {
   const cols = input.columns;
   const now = input.printedAt ?? new Date();
-  const displayLines: string[] = [];
-  displayLines.push(`\x00CENTER\x00${padCenter(input.header ?? BRAND.receiptHeader, cols)}`);
+  const blocks = [
+    textBlock(padCenter(input.header ?? BRAND.receiptHeader, cols), "center"),
+  ];
   if (input.subtitle) {
-    displayLines.push(`\x00CENTER\x00${padCenter(input.subtitle, cols)}`);
+    blocks.push(textBlock(padCenter(input.subtitle, cols), "center"));
   }
-  displayLines.push(`\x00CENTER\x00${format(now, "EEE, MMM d yyyy · h:mm a")}`);
-  displayLines.push(divider(cols));
+  blocks.push(textBlock(format(now, "EEE, MMM d yyyy · h:mm a"), "center"));
+  blocks.push({ type: "divider" as const });
   for (const item of input.items) {
     const due =
       item.dueAt != null ? ` (due ${format(item.dueAt, "MMM d")})` : "";
-    const lines = checkbox(item.done, item.title + due, cols);
-    displayLines.push(...lines);
+    for (const line of checkbox(item.done, item.title + due, cols)) {
+      blocks.push(textBlock(line, "normal"));
+    }
   }
   if (input.items.length === 0) {
-    displayLines.push("(nothing here)");
+    blocks.push(textBlock("(nothing here)", "normal"));
   }
-  displayLines.push(divider(cols));
-  displayLines.push(`\x00CENTER\x00${BRAND.tagline}`);
-  return {
-    displayLines,
+  blocks.push({ type: "divider" as const });
+  blocks.push(textBlock(BRAND.tagline, "center"));
+  return finalize({
+    blocks,
     columns: cols,
     title: input.subtitle ?? "Todos",
-  };
+  });
 }
 
 export type NoteTemplateId = "love" | "reminder" | "shopping";
 
-export function formatNoteReceipt(input: {
+export async function formatNoteReceipt(input: {
   template: NoteTemplateId;
   title?: string | null;
   body: string;
   columns: number;
   qrPayload?: string | null;
-}): ReceiptBuildResult {
+  logoImage?: BitonalImage | null;
+  printedAt?: Date;
+}): Promise<ReceiptBuildResult> {
   const cols = input.columns;
-  const displayLines: string[] = [];
   const templateLabel =
     input.template === "love"
       ? "Love Note"
@@ -60,29 +84,56 @@ export function formatNoteReceipt(input: {
         ? "Reminder"
         : "Shopping";
 
-  displayLines.push(`\x00CENTER\x00${padCenter(BRAND.receiptHeader, cols)}`);
-  displayLines.push(`\x00CENTER\x00${templateLabel}`);
-  displayLines.push(divider(cols));
+  const blocks: ReceiptDocument["blocks"] = [
+    textBlock(padCenter(BRAND.receiptHeader, cols), "center"),
+    textBlock(templateLabel, "center"),
+    { type: "divider" },
+  ];
+
+  if (input.logoImage) {
+    blocks.push(imageBlock(input.logoImage, "center"));
+  }
+
   if (input.title) {
-    displayLines.push(`\x00LARGE\x00${input.title.slice(0, Math.min(20, cols))}`);
+    blocks.push(textBlock(input.title.slice(0, Math.min(20, cols)), "large"));
   }
   if (input.template === "love") {
-    displayLines.push(`\x00BOLD\x00${"♥".repeat(Math.min(3, cols))}`);
+    blocks.push(textBlock("♥".repeat(Math.min(3, cols)), "bold"));
   }
   for (const line of wrapText(input.body, cols)) {
-    displayLines.push(line);
+    blocks.push(textBlock(line, "normal"));
   }
+
+  let qrMethod: "native" | "raster" | undefined;
   if (input.qrPayload) {
-    displayLines.push(divider(cols));
-    displayLines.push(`\x00CENTER\x00[QR: ${input.qrPayload.slice(0, cols - 6)}]`);
+    blocks.push({ type: "divider" });
+    const qr = await encodeQrWithFallback(input.qrPayload);
+    qrMethod = qr.method;
+    const previewImage =
+      qr.image ?? qrModulesToBitonal(parseQrMatrix(input.qrPayload), 4);
+    if (qr.method === "native") {
+      blocks.push({
+        type: "raw",
+        data: qr.buffer,
+        previewImage,
+      });
+    } else {
+      blocks.push(imageBlock(qr.image!, "center"));
+    }
   }
-  displayLines.push(divider(cols));
-  displayLines.push(`\x00CENTER\x00${format(new Date(), "MMM d, yyyy")}`);
-  return {
-    displayLines,
+
+  blocks.push({ type: "divider" });
+  blocks.push(
+    textBlock(format(input.printedAt ?? new Date(), "MMM d, yyyy"), "center"),
+  );
+
+  const result = finalize({
+    blocks,
     columns: cols,
     title: templateLabel,
-  };
+  });
+  result.qrMethod = qrMethod;
+  return result;
 }
 
 export function formatTestReceipt(columns: number): ReceiptBuildResult {
