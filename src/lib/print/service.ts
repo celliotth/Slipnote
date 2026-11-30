@@ -18,6 +18,7 @@ export async function enqueueReceipt(
   printerId: string | null,
   label: string,
   receipt: ReceiptBuildResult,
+  options?: { ephemeral?: boolean },
 ): Promise<string> {
   const payload = receiptToEscPos(receipt);
   await fs.mkdir(PAYLOAD_DIR, { recursive: true });
@@ -33,9 +34,23 @@ export async function enqueueReceipt(
       label,
       payloadPath,
       status: PrintJobStatus.QUEUED,
+      ephemeral: options?.ephemeral ?? false,
     },
   });
   return job.id;
+}
+
+async function purgeEphemeralJobFile(job: { id: string; payloadPath: string | null }) {
+  if (!job.payloadPath) return;
+  try {
+    await fs.unlink(job.payloadPath);
+  } catch {
+    /* already gone */
+  }
+  await prisma.printJob.update({
+    where: { id: job.id },
+    data: { payloadPath: null, purgedAt: new Date() },
+  });
 }
 
 export async function runDuePrintJobs(limit = 10): Promise<number> {
@@ -94,6 +109,9 @@ export async function runDuePrintJobs(limit = 10): Promise<number> {
         where: { id: job.id },
         data: { status: PrintJobStatus.DONE, error: null },
       });
+      if (job.ephemeral && appConfig.purgeEphemeralPrintPayloads) {
+        await purgeEphemeralJobFile(job);
+      }
       processed++;
     } catch (err) {
       const message = err instanceof Error ? err.message : "Print failed";

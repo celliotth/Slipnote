@@ -132,6 +132,23 @@ export const clientApi = {
       receipt: unknown;
       columns: number;
     }>("/api/print/preview", { method: "POST", body: JSON.stringify(body) }),
+  quickPrint: (body: {
+    template: "love" | "thinking" | "reminder" | "hug";
+    body: string;
+    subtitle?: string;
+    printerId?: string;
+    enqueue?: boolean;
+  }) =>
+    api<{
+      jobId?: string;
+      ephemeral: boolean;
+      previewItems?: PreviewItemWire[];
+      columns?: number;
+      receipt?: unknown;
+    }>("/api/print/quick", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
   printEnqueue: (body: {
     label: string;
     receipt: unknown;
@@ -348,4 +365,6 @@ export interface PrintJobWire {
   status: string;
   error: string | null;
   createdAt: string;
+  ephemeral?: boolean;
+  reprintable?: boolean;
 }

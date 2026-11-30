@@ -222,7 +222,11 @@ export default function SettingsPage() {
                 <span className="font-medium">{j.label}</span> — {j.status}
                 {j.error ? <span className="block text-rose-400">{j.error}</span> : null}
               </span>
-              <JobReprintButton jobId={j.id} onDone={() => refresh().catch(() => undefined)} />
+              {j.reprintable !== false ? (
+                <JobReprintButton jobId={j.id} onDone={() => refresh().catch(() => undefined)} />
+              ) : (
+                <span className="text-xs text-stone-600">Purged</span>
+              )}
             </li>
           ))}
         </ul>

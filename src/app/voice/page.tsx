@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useVoiceRecorder } from "@/hooks/useVoiceRecorder";
 import { ReceiptPreview } from "@/components/ReceiptPreview";
 import { VisibilityToggle, type VisibilityChoice } from "@/components/VisibilityToggle";
+import { QUICK_PRINT_TEMPLATES, type QuickPrintTemplateId } from "@/config/quick-print";
 import {
   clientApi,
   setCsrfToken,
@@ -12,7 +13,7 @@ import {
   type StructuredVoiceNoteWire,
 } from "@/lib/client-api";
 
-type Step = "capture" | "review" | "processing";
+type Step = "capture" | "review" | "processing" | "quick";
 
 export default function VoicePage() {
   const { recording, micDenied, unsupported, start, stop } = useVoiceRecorder();
@@ -25,6 +26,7 @@ export default function VoicePage() {
   const [status, setStatus] = useState<string | null>(null);
   const [visibility, setVisibility] = useState<VisibilityChoice>("shared");
   const [listVisibility, setListVisibility] = useState<VisibilityChoice>("shared");
+  const [quickTemplate, setQuickTemplate] = useState<QuickPrintTemplateId>("thinking");
 
   useEffect(() => {
     clientApi
@@ -58,6 +60,24 @@ export default function VoicePage() {
     }
   }
 
+  async function transcribeBlob(blob: Blob, nextStep: Step) {
+    setStep("processing");
+    setError(null);
+    try {
+      const res = await clientApi.voiceTranscribe(blob);
+      setTranscript(res.transcript);
+      if (nextStep === "quick") {
+        setStep("quick");
+      } else {
+        applyStructured(res.structured);
+        setStep("review");
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Transcription failed");
+      setStep("capture");
+    }
+  }
+
   async function onMicTap() {
     if (recording) {
       const blob = stop();
@@ -65,19 +85,38 @@ export default function VoicePage() {
         setError("No audio captured — try again or type your note.");
         return;
       }
-      setStep("processing");
-      setError(null);
-      try {
-        const res = await clientApi.voiceTranscribe(blob);
-        setTranscript(res.transcript);
-        applyStructured(res.structured);
-        setStep("review");
-      } catch (e) {
-        setError(e instanceof Error ? e.message : "Transcription failed");
-        setStep("capture");
-      }
+      await transcribeBlob(blob, "review");
     } else {
       await start();
+    }
+  }
+
+  async function onQuickMicTap() {
+    if (recording) {
+      const blob = stop();
+      if (!blob) {
+        setError("No audio captured.");
+        return;
+      }
+      await transcribeBlob(blob, "quick");
+    } else {
+      await start();
+    }
+  }
+
+  async function quickPrintFromVoice() {
+    setStatus(null);
+    try {
+      await clientApi.quickPrint({
+        template: quickTemplate,
+        body: transcript.trim(),
+        enqueue: true,
+      });
+      setStatus("Quick print queued — not saved");
+      setTranscript("");
+      setStep("capture");
+    } catch (e) {
+      setStatus(e instanceof Error ? e.message : "Print failed");
     }
   }
 
@@ -155,6 +194,18 @@ export default function VoicePage() {
           onTranscript={setTranscript}
           onMic={onMicTap}
           onStructure={() => structureFromText(transcript)}
+          onQuickMic={onQuickMicTap}
+          onQuickFromText={() => setStep("quick")}
+        />
+      ) : step === "quick" ? (
+        <QuickPrintPane
+          template={quickTemplate}
+          onTemplate={setQuickTemplate}
+          transcript={transcript}
+          onTranscript={setTranscript}
+          onPrint={quickPrintFromVoice}
+          onBack={() => setStep("capture")}
+          status={status}
         />
       ) : step === "processing" ? (
         <p className="mt-20 text-center text-stone-400">Working on it…</p>
@@ -195,18 +246,77 @@ function VoiceHeader() {
   );
 }
 
+function QuickPrintPane({
+  template,
+  onTemplate,
+  transcript,
+  onTranscript,
+  onPrint,
+  onBack,
+  status,
+}: {
+  template: QuickPrintTemplateId;
+  onTemplate: (t: QuickPrintTemplateId) => void;
+  transcript: string;
+  onTranscript: (t: string) => void;
+  onPrint: () => void;
+  onBack: () => void;
+  status: string | null;
+}) {
+  return (
+    <div className="mx-auto max-w-md space-y-4">
+      <p className="text-center text-sm text-stone-400">Quick print only — nothing saved</p>
+      <div className="flex flex-wrap justify-center gap-2">
+        {QUICK_PRINT_TEMPLATES.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => onTemplate(t.id)}
+            className={`rounded-full px-3 py-1 text-xs ${
+              template === t.id ? "bg-amber-500 text-stone-950" : "bg-stone-800"
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+      <textarea
+        className="min-h-28 w-full rounded-2xl border border-stone-700 bg-stone-900 p-4 text-sm"
+        value={transcript}
+        onChange={(e) => onTranscript(e.target.value)}
+      />
+      <button
+        type="button"
+        disabled={!transcript.trim()}
+        onClick={onPrint}
+        className="w-full rounded-xl bg-amber-500 py-3 text-sm font-semibold text-stone-950 disabled:opacity-40"
+      >
+        Print now
+      </button>
+      <button type="button" onClick={onBack} className="w-full text-sm text-stone-500">
+        Back
+      </button>
+      {status ? <p className="text-center text-sm text-amber-300">{status}</p> : null}
+    </div>
+  );
+}
+
 function CapturePane({
   recording,
   transcript,
   onTranscript,
   onMic,
   onStructure,
+  onQuickMic,
+  onQuickFromText,
 }: {
   recording: boolean;
   transcript: string;
   onTranscript: (t: string) => void;
   onMic: () => void;
   onStructure: () => void;
+  onQuickMic: () => void;
+  onQuickFromText: () => void;
 }) {
   return (
     <div className="mx-auto max-w-md">
@@ -237,6 +347,21 @@ function CapturePane({
         className="mt-4 w-full rounded-xl bg-stone-100 py-3 text-sm font-medium text-stone-900 disabled:opacity-40"
       >
         Continue with text
+      </button>
+      <button
+        type="button"
+        onClick={onQuickMic}
+        className="mt-3 w-full rounded-xl border border-amber-500/60 py-3 text-sm font-medium text-amber-400"
+      >
+        {recording ? "Stop → quick print" : "Quick print (speak, don’t save)"}
+      </button>
+      <button
+        type="button"
+        disabled={!transcript.trim()}
+        onClick={onQuickFromText}
+        className="mt-2 w-full rounded-xl border border-stone-700 py-2 text-sm text-stone-300 disabled:opacity-40"
+      >
+        Quick print typed text
       </button>
     </div>
   );

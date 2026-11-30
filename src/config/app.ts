@@ -25,4 +25,7 @@ export const appConfig = {
     process.env.SLIPNOTE_LOGIN_RATE_WINDOW_MS ?? "900000",
   ),
   databaseUrl: process.env.DATABASE_URL ?? "",
+  /** Delete ephemeral quick-print payload files after successful print (default on). */
+  purgeEphemeralPrintPayloads:
+    process.env.SLIPNOTE_PRINT_PURGE_EPHEMERAL !== "false",
 } as const;

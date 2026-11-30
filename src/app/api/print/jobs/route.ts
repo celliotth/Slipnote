@@ -18,7 +18,22 @@ export async function GET() {
       createdAt: true,
       updatedAt: true,
       printerId: true,
+      ephemeral: true,
+      purgedAt: true,
+      payloadPath: true,
     },
   });
-  return jsonOk({ jobs });
+  return jsonOk({
+    jobs: jobs.map((j) => ({
+      id: j.id,
+      label: j.label,
+      status: j.status,
+      error: j.error,
+      attempts: j.attempts,
+      createdAt: j.createdAt,
+      updatedAt: j.updatedAt,
+      ephemeral: j.ephemeral,
+      reprintable: Boolean(j.payloadPath) && !j.purgedAt,
+    })),
+  });
 }

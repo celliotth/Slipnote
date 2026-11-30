@@ -97,6 +97,7 @@ Audio is deleted after transcription by default (`SLIPNOTE_VOICE_DELETE_AUDIO=fa
 - **`/today`** — Combined **Today** view: calendar events (time, title, location) plus today/overdue todos in the household time zone. Connect **Google Calendar** (OAuth, read-only) or paste an **HTTPS ICS** subscription (iCloud, Outlook published calendar, etc.). Each connection has a **Shared / Private** toggle; private events are visible only to their owner. Tokens and ICS URLs are **encrypted at rest** and never logged.
 - **`/board`** — Kanban columns (To Do / In Progress / On Hold / Done). Drag on desktop; long-press then tap a column on mobile, or use the status picker. Filters: list, assignee, visibility (private lists stay owner-only).
 - **`/slips`** — Recent print jobs with one-tap **Reprint** (also on home cards, inbox, and feed notes).
+- **`/quick-print`** — **Quick print**: short message + template (Love Note, Thinking of You, …), emoji-safe wrapping, **print only** (no note/todo/feed). Prominent button on home. Voice has **Quick print (speak, don’t save)**. Jobs are `ephemeral`; payload files are deleted after a successful print unless `SLIPNOTE_PRINT_PURGE_EPHEMERAL=false`.
 - **Today slip** — One receipt: **Calendar** section first, then **Tasks** (events before todos). Uses household TZ on the slip header. Daily auto-print uses the same combined layout (shared calendars + shared list tasks only). `print-worker` syncs calendars on `SLIPNOTE_CALENDAR_SYNC_INTERVAL_MS` (default 15 min).
 
 #### Google Calendar OAuth (operator setup)

@@ -1,19 +1,7 @@
+import { wrapTextGraphemes } from "./grapheme-wrap";
+
 export function wrapText(text: string, columns: number): string[] {
-  const words = text.replace(/\s+/g, " ").trim().split(" ");
-  if (!words[0]) return [""];
-  const lines: string[] = [];
-  let current = words[0]!;
-  for (let i = 1; i < words.length; i++) {
-    const w = words[i]!;
-    if (current.length + 1 + w.length <= columns) {
-      current += " " + w;
-    } else {
-      lines.push(current);
-      current = w;
-    }
-  }
-  lines.push(current);
-  return lines;
+  return wrapTextGraphemes(text, columns);
 }
 
 export function padCenter(text: string, columns: number): string {

@@ -104,6 +104,13 @@ export default function HomePage() {
       </header>
 
       <main className="space-y-6 px-4 py-5 pb-24">
+        <Link
+          href="/quick-print"
+          className="block rounded-2xl bg-gradient-to-r from-amber-500 to-amber-400 px-4 py-4 text-center text-base font-semibold text-stone-950 shadow-lg shadow-amber-500/20"
+        >
+          Quick print — love note, thinking of you…
+        </Link>
+
         <section className="flex flex-wrap items-center gap-2">
           <button
             type="button"

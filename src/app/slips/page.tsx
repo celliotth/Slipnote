@@ -51,7 +51,11 @@ export default function SlipsPage() {
               </p>
               {j.error ? <p className="text-xs text-rose-400">{j.error}</p> : null}
             </div>
-            <JobReprintButton jobId={j.id} onDone={() => refresh().catch(() => undefined)} />
+            {j.reprintable !== false ? (
+              <JobReprintButton jobId={j.id} onDone={() => refresh().catch(() => undefined)} />
+            ) : (
+              <span className="text-xs text-stone-600">Purged</span>
+            )}
           </li>
         ))}
       </ul>

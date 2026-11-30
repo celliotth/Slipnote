@@ -136,6 +136,49 @@ export function formatTodayCombinedReceipt(input: {
 }
 
 export type NoteTemplateId = "love" | "reminder" | "shopping";
+export type QuickPrintTemplateId = "love" | "thinking" | "reminder" | "hug";
+
+const QUICK_PRINT_LABELS: Record<QuickPrintTemplateId, string> = {
+  love: "Love Note",
+  thinking: "Thinking of You",
+  reminder: "Gentle Reminder",
+  hug: "Send a Hug",
+};
+
+/** Short note for immediate print — not persisted in the app database. */
+export function formatQuickPrintReceipt(input: {
+  template: QuickPrintTemplateId;
+  body: string;
+  columns: number;
+  subtitle?: string | null;
+  printedAt?: Date;
+}): ReceiptBuildResult {
+  const cols = input.columns;
+  const templateLabel = QUICK_PRINT_LABELS[input.template];
+  const blocks = [
+    textBlock(padCenter(BRAND.receiptHeader, cols), "center"),
+    textBlock(padCenter(templateLabel, cols), "center"),
+    { type: "divider" as const },
+  ];
+  if (input.subtitle?.trim()) {
+    blocks.push(textBlock(input.subtitle.trim().slice(0, cols), "large"));
+  }
+  if (input.template === "love" || input.template === "hug") {
+    blocks.push(textBlock("♥".repeat(Math.min(3, cols)), "bold"));
+  }
+  for (const line of wrapText(input.body.trim(), cols)) {
+    blocks.push(textBlock(line, "normal"));
+  }
+  blocks.push({ type: "divider" as const });
+  blocks.push(
+    textBlock(format(input.printedAt ?? new Date(), "MMM d, yyyy · h:mm a"), "center"),
+  );
+  return finalize({
+    blocks,
+    columns: cols,
+    title: templateLabel,
+  });
+}
 
 export async function formatNoteReceipt(input: {
   template: NoteTemplateId;

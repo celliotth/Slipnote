@@ -214,6 +214,8 @@ model PrintJob {
   error       String?
   attempts    Int            @default(0)
   maxAttempts Int            @default(5)
+  ephemeral   Boolean        @default(false)
+  purgedAt    DateTime?
   createdAt   DateTime       @default(now())
   updatedAt   DateTime       @updatedAt
 }
