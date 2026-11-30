@@ -98,6 +98,8 @@ Audio is deleted after transcription by default (`SLIPNOTE_VOICE_DELETE_AUDIO=fa
 - **`/board`** — Kanban columns (To Do / In Progress / On Hold / Done). Drag on desktop; long-press then tap a column on mobile, or use the status picker. Filters: list, assignee, visibility (private lists stay owner-only).
 - **`/slips`** — Recent print jobs with one-tap **Reprint** (also on home cards, inbox, and feed notes).
 - **`/quick-print`** — **Quick print**: short message + template (Love Note, Thinking of You, …), emoji-safe wrapping, **print only** (no note/todo/feed). Prominent button on home. Voice has **Quick print (speak, don’t save)**. Jobs are `ephemeral`; payload files are deleted after a successful print unless `SLIPNOTE_PRINT_PURGE_EPHEMERAL=false`.
+- **Photo print** — On **Quick print** and **Notes**, attach or take a photo: crop/rotate, brightness/contrast, Floyd–Steinberg or Atkinson dither at printer width, live receipt preview, then print. Uploads capped at **2.5 MB**; EXIF is stripped server-side.
+- **Send to partner** — From **Notes**, send a note to the other household user (not saved to the shared feed). Delivery respects your partner’s mode and presence (below). Optional **force print** / **phone only** override on send.
 - **Today slip** — One receipt: **Calendar** section first, then **Tasks** (events before todos). Uses household TZ on the slip header. Daily auto-print uses the same combined layout (shared calendars + shared list tasks only). `print-worker` syncs calendars on `SLIPNOTE_CALENDAR_SYNC_INTERVAL_MS` (default 15 min).
 
 #### Google Calendar OAuth (operator setup)
@@ -124,6 +126,38 @@ SLIPNOTE_GOOGLE_CLIENT_SECRET=GOCSPX-…
 7. Restart **app** and **worker** (`docker compose up -d`). On `/today`, tap **Connect Google**. Scope is **calendar.readonly** only.
 
 **ICS subscriptions:** paste the HTTPS calendar URL on `/today`. Feeds must be public HTTPS (no LAN/metadata URLs). Private calendars stay owner-only when the source is marked Private.
+
+### Web Push & partner notes
+
+`setup.sh` generates **VAPID** keys into `.env`:
+
+| Variable | Purpose |
+|----------|---------|
+| `SLIPNOTE_VAPID_PUBLIC_KEY` / `SLIPNOTE_VAPID_PRIVATE_KEY` | Web Push signing (generated on first `./setup.sh`) |
+| `SLIPNOTE_VAPID_SUBJECT` | Contact URI (default `mailto:owner@home.local`) |
+
+The PWA registers `/sw.js`, subscribes on first visit (after notification permission), and sends a **presence heartbeat** every 5 minutes while open. Tapping a notification opens `/sent/{id}` with the note.
+
+**iOS (16.4+):** Add Slipnote to the **Home Screen** (Safari → Share → Add to Home Screen), then allow notifications when prompted. Push does **not** work from a normal Safari tab — only the installed PWA.
+
+**Android / desktop Chromium:** Install or “Install app” when offered; grant notification permission.
+
+**Recipient delivery mode** (Settings → *Notes to partner*):
+
+| Mode | Behavior |
+|------|----------|
+| **Auto** (default) | If recipient is **home** → print the note and push *You have a note — go check the printer*. If **away** → **no print**; push includes the note body. |
+| **Print + notify** | Always print and push the short alert. |
+| **Phone only** | Push only (full note when away-style payload applies). |
+
+**Home vs away** uses only a binary flag (not GPS):
+
+1. Request IP matches household **home CIDRs** or optional **home public IP** (comma-separated, Settings → *Home network*).
+2. Recent PWA heartbeat from that IP (`presenceStaleMinutes`, default 15).
+3. Optional manual **I’m home / I’m away** override (expires after 24h unless cleared).
+4. Schema field `homeassistantWebhookUrl` reserved for a future Home Assistant `person` webhook.
+
+When you reach Slipnote via **Cloudflare Tunnel**, tunnel client IPs are not LAN — set `homePublicIps` to your home WAN IP **only if** phones still hit the LAN URL for heartbeats, or rely on manual Home/Away.
 
 ### Printer setup
 
@@ -201,4 +235,4 @@ Static UI screenshot (no DB): `http://localhost:43123/demo`
 npm test
 ```
 
-Covers column wrap (32/48), ESC/POS cut command, password hashing.
+Covers column wrap (32/48), ESC/POS cut command, password hashing, **partner note delivery** (`decideNoteDelivery`), and **1-bit dither** (Floyd–Steinberg / Atkinson).

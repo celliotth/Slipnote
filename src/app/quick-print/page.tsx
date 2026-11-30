@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ReceiptPreview } from "@/components/ReceiptPreview";
+import { PhotoPrintEditor, type PhotoPrintParams } from "@/components/PhotoPrintEditor";
 import { QUICK_PRINT_TEMPLATES, type QuickPrintTemplateId } from "@/config/quick-print";
 import { clientApi, setCsrfToken, type PreviewItemWire } from "@/lib/client-api";
 
@@ -13,6 +14,7 @@ export default function QuickPrintPage() {
   const [columns, setColumns] = useState(48);
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [photoReceipt, setPhotoReceipt] = useState<unknown>(null);
 
   useEffect(() => {
     clientApi
@@ -45,7 +47,16 @@ export default function QuickPrintPage() {
     setBusy(true);
     setMsg(null);
     try {
-      await clientApi.quickPrint({ template, body, enqueue: true });
+      if (photoReceipt) {
+        await clientApi.quickPrint({
+          template,
+          body,
+          enqueue: true,
+          receipt: photoReceipt as never,
+        });
+      } else {
+        await clientApi.quickPrint({ template, body, enqueue: true });
+      }
       setMsg("Sent to printer — not saved to feed");
       setBody("");
       setPreview(null);
@@ -108,6 +119,13 @@ export default function QuickPrintPage() {
       </div>
 
       {msg ? <p className="mt-3 text-center text-sm text-amber-300">{msg}</p> : null}
+
+      <PhotoPrintEditor
+        mode="quick"
+        template={template}
+        body={body}
+        onReady={(_p: PhotoPrintParams | null, receipt: unknown) => setPhotoReceipt(receipt)}
+      />
 
       {preview ? (
         <div className="mt-6">

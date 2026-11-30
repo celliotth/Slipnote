@@ -1,4 +1,5 @@
-import { GS, concat } from "./escpos";
+import { GS } from "./escpos";
+import { ditherGrayscale, type DitherAlgorithm } from "./dither";
 
 export interface BitonalImage {
   widthPx: number;
@@ -17,31 +18,10 @@ export function ditherGrayscaleToBitonal(
   widthPx: number,
   heightPx: number,
 ): BitonalImage {
-  const work = new Float32Array(gray);
-  const out = new Uint8Array(bytesPerRow(widthPx) * heightPx);
-  for (let y = 0; y < heightPx; y++) {
-    for (let x = 0; x < widthPx; x++) {
-      const i = y * widthPx + x;
-      const old = work[i]!;
-      const bit = old < 128 ? 1 : 0;
-      const newVal = bit ? 0 : 255;
-      work[i] = newVal;
-      const err = old - newVal;
-      if (x + 1 < widthPx) work[i + 1]! += (err * 7) / 16;
-      if (y + 1 < heightPx) {
-        if (x > 0) work[i + widthPx - 1]! += (err * 3) / 16;
-        work[i + widthPx]! += (err * 5) / 16;
-        if (x + 1 < widthPx) work[i + widthPx + 1]! += (err * 1) / 16;
-      }
-      if (bit) {
-        const byteIdx = y * bytesPerRow(widthPx) + (x >> 3);
-        const bitIdx = 7 - (x & 7);
-        out[byteIdx]! |= 1 << bitIdx;
-      }
-    }
-  }
-  return { widthPx, heightPx, data: out };
+  return ditherGrayscale(gray, widthPx, heightPx, "floyd-steinberg");
 }
+
+export { ditherGrayscale, type DitherAlgorithm };
 
 /** QR module grid → centered bitonal image with quiet zone */
 export function qrModulesToBitonal(modules: boolean[][], modulePx = 4): BitonalImage {

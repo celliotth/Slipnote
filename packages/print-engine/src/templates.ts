@@ -151,6 +151,7 @@ export function formatQuickPrintReceipt(input: {
   body: string;
   columns: number;
   subtitle?: string | null;
+  photoImage?: BitonalImage | null;
   printedAt?: Date;
 }): ReceiptBuildResult {
   const cols = input.columns;
@@ -162,6 +163,10 @@ export function formatQuickPrintReceipt(input: {
   ];
   if (input.subtitle?.trim()) {
     blocks.push(textBlock(input.subtitle.trim().slice(0, cols), "large"));
+  }
+  if (input.photoImage) {
+    blocks.push(imageBlock(input.photoImage, "center"));
+    blocks.push({ type: "divider" as const });
   }
   if (input.template === "love" || input.template === "hug") {
     blocks.push(textBlock("♥".repeat(Math.min(3, cols)), "bold"));

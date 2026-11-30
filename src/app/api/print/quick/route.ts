@@ -2,6 +2,8 @@ import { z } from "zod";
 import { jsonError, jsonOk } from "@/lib/api";
 import { requireApiAuth } from "@/lib/auth/guard";
 import { buildAndEnqueueQuickPrint } from "@/lib/print/quick-print";
+import { enqueueReceipt } from "@/lib/print/service";
+import type { ReceiptBuildResult } from "@slipnote/print-engine";
 import {
   formatQuickPrintReceipt,
   receiptToPreviewItems,
@@ -19,6 +21,14 @@ const postSchema = z.object({
   printerId: z.string().optional(),
   /** When false, returns receipt preview only (nothing queued). */
   enqueue: z.boolean().optional(),
+  receipt: z
+    .object({
+      document: z.object({ blocks: z.array(z.unknown()), columns: z.number(), title: z.string() }),
+      displayLines: z.array(z.string()),
+      columns: z.number(),
+      title: z.string(),
+    })
+    .optional(),
 });
 
 export async function POST(req: Request) {
@@ -36,6 +46,17 @@ export async function POST(req: Request) {
     subtitle: parsed.data.subtitle,
     columns,
   });
+
+  if (parsed.data.receipt && parsed.data.enqueue !== false) {
+    const jobId = await enqueueReceipt(
+      auth.session!.householdId,
+      parsed.data.printerId ?? null,
+      `Quick · ${parsed.data.template}`,
+      parsed.data.receipt as ReceiptBuildResult,
+      { ephemeral: true },
+    );
+    return jsonOk({ jobId, ephemeral: true });
+  }
 
   if (parsed.data.enqueue === false) {
     return jsonOk({

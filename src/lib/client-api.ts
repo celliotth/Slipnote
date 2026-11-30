@@ -59,17 +59,29 @@ export const clientApi = {
         timeZone: string;
         dailyPrintEnabled: boolean;
         dailyPrintTime: string;
+        homeCidrs: string;
+        homePublicIps: string;
+        presenceStaleMinutes: number;
       };
     }>("/api/household/settings"),
   patchHouseholdSettings: (body: {
     timeZone?: string;
     dailyPrintEnabled?: boolean;
     dailyPrintTime?: string;
+    homeCidrs?: string;
+    homePublicIps?: string;
+    presenceStaleMinutes?: number;
   }) =>
-    api<{ household: { timeZone: string; dailyPrintEnabled: boolean; dailyPrintTime: string } }>(
-      "/api/household/settings",
-      { method: "PATCH", body: JSON.stringify(body) },
-    ),
+    api<{
+      household: {
+        timeZone: string;
+        dailyPrintEnabled: boolean;
+        dailyPrintTime: string;
+        homeCidrs: string;
+        homePublicIps: string;
+        presenceStaleMinutes: number;
+      };
+    }>("/api/household/settings", { method: "PATCH", body: JSON.stringify(body) }),
   todos: () => api<{ lists: TodoListWire[] }>("/api/todos"),
   boardItems: (query?: {
     listId?: string;
@@ -138,6 +150,7 @@ export const clientApi = {
     subtitle?: string;
     printerId?: string;
     enqueue?: boolean;
+    receipt?: unknown;
   }) =>
     api<{
       jobId?: string;
@@ -197,6 +210,56 @@ export const clientApi = {
     }),
   deleteCalendarSource: (id: string) =>
     api<{ ok: boolean }>(`/api/calendar/sources/${id}`, { method: "DELETE" }),
+  photoPrintPreview: (body: Record<string, unknown>) =>
+    api<{
+      columns: number;
+      previewItems: PreviewItemWire[];
+      receipt: unknown;
+    }>("/api/print/photo/preview", { method: "POST", body: JSON.stringify(body) }),
+  pushVapidKey: () => api<{ enabled: boolean; publicKey: string }>("/api/push/vapid-public-key"),
+  pushSubscribe: (body: { endpoint: string; keys: { p256dh: string; auth: string } }) =>
+    api<{ ok: boolean }>("/api/push/subscribe", { method: "POST", body: JSON.stringify(body) }),
+  presenceHeartbeat: () => api<{ homeAway: string }>("/api/presence/heartbeat", { method: "POST" }),
+  setPresenceManual: (manualHomeAway: "HOME" | "AWAY" | null, hours = 24) =>
+    api<{ ok: boolean }>("/api/presence/heartbeat", {
+      method: "PATCH",
+      body: JSON.stringify({ manualHomeAway, hours }),
+    }),
+  deliverySettings: () =>
+    api<{
+      deliveryMode: "AUTO" | "PRINT_NOTIFY" | "PHONE_ONLY";
+      partner: { id: string; name: string; email: string } | null;
+      presence: { homeAway: string; manualHomeAway: string | null } | null;
+    }>("/api/user/delivery"),
+  patchDeliveryMode: (deliveryMode: "AUTO" | "PRINT_NOTIFY" | "PHONE_ONLY") =>
+    api<{ deliveryMode: string }>("/api/user/delivery", {
+      method: "PATCH",
+      body: JSON.stringify({ deliveryMode }),
+    }),
+  sendNoteToPartner: (body: {
+    recipientId: string;
+    title?: string;
+    body: string;
+    template: "love" | "reminder" | "shopping";
+    deliveryOverride?: "FORCE_PRINT" | "PHONE_ONLY";
+    photo?: Record<string, unknown>;
+  }) =>
+    api<{ sentNoteId: string; printed: boolean; pushSent: number }>("/api/notes/send", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  sentNote: (id: string) =>
+    api<{
+      note: {
+        id: string;
+        title: string | null;
+        body: string;
+        template: string;
+        printed: boolean;
+        sender: { name: string };
+        recipient: { name: string };
+      };
+    }>(`/api/sent/${id}`),
   voiceStructure: (transcript: string) =>
     api<{ structured: StructuredVoiceNoteWire }>("/api/voice/structure", {
       method: "POST",

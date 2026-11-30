@@ -14,6 +14,10 @@ model Household {
   timeZone  String   @default("America/Chicago")
   dailyPrintEnabled Boolean @default(false)
   dailyPrintTime    String  @default("07:00")
+  homeCidrs           String  @default("192.168.0.0/16,10.0.0.0/8,172.16.0.0/12")
+  homePublicIps       String  @default("")
+  presenceStaleMinutes Int    @default(15)
+  homeassistantWebhookUrl String?
   createdAt DateTime @default(now())
   users     User[]
   lists     TodoList[]
@@ -52,6 +56,7 @@ model User {
   passwordHash String
   mustChangePassword Boolean @default(false)
   defaultNoteVisibility Visibility @default(SHARED)
+  deliveryMode DeliveryMode @default(AUTO)
   householdId  String
   household    Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
   createdAt    DateTime  @default(now())
@@ -60,6 +65,68 @@ model User {
   notes        Note[]
   assignedItems TodoItem[] @relation("TodoAssignee")
   calendarSources CalendarSource[]
+  presence UserPresence?
+  pushSubscriptions PushSubscription[]
+  sentNotes SentNote[] @relation("SentNoteSender")
+  receivedNotes SentNote[] @relation("SentNoteRecipient")
+}
+
+enum DeliveryMode {
+  AUTO
+  PRINT_NOTIFY
+  PHONE_ONLY
+}
+
+enum HomeAway {
+  HOME
+  AWAY
+}
+
+enum SendOverride {
+  FORCE_PRINT
+  PHONE_ONLY
+}
+
+model UserPresence {
+  userId              String   @id
+  user                User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  homeAway            HomeAway @default(AWAY)
+  lastHomeHeartbeatAt DateTime?
+  lastSeenIp          String?
+  manualHomeAway      HomeAway?
+  manualUntil         DateTime?
+  updatedAt           DateTime @updatedAt
+}
+
+model PushSubscription {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+model SentNote {
+  id              String        @id @default(cuid())
+  householdId     String
+  senderId        String
+  sender          User          @relation("SentNoteSender", fields: [senderId], references: [id], onDelete: Cascade)
+  recipientId     String
+  recipient       User          @relation("SentNoteRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  title           String?
+  body            String
+  template        String        @default("love")
+  deliveryOverride SendOverride?
+  printed         Boolean       @default(false)
+  readAt          DateTime?
+  createdAt       DateTime      @default(now())
+
+  @@index([recipientId, createdAt])
+  @@index([householdId])
 }
 
 enum CalendarSourceType {

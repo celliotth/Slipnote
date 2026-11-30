@@ -13,11 +13,18 @@ if [[ ! -f .env ]]; then
   echo "Creating .env with generated secrets…"
   SESSION_SECRET="$(openssl rand -hex 32)"
   POSTGRES_PASSWORD="$(openssl rand -hex 16)"
+  VAPID_KEYS="$(node -e "const w=require('web-push');const k=w.generateVAPIDKeys();console.log(k.publicKey+'\\n'+k.privateKey);")"
+  VAPID_PUBLIC="$(echo "$VAPID_KEYS" | sed -n '1p')"
+  VAPID_PRIVATE="$(echo "$VAPID_KEYS" | sed -n '2p')"
   cat > .env <<EOF
 POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
 SLIPNOTE_SESSION_SECRET=${SESSION_SECRET}
 SLIPNOTE_HTTP_PORT=43123
 SLIPNOTE_SEED_PRINTER_HOST=192.168.1.50
+SLIPNOTE_VAPID_PUBLIC_KEY=${VAPID_PUBLIC}
+SLIPNOTE_VAPID_PRIVATE_KEY=${VAPID_PRIVATE}
+SLIPNOTE_VAPID_SUBJECT=mailto:owner@home.local
+# SLIPNOTE_HOME_PUBLIC_IPS=203.0.113.10
 # SLIPNOTE_PUBLIC_URL=https://slipnote.yourdomain.com
 # SLIPNOTE_SEED_PASSWORD=   # optional; if unset a random password prints during seed
 # CLOUDFLARE_TUNNEL_TOKEN=

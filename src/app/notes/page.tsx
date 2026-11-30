@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { PhotoPrintEditor, type PhotoPrintParams } from "@/components/PhotoPrintEditor";
 import { ReceiptPreview } from "@/components/ReceiptPreview";
+import { SendToPartner } from "@/components/SendToPartner";
 import { VisibilityToggle, type VisibilityChoice } from "@/components/VisibilityToggle";
 import { clientApi, setCsrfToken, type PreviewItemWire } from "@/lib/client-api";
 
@@ -18,6 +20,7 @@ export default function NotesPage() {
   const [body, setBody] = useState("");
   const [qr, setQr] = useState("");
   const [logoData, setLogoData] = useState<string | null>(null);
+  const [photoParams, setPhotoParams] = useState<PhotoPrintParams | null>(null);
   const [preview, setPreview] = useState<PreviewItemWire[] | null>(null);
   const [columns, setColumns] = useState(48);
   const [receipt, setReceipt] = useState<unknown>(null);
@@ -113,21 +116,33 @@ export default function NotesPage() {
           onChange={(e) => setQr(e.target.value)}
         />
         <VisibilityToggle value={visibility} onChange={setVisibility} />
-        <label className="block text-sm text-stone-400">
-          Logo image (optional, dithered on print)
-          <input
-            type="file"
-            accept="image/*"
-            className="mt-1 w-full text-xs"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (!file) return;
-              const reader = new FileReader();
-              reader.onload = () => setLogoData(String(reader.result));
-              reader.readAsDataURL(file);
-            }}
-          />
-        </label>
+        <PhotoPrintEditor
+          mode="note"
+          template={template}
+          body={body}
+          title={title}
+          onReady={(params, receipt) => {
+            setPhotoParams(params);
+            if (receipt) {
+              setReceipt(receipt);
+              clientApi
+                .photoPrintPreview({
+                  imageBase64: params!.imageBase64,
+                  rotation: params!.rotation,
+                  brightness: params!.brightness,
+                  contrast: params!.contrast,
+                  dither: params!.dither,
+                  mode: "note",
+                  template,
+                  body,
+                  title,
+                })
+                .then((r) => setPreview(r.previewItems))
+                .catch(() => undefined);
+            }
+            setLogoData(params?.imageBase64 ?? null);
+          }}
+        />
       </div>
 
       <div className="mt-4 flex gap-2">
@@ -148,6 +163,8 @@ export default function NotesPage() {
       </div>
 
       {message ? <p className="mt-3 text-center text-sm text-amber-300">{message}</p> : null}
+
+      <SendToPartner body={body} title={title} template={template} photo={photoParams} />
 
       {preview ? (
         <div className="mt-6">

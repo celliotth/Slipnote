@@ -23,6 +23,12 @@ export default function SettingsPage() {
   const [timeZone, setTimeZone] = useState("America/Chicago");
   const [dailyPrintEnabled, setDailyPrintEnabled] = useState(false);
   const [dailyPrintTime, setDailyPrintTime] = useState("07:00");
+  const [homeCidrs, setHomeCidrs] = useState("192.168.0.0/16,10.0.0.0/8,172.16.0.0/12");
+  const [homePublicIps, setHomePublicIps] = useState("");
+  const [presenceStaleMinutes, setPresenceStaleMinutes] = useState(15);
+  const [deliveryMode, setDeliveryMode] = useState<"AUTO" | "PRINT_NOTIFY" | "PHONE_ONLY">("AUTO");
+  const [presenceHomeAway, setPresenceHomeAway] = useState<string | null>(null);
+  const [manualHomeAway, setManualHomeAway] = useState<string | null>(null);
 
   async function refresh() {
     const me = await clientApi.me();
@@ -41,6 +47,13 @@ export default function SettingsPage() {
     setTimeZone(h.household.timeZone);
     setDailyPrintEnabled(h.household.dailyPrintEnabled);
     setDailyPrintTime(h.household.dailyPrintTime);
+    setHomeCidrs(h.household.homeCidrs);
+    setHomePublicIps(h.household.homePublicIps);
+    setPresenceStaleMinutes(h.household.presenceStaleMinutes);
+    const d = await clientApi.deliverySettings();
+    setDeliveryMode(d.deliveryMode);
+    setPresenceHomeAway(d.presence?.homeAway ?? null);
+    setManualHomeAway(d.presence?.manualHomeAway ?? null);
   }
 
   async function saveDailyPrint() {
@@ -50,6 +63,29 @@ export default function SettingsPage() {
       dailyPrintTime,
     });
     setMsg("Daily today slip schedule saved");
+  }
+
+  async function saveHomeNetwork() {
+    await clientApi.patchHouseholdSettings({
+      homeCidrs,
+      homePublicIps,
+      presenceStaleMinutes,
+    });
+    setMsg("Home network presence settings saved");
+  }
+
+  async function saveDeliveryMode(mode: "AUTO" | "PRINT_NOTIFY" | "PHONE_ONLY") {
+    setDeliveryMode(mode);
+    await clientApi.patchDeliveryMode(mode);
+    setMsg("Delivery mode saved");
+    await refresh();
+  }
+
+  async function setManualPresence(mode: "HOME" | "AWAY" | null) {
+    await clientApi.setPresenceManual(mode);
+    setManualHomeAway(mode);
+    setMsg(mode ? `Manual status: ${mode}` : "Manual override cleared");
+    await refresh();
   }
 
   async function saveDefaultVisibility(v: VisibilityChoice) {
@@ -97,6 +133,101 @@ export default function SettingsPage() {
           onChange={(v) => saveDefaultVisibility(v).catch((e) => setMsg(e.message))}
           compact
         />
+      </section>
+
+      <section className="mt-6 rounded-2xl border border-stone-800 p-4">
+        <h2 className="text-sm font-medium text-stone-300">Notes to partner</h2>
+        <p className="mb-3 text-xs text-stone-500">
+          How notes from your partner reach you. Auto prints when you’re home; away sends the note in
+          the push notification.
+        </p>
+        <div className="flex flex-col gap-2">
+          {(
+            [
+              ["AUTO", "Auto (home → print + alert, away → phone)"],
+              ["PRINT_NOTIFY", "Always print + notify"],
+              ["PHONE_ONLY", "Phone only (no print)"],
+            ] as const
+          ).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              onClick={() => saveDeliveryMode(value).catch((e) => setMsg(e.message))}
+              className={`rounded-lg px-3 py-2 text-left text-sm ${
+                deliveryMode === value ? "bg-amber-500 text-stone-950" : "bg-stone-800"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {presenceHomeAway ? (
+          <p className="mt-3 text-xs text-stone-500">
+            Detected: <span className="text-stone-300">{presenceHomeAway}</span>
+            {manualHomeAway ? ` (manual: ${manualHomeAway})` : null}
+          </p>
+        ) : null}
+        <div className="mt-3 flex gap-2">
+          <button
+            type="button"
+            className="flex-1 rounded-lg border border-stone-700 py-2 text-xs"
+            onClick={() => setManualPresence("HOME").catch((e) => setMsg(e.message))}
+          >
+            I’m home
+          </button>
+          <button
+            type="button"
+            className="flex-1 rounded-lg border border-stone-700 py-2 text-xs"
+            onClick={() => setManualPresence("AWAY").catch((e) => setMsg(e.message))}
+          >
+            I’m away
+          </button>
+          <button
+            type="button"
+            className="flex-1 rounded-lg border border-stone-700 py-2 text-xs"
+            onClick={() => setManualPresence(null).catch((e) => setMsg(e.message))}
+          >
+            Auto
+          </button>
+        </div>
+      </section>
+
+      <section className="mt-6 rounded-2xl border border-stone-800 p-4">
+        <h2 className="text-sm font-medium text-stone-300">Home network (presence)</h2>
+        <p className="mb-3 text-xs text-stone-500">
+          Requests from these LAN CIDRs (and optional public home IP) count as “home” when the PWA
+          heartbeats recently.
+        </p>
+        <input
+          className="mb-2 w-full rounded-lg border border-stone-700 bg-stone-900 px-3 py-2 text-sm"
+          value={homeCidrs}
+          onChange={(e) => setHomeCidrs(e.target.value)}
+          placeholder="192.168.0.0/16,10.0.0.0/8"
+        />
+        <input
+          className="mb-2 w-full rounded-lg border border-stone-700 bg-stone-900 px-3 py-2 text-sm"
+          value={homePublicIps}
+          onChange={(e) => setHomePublicIps(e.target.value)}
+          placeholder="Optional WAN IP when not on LAN"
+        />
+        <label className="mb-2 block text-xs text-stone-500">
+          Heartbeat stale (minutes)
+          <input
+            type="number"
+            min={5}
+            max={120}
+            className="mt-1 w-full rounded-lg border border-stone-700 bg-stone-900 px-3 py-2 text-sm"
+            value={presenceStaleMinutes}
+            onChange={(e) => setPresenceStaleMinutes(Number(e.target.value))}
+          />
+        </label>
+        <button
+          type="button"
+          className="w-full rounded-xl border border-amber-500/50 py-2 text-sm"
+          onClick={() => saveHomeNetwork().catch((e) => setMsg(e.message))}
+        >
+          Save home network
+        </button>
       </section>
 
       <section className="mt-6 rounded-2xl border border-stone-800 p-4">
