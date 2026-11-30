@@ -21,6 +21,8 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
   return data as T;
 }
 
+export type TodoStatusWire = "TODO" | "IN_PROGRESS" | "ON_HOLD" | "DONE";
+
 export const clientApi = {
   login: (email: string, password: string) =>
     api<{ csrfToken: string; user: { name: string; mustChangePassword?: boolean } }>(
@@ -50,7 +52,39 @@ export const clientApi = {
       method: "POST",
       body: JSON.stringify({ currentPassword, newPassword }),
     }),
+  householdSettings: () =>
+    api<{
+      household: {
+        name: string;
+        timeZone: string;
+        dailyPrintEnabled: boolean;
+        dailyPrintTime: string;
+      };
+    }>("/api/household/settings"),
+  patchHouseholdSettings: (body: {
+    timeZone?: string;
+    dailyPrintEnabled?: boolean;
+    dailyPrintTime?: string;
+  }) =>
+    api<{ household: { timeZone: string; dailyPrintEnabled: boolean; dailyPrintTime: string } }>(
+      "/api/household/settings",
+      { method: "PATCH", body: JSON.stringify(body) },
+    ),
   todos: () => api<{ lists: TodoListWire[] }>("/api/todos"),
+  boardItems: (query?: {
+    listId?: string;
+    assigneeId?: string;
+    visibility?: "SHARED" | "PRIVATE" | "all";
+  }) => {
+    const p = new URLSearchParams();
+    if (query?.listId) p.set("listId", query.listId);
+    if (query?.assigneeId) p.set("assigneeId", query.assigneeId);
+    if (query?.visibility && query.visibility !== "all") p.set("visibility", query.visibility);
+    const q = p.toString();
+    return api<{ items: BoardItemWire[]; lists: BoardListWire[]; members: MemberWire[] }>(
+      `/api/board/items${q ? `?${q}` : ""}`,
+    );
+  },
   inbox: (filter: "open" | "done" | "all") =>
     api<{ counts: InboxCountsWire; items: InboxItemWire[] }>(
       `/api/todos/items?filter=${filter}`,
@@ -67,7 +101,15 @@ export const clientApi = {
       method: "POST",
       body: JSON.stringify({ listId, title, dueAt }),
     }),
-  patchItem: (id: string, body: Partial<{ title: string; done: boolean }>) =>
+  patchItem: (
+    id: string,
+    body: Partial<{
+      title: string;
+      status: TodoStatusWire;
+      done: boolean;
+      assigneeId: string | null;
+    }>,
+  ) =>
     api<{ item: TodoItemWire }>(`/api/todos/items/${id}`, {
       method: "PATCH",
       body: JSON.stringify(body),
@@ -102,6 +144,8 @@ export const clientApi = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+  reprintJob: (jobId: string) =>
+    api<{ jobId: string }>(`/api/print/jobs/${jobId}/reprint`, { method: "POST" }),
   createNote: (body: {
     template: "love" | "reminder" | "shopping";
     title?: string;
@@ -148,6 +192,29 @@ export const clientApi = {
     }),
 };
 
+export interface MemberWire {
+  id: string;
+  name: string;
+}
+
+export interface BoardListWire {
+  id: string;
+  title: string;
+  visibility: "SHARED" | "PRIVATE";
+}
+
+export interface BoardItemWire {
+  id: string;
+  title: string;
+  status: TodoStatusWire;
+  done: boolean;
+  dueAt: string | null;
+  listId: string;
+  listTitle: string;
+  listVisibility: "SHARED" | "PRIVATE";
+  assignee: { id: string; name: string } | null;
+}
+
 export interface InboxCountsWire {
   open: number;
   done: number;
@@ -157,6 +224,7 @@ export interface InboxCountsWire {
 export interface InboxItemWire {
   id: string;
   title: string;
+  status: TodoStatusWire;
   done: boolean;
   dueAt: string | null;
   doneAt: string | null;
@@ -181,9 +249,11 @@ export interface NoteFeedWire {
 export interface TodoItemWire {
   id: string;
   title: string;
+  status: TodoStatusWire;
   done: boolean;
   dueAt: string | null;
   streak: number;
+  assignee?: { id: string; name: string } | null;
 }
 
 export interface TodoListWire {
@@ -236,4 +306,5 @@ export interface PrintJobWire {
   label: string;
   status: string;
   error: string | null;
+  createdAt: string;
 }

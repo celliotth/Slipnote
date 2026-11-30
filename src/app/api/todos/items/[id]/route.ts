@@ -4,11 +4,16 @@ import { jsonError, jsonOk } from "@/lib/api";
 import { requireApiAuth } from "@/lib/auth/guard";
 import { dueAfterCompletion, parseRecurringRule } from "@/lib/todos/recurrence";
 import { listWhereVisibleToUser } from "@/lib/visibility";
+import { isItemComplete } from "@/lib/todos/status";
+import type { TodoStatus } from "@prisma/client";
 
 const patchSchema = z.object({
   title: z.string().min(1).max(200).optional(),
-  done: z.boolean().optional(),
+  status: z.enum(["TODO", "IN_PROGRESS", "ON_HOLD", "DONE"]).optional(),
+  assigneeId: z.string().nullable().optional(),
   dueAt: z.string().datetime().nullable().optional(),
+  /** @deprecated use status */
+  done: z.boolean().optional(),
 });
 
 export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
@@ -20,32 +25,59 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
 
   const item = await prisma.todoItem.findFirst({
     where: { id, list: listWhereVisibleToUser(auth.session!.householdId, auth.session!.userId) },
-    include: { list: { select: { visibility: true, ownerUserId: true } } },
+    include: { list: { select: { visibility: true, ownerUserId: true, householdId: true } } },
   });
   if (!item) return jsonError("Not found", 404);
 
-  const done = parsed.data.done;
+  let status: TodoStatus | undefined = parsed.data.status;
+  if (status === undefined && parsed.data.done !== undefined) {
+    status = parsed.data.done ? "DONE" : "TODO";
+  }
+
+  if (parsed.data.assigneeId) {
+    const assignee = await prisma.user.findFirst({
+      where: { id: parsed.data.assigneeId, householdId: item.list.householdId },
+    });
+    if (!assignee) return jsonError("Invalid assignee", 400);
+  }
+
   const rule = parseRecurringRule(item.recurring);
   const completedAt = new Date();
+  const wasComplete = isItemComplete(item.status);
+  const willComplete = status !== undefined && isItemComplete(status);
+
   const updated = await prisma.$transaction(async (tx) => {
     let nextDue = undefined as Date | null | undefined;
-    if (done === true && rule) {
+    if (willComplete && !wasComplete && rule) {
       nextDue = dueAfterCompletion(completedAt, rule);
     } else if (parsed.data.dueAt !== undefined) {
       nextDue = parsed.data.dueAt ? new Date(parsed.data.dueAt) : null;
     }
+
+    let doneAt: Date | null | undefined;
+    let streak: { increment: number } | { set: number } | undefined;
+    if (status !== undefined) {
+      if (willComplete && !wasComplete) {
+        doneAt = completedAt;
+        streak = { increment: 1 };
+      } else if (!willComplete && wasComplete) {
+        doneAt = null;
+        streak = { set: 0 };
+      }
+    }
+
     const row = await tx.todoItem.update({
       where: { id },
       data: {
         title: parsed.data.title,
+        status,
+        assigneeId: parsed.data.assigneeId,
         dueAt: nextDue,
-        done,
-        doneAt: done === true ? completedAt : done === false ? null : undefined,
-        streak:
-          done === true ? { increment: 1 } : done === false ? { set: 0 } : undefined,
+        doneAt,
+        streak,
       },
     });
-    if (done === true) {
+    if (willComplete && !wasComplete) {
       await tx.todoCompletion.create({
         data: { itemId: id, userId: auth.session!.userId },
       });
@@ -62,7 +94,6 @@ export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string 
   const { id } = await ctx.params;
   const item = await prisma.todoItem.findFirst({
     where: { id, list: listWhereVisibleToUser(auth.session!.householdId, auth.session!.userId) },
-    include: { list: { select: { visibility: true, ownerUserId: true } } },
   });
   if (!item) return jsonError("Not found", 404);
   await prisma.todoItem.delete({ where: { id } });

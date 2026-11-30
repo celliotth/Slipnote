@@ -5,17 +5,17 @@ export async function applyRecurringResets(householdId?: string): Promise<number
   const items = await prisma.todoItem.findMany({
     where: {
       recurring: { not: null },
-      done: true,
+      status: "DONE",
       ...(householdId ? { list: { householdId } } : {}),
     },
-    select: { id: true, done: true, dueAt: true, recurring: true, doneAt: true },
+    select: { id: true, status: true, dueAt: true, recurring: true, doneAt: true },
   });
 
   const patches = computeRecurrenceResets(items);
   for (const p of patches) {
     await prisma.todoItem.update({
       where: { id: p.id },
-      data: { done: p.done, dueAt: p.dueAt },
+      data: { status: p.status, dueAt: p.dueAt },
     });
   }
   return patches.length;

@@ -8,12 +8,12 @@ describe("recurrence", () => {
     expect(next.getDate()).toBe(1);
   });
 
-  it("resets done when next period arrives", () => {
+  it("resets status to TODO when next period arrives", () => {
     const patches = computeRecurrenceResets(
       [
         {
           id: "a",
-          done: true,
+          status: "DONE",
           dueAt: new Date("2026-11-30T00:00:00Z"),
           recurring: "daily",
           doneAt: new Date("2026-11-29T20:00:00Z"),
@@ -22,7 +22,7 @@ describe("recurrence", () => {
       new Date("2026-11-30T12:00:00Z"),
     );
     expect(patches).toHaveLength(1);
-    expect(patches[0]?.done).toBe(false);
+    expect(patches[0]?.status).toBe("TODO");
     expect(nextOccurrence(new Date("2026-11-30T12:00:00Z"), "weekly").getTime()).toBeGreaterThan(
       Date.now() - 86_400_000,
     );

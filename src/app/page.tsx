@@ -10,6 +10,7 @@ import {
   type PreviewItemWire,
   type TodoListWire,
 } from "@/lib/client-api";
+import { QuickPrintButton } from "@/components/QuickPrintButton";
 
 export default function HomePage() {
   const [userName, setUserName] = useState<string>("");
@@ -48,20 +49,13 @@ export default function HomePage() {
   }
 
   async function toggleItem(id: string, done: boolean) {
-    await clientApi.patchItem(id, { done: !done });
+    await clientApi.patchItem(id, { status: done ? "TODO" : "DONE" });
     await load();
   }
 
   async function previewToday() {
     setStatus(null);
     const res = await clientApi.printPreview({ kind: "today" });
-    setPreview(res.previewItems);
-    setPreviewColumns(res.columns);
-    setPendingReceipt(res.receipt);
-  }
-
-  async function previewItem(itemId: string) {
-    const res = await clientApi.printPreview({ kind: "item", itemId });
     setPreview(res.previewItems);
     setPreviewColumns(res.columns);
     setPendingReceipt(res.receipt);
@@ -84,7 +78,10 @@ export default function HomePage() {
             <p className="text-xs text-stone-400">Hi, {userName}</p>
           </div>
           <nav className="flex gap-2 text-sm">
-            <Link href="/inbox" className="rounded-lg bg-stone-800 px-3 py-2">
+            <Link href="/board" className="rounded-lg bg-stone-800 px-2 py-2">
+              Board
+            </Link>
+            <Link href="/inbox" className="rounded-lg bg-stone-800 px-2 py-2">
               Inbox
             </Link>
             <Link href="/voice" className="rounded-lg bg-amber-500/90 px-2 py-2 text-stone-950">
@@ -93,7 +90,10 @@ export default function HomePage() {
             <Link href="/feed" className="rounded-lg bg-stone-800 px-3 py-2">
               Feed
             </Link>
-            <Link href="/settings" className="rounded-lg bg-stone-800 px-3 py-2">
+            <Link href="/slips" className="rounded-lg bg-stone-800 px-2 py-2">
+              Slips
+            </Link>
+            <Link href="/settings" className="rounded-lg bg-stone-800 px-2 py-2">
               Printer
             </Link>
           </nav>
@@ -101,7 +101,7 @@ export default function HomePage() {
       </header>
 
       <main className="space-y-6 px-4 py-5 pb-24">
-        <section className="flex gap-2">
+        <section className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => previewToday().catch((e) => setStatus(e.message))}
@@ -112,11 +112,12 @@ export default function HomePage() {
           <button
             type="button"
             disabled={!pendingReceipt}
-            onClick={() => sendPrint("Today").catch((e) => setStatus(e.message))}
+            onClick={() => sendPrint("Today slip").catch((e) => setStatus(e.message))}
             className="flex-1 rounded-xl border border-amber-500/50 py-3 text-sm disabled:opacity-40"
           >
-            Print
+            Print preview
           </button>
+          <QuickPrintButton preview={{ kind: "today" }} className="w-full justify-center" />
         </section>
 
         {status ? <p className="text-center text-sm text-amber-300">{status}</p> : null}
@@ -140,7 +141,6 @@ export default function HomePage() {
                 key={list.id}
                 list={list}
                 onToggle={toggleItem}
-                onPrintItem={previewItem}
               />
             ))
           )}
@@ -174,11 +174,9 @@ export default function HomePage() {
 function TodoListCard({
   list,
   onToggle,
-  onPrintItem,
 }: {
   list: TodoListWire;
   onToggle: (id: string, done: boolean) => void;
-  onPrintItem: (id: string) => void;
 }) {
   return (
     <div className="mb-4 rounded-2xl border border-stone-800 bg-stone-900/40 p-4">
@@ -200,13 +198,11 @@ function TodoListCard({
                 <span className="ml-2 text-xs text-amber-400">streak {item.streak}</span>
               ) : null}
             </span>
-            <button
-              type="button"
-              className="text-xs text-amber-400"
-              onClick={() => onPrintItem(item.id)}
-            >
-              Print
-            </button>
+            <QuickPrintButton
+              compact
+              preview={{ kind: "item", itemId: item.id, label: item.title }}
+              source={{ sourceItemId: item.id }}
+            />
           </li>
         ))}
       </ul>

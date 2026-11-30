@@ -3,11 +3,12 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { clientApi, setCsrfToken, type NoteFeedWire } from "@/lib/client-api";
+import { QuickPrintButton } from "@/components/QuickPrintButton";
 
 export default function FeedPage() {
   const [notes, setNotes] = useState<NoteFeedWire[]>([]);
   const [query, setQuery] = useState("");
-  const [msg, setMsg] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null); // search errors
 
   const load = useCallback(async (q?: string) => {
     const { notes: data } = await clientApi.notesFeed(q);
@@ -25,21 +26,6 @@ export default function FeedPage() {
         window.location.href = "/login";
       });
   }, [load]);
-
-  async function reprint(noteId: string, title: string | null) {
-    setMsg(null);
-    try {
-      const res = await clientApi.printPreview({ kind: "note-reprint", noteId });
-      await clientApi.printEnqueue({
-        label: title ?? "Note",
-        receipt: res.receipt,
-        sourceNoteId: noteId,
-      });
-      setMsg("Sent to printer");
-    } catch (e) {
-      setMsg(e instanceof Error ? e.message : "Print failed");
-    }
-  }
 
   return (
     <div className="min-h-dvh bg-stone-950 px-4 py-5 pb-20 text-stone-100">
@@ -79,13 +65,15 @@ export default function FeedPage() {
                   })}
                 </p>
               </div>
-              <button
-                type="button"
-                className="shrink-0 text-xs text-amber-400"
-                onClick={() => reprint(n.id, n.title)}
-              >
-                Reprint
-              </button>
+              <QuickPrintButton
+                compact
+                preview={{
+                  kind: "note-reprint",
+                  noteId: n.id,
+                  label: n.title ?? "Note",
+                }}
+                source={{ sourceNoteId: n.id }}
+              />
             </div>
             <p className="mt-2 line-clamp-4 whitespace-pre-wrap text-sm text-stone-300">{n.body}</p>
           </li>

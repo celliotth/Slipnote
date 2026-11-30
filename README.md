@@ -60,7 +60,7 @@ Open `http://<server-ip>:43123` — or your `SLIPNOTE_PUBLIC_URL` when using a t
 2. Set `SLIPNOTE_PUBLIC_URL=https://your-tunnel-host` in `.env` before seed (or update and restart) so links and the PWA manifest match what she bookmarks.
 3. On her phone, open that URL in **Safari** (iOS) or **Chrome** (Android), sign in as `partner@home.local`, and set a new password when prompted.
 4. Follow the **Add to Home Screen** banner at the top of the app.
-5. She can use **Voice**, **Feed** (shared notes), and **Inbox** (open/done items across all lists).
+5. She can use **Voice**, **Feed** (shared notes), **Board** (To Do / In Progress / On Hold / Done), and **Inbox** (open vs done by status).
 
 **Private notes:** toggle **🔒 Private** when composing — only that person sees them in feed/search; the server blocks partners from reprint/print APIs too.
 

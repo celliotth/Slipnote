@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { clientApi, setCsrfToken, type InboxItemWire, type InboxCountsWire } from "@/lib/client-api";
+import { QuickPrintButton } from "@/components/QuickPrintButton";
 
 type Filter = "open" | "done" | "all";
 
@@ -30,7 +31,7 @@ export default function InboxPage() {
   }, [filter, load]);
 
   async function toggleDone(item: InboxItemWire) {
-    await clientApi.patchItem(item.id, { done: !item.done });
+    await clientApi.patchItem(item.id, { status: item.done ? "TODO" : "DONE" });
     await load(filter);
   }
 
@@ -97,6 +98,11 @@ export default function InboxPage() {
                 </p>
               ) : null}
             </div>
+            <QuickPrintButton
+              compact
+              preview={{ kind: "item", itemId: item.id, label: item.title }}
+              source={{ sourceItemId: item.id }}
+            />
           </li>
         ))}
       </ul>

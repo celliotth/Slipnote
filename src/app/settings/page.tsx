@@ -7,6 +7,7 @@ import { DEFAULT_PRINTER_PORT } from "@slipnote/config";
 import { ReceiptPreview } from "@/components/ReceiptPreview";
 import { VisibilityToggle, type VisibilityChoice } from "@/components/VisibilityToggle";
 import type { PreviewItemWire } from "@/lib/client-api";
+import { JobReprintButton } from "@/components/JobReprintButton";
 
 export default function SettingsPage() {
   const [printers, setPrinters] = useState<PrinterWire[]>([]);
@@ -19,17 +20,36 @@ export default function SettingsPage() {
   const [preview, setPreview] = useState<PreviewItemWire[] | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [defaultVisibility, setDefaultVisibility] = useState<VisibilityChoice>("shared");
+  const [timeZone, setTimeZone] = useState("America/Chicago");
+  const [dailyPrintEnabled, setDailyPrintEnabled] = useState(false);
+  const [dailyPrintTime, setDailyPrintTime] = useState("07:00");
 
   async function refresh() {
     const me = await clientApi.me();
     if (me.csrfToken) setCsrfToken(me.csrfToken);
-    const [p, j] = await Promise.all([clientApi.printers(), clientApi.printJobs()]);
+    const [p, j, h] = await Promise.all([
+      clientApi.printers(),
+      clientApi.printJobs(),
+      clientApi.householdSettings(),
+    ]);
     setPrinters(p.printers);
     setJobs(j.jobs);
     if (p.printers[0] && !host) {
       setHost(p.printers[0].host);
     }
     setDefaultVisibility(me.user.defaultNoteVisibility);
+    setTimeZone(h.household.timeZone);
+    setDailyPrintEnabled(h.household.dailyPrintEnabled);
+    setDailyPrintTime(h.household.dailyPrintTime);
+  }
+
+  async function saveDailyPrint() {
+    await clientApi.patchHouseholdSettings({
+      timeZone,
+      dailyPrintEnabled,
+      dailyPrintTime,
+    });
+    setMsg("Daily today slip schedule saved");
   }
 
   async function saveDefaultVisibility(v: VisibilityChoice) {
@@ -77,6 +97,43 @@ export default function SettingsPage() {
           onChange={(v) => saveDefaultVisibility(v).catch((e) => setMsg(e.message))}
           compact
         />
+      </section>
+
+      <section className="mt-6 rounded-2xl border border-stone-800 p-4">
+        <h2 className="text-sm font-medium text-stone-300">Daily today slip</h2>
+        <p className="mb-3 text-xs text-stone-500">
+          Worker auto-prints open shared-list items once per local day (no duplicate if restarted).
+        </p>
+        <label className="mb-2 flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={dailyPrintEnabled}
+            onChange={(e) => setDailyPrintEnabled(e.target.checked)}
+          />
+          Enable scheduled print
+        </label>
+        <input
+          className="mb-2 w-full rounded-lg border border-stone-700 bg-stone-900 px-3 py-2 text-sm"
+          value={timeZone}
+          onChange={(e) => setTimeZone(e.target.value)}
+          placeholder="IANA time zone"
+        />
+        <input
+          className="mb-2 w-full rounded-lg border border-stone-700 bg-stone-900 px-3 py-2 text-sm"
+          value={dailyPrintTime}
+          onChange={(e) => setDailyPrintTime(e.target.value)}
+          placeholder="HH:mm"
+        />
+        <button
+          type="button"
+          className="w-full rounded-xl border border-amber-500/50 py-2 text-sm"
+          onClick={() => saveDailyPrint().catch((e) => setMsg(e.message))}
+        >
+          Save schedule
+        </button>
+        <Link href="/slips" className="mt-2 block text-center text-xs text-amber-400">
+          Recent slips →
+        </Link>
       </section>
 
       <div className="mt-6 space-y-3 rounded-2xl border border-stone-800 p-4">
@@ -157,9 +214,15 @@ export default function SettingsPage() {
         <h2 className="text-sm text-stone-400">Recent print jobs</h2>
         <ul className="mt-2 space-y-2 text-sm">
           {jobs.map((j) => (
-            <li key={j.id} className="rounded-lg bg-stone-900 px-3 py-2">
-              <span className="font-medium">{j.label}</span> — {j.status}
-              {j.error ? <span className="block text-rose-400">{j.error}</span> : null}
+            <li
+              key={j.id}
+              className="flex items-center justify-between gap-2 rounded-lg bg-stone-900 px-3 py-2"
+            >
+              <span>
+                <span className="font-medium">{j.label}</span> — {j.status}
+                {j.error ? <span className="block text-rose-400">{j.error}</span> : null}
+              </span>
+              <JobReprintButton jobId={j.id} onDone={() => refresh().catch(() => undefined)} />
             </li>
           ))}
         </ul>

@@ -3,13 +3,15 @@ import { prisma } from "@/lib/db";
 import { jsonError, jsonOk } from "@/lib/api";
 import { requireApiAuth } from "@/lib/auth/guard";
 import { applyRecurringResets } from "@/lib/todos/apply-recurrence";
-import { itemVisibleListWhere, listWhereVisibleToUser } from "@/lib/visibility";
+import { listWhereVisibleToUser } from "@/lib/visibility";
+import { isItemComplete } from "@/lib/todos/status";
 
 const schema = z.object({
   listId: z.string(),
   title: z.string().min(1).max(200),
   dueAt: z.string().datetime().optional().nullable(),
   recurring: z.enum(["daily", "weekly", "monthly"]).optional().nullable(),
+  assigneeId: z.string().optional().nullable(),
 });
 
 export async function POST(req: Request) {
@@ -26,12 +28,20 @@ export async function POST(req: Request) {
   });
   if (!list) return jsonError("List not found", 404);
 
+  if (parsed.data.assigneeId) {
+    const assignee = await prisma.user.findFirst({
+      where: { id: parsed.data.assigneeId, householdId: auth.session!.householdId },
+    });
+    if (!assignee) return jsonError("Invalid assignee", 400);
+  }
+
   const item = await prisma.todoItem.create({
     data: {
       listId: list.id,
       title: parsed.data.title,
       dueAt: parsed.data.dueAt ? new Date(parsed.data.dueAt) : null,
       recurring: parsed.data.recurring ?? null,
+      assigneeId: parsed.data.assigneeId ?? null,
     },
   });
   return jsonOk({ item });
@@ -53,27 +63,30 @@ export async function GET(req: Request) {
   const whereBase = { list: listFilter };
   const where =
     filter === "open"
-      ? { ...whereBase, done: false }
+      ? { ...whereBase, status: { not: "DONE" as const } }
       : filter === "done"
-        ? { ...whereBase, done: true }
+        ? { ...whereBase, status: "DONE" as const }
         : whereBase;
 
   const items = await prisma.todoItem.findMany({
     where,
     include: {
-      list: { select: { id: true, title: true } },
+      list: { select: { id: true, title: true, visibility: true } },
+      assignee: { select: { id: true, name: true } },
       completions: {
         orderBy: { completedAt: "desc" },
         take: 1,
         include: { user: { select: { name: true } } },
       },
     },
-    orderBy: [{ done: "asc" }, { dueAt: "asc" }, { createdAt: "desc" }],
+    orderBy: [{ status: "asc" }, { dueAt: "asc" }, { createdAt: "desc" }],
   });
 
   const counts = {
-    open: await prisma.todoItem.count({ where: { ...whereBase, done: false } }),
-    done: await prisma.todoItem.count({ where: { ...whereBase, done: true } }),
+    open: await prisma.todoItem.count({
+      where: { ...whereBase, status: { not: "DONE" } },
+    }),
+    done: await prisma.todoItem.count({ where: { ...whereBase, status: "DONE" } }),
     all: await prisma.todoItem.count({ where: whereBase }),
   };
 
@@ -82,15 +95,18 @@ export async function GET(req: Request) {
     items: items.map((item) => ({
       id: item.id,
       title: item.title,
-      done: item.done,
+      status: item.status,
+      done: isItemComplete(item.status),
       dueAt: item.dueAt,
       doneAt: item.doneAt,
       streak: item.streak,
       recurring: item.recurring,
       listId: item.list.id,
       listTitle: item.list.title,
+      listVisibility: item.list.visibility,
+      assignee: item.assignee,
       completedBy:
-        item.done && item.completions[0]?.user?.name
+        isItemComplete(item.status) && item.completions[0]?.user?.name
           ? item.completions[0].user.name
           : null,
       completedAt: item.completions[0]?.completedAt ?? item.doneAt,

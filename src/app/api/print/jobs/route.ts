@@ -8,7 +8,7 @@ export async function GET() {
   const jobs = await prisma.printJob.findMany({
     where: { householdId: auth.session!.householdId },
     orderBy: { createdAt: "desc" },
-    take: 30,
+    take: 50,
     select: {
       id: true,
       label: true,
@@ -17,6 +17,7 @@ export async function GET() {
       attempts: true,
       createdAt: true,
       updatedAt: true,
+      printerId: true,
     },
   });
   return jsonOk({ jobs });

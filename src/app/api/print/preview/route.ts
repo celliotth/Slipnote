@@ -12,6 +12,8 @@ import { requireApiAuth } from "@/lib/auth/guard";
 import { defaultColumnsForWidth } from "@slipnote/config";
 import { logoBase64ToBitonal } from "@/lib/image/bitonal";
 import { canReadNote, listWhereVisibleToUser } from "@/lib/visibility";
+import { fetchTodayOpenItems, todayRowsForReceipt } from "@/lib/todos/today-items";
+import { itemDoneForPrint } from "@/lib/todos/status";
 
 const schema = z.discriminatedUnion("kind", [
   z.object({
@@ -130,7 +132,9 @@ export async function POST(req: Request) {
     receipt = formatTodoItemReceipt({
       subtitle: "Task",
       columns,
-      items: [{ title: item.title, done: item.done, dueAt: item.dueAt }],
+      items: [
+        { title: item.title, done: itemDoneForPrint(item.status), dueAt: item.dueAt },
+      ],
     });
   } else if (parsed.data.kind === "list") {
     const list = await prisma.todoList.findFirst({
@@ -146,27 +150,16 @@ export async function POST(req: Request) {
       columns,
       items: list.items.map((i) => ({
         title: i.title,
-        done: i.done,
+        done: itemDoneForPrint(i.status),
         dueAt: i.dueAt,
       })),
     });
   } else {
-    const start = new Date();
-    start.setHours(0, 0, 0, 0);
-    const end = new Date();
-    end.setHours(23, 59, 59, 999);
-    const items = await prisma.todoItem.findMany({
-      where: {
-        list: listWhereVisibleToUser(householdId, auth.session!.userId),
-        done: false,
-        OR: [{ dueAt: null }, { dueAt: { gte: start, lte: end } }],
-      },
-      orderBy: { dueAt: "asc" },
-    });
+    const items = await fetchTodayOpenItems(householdId, auth.session!.userId);
     receipt = formatTodoItemReceipt({
       subtitle: "Today",
       columns,
-      items: items.map((i) => ({ title: i.title, done: i.done, dueAt: i.dueAt })),
+      items: todayRowsForReceipt(items),
     });
   }
 

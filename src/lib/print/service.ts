@@ -108,3 +108,31 @@ export async function runDuePrintJobs(limit = 10): Promise<number> {
   }
   return processed;
 }
+
+/** Re-queue an existing payload (recent slips). */
+export async function reprintExistingJob(householdId: string, jobId: string): Promise<string | null> {
+  const job = await prisma.printJob.findFirst({
+    where: { id: jobId, householdId },
+  });
+  if (!job?.payloadPath) return null;
+  try {
+    await fs.access(job.payloadPath);
+  } catch {
+    return null;
+  }
+  const buf = await fs.readFile(job.payloadPath);
+  const newId = `job_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const payloadPath = path.join(PAYLOAD_DIR, `${newId}.bin`);
+  await fs.writeFile(payloadPath, buf);
+  const copy = await prisma.printJob.create({
+    data: {
+      id: newId,
+      householdId,
+      printerId: job.printerId,
+      label: `${job.label} (reprint)`,
+      payloadPath,
+      status: PrintJobStatus.QUEUED,
+    },
+  });
+  return copy.id;
+}

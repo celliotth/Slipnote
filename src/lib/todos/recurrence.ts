@@ -1,4 +1,6 @@
 import { addDays, addMonths, addWeeks, startOfDay } from "date-fns";
+import type { TodoStatus } from "@prisma/client";
+import { isItemComplete } from "./status";
 
 export type RecurringRule = "daily" | "weekly" | "monthly";
 
@@ -23,7 +25,7 @@ export function nextOccurrence(from: Date, rule: RecurringRule): Date {
 
 export interface RecurringTodoRow {
   id: string;
-  done: boolean;
+  status: TodoStatus;
   dueAt: Date | null;
   recurring: string | null;
   doneAt: Date | null;
@@ -31,13 +33,13 @@ export interface RecurringTodoRow {
 
 export interface RecurrencePatch {
   id: string;
-  done?: boolean;
+  status?: TodoStatus;
   dueAt?: Date | null;
 }
 
 /**
  * When a recurring item was completed, dueAt holds the next period start.
- * When that time passes, mark it open again.
+ * When that time passes, mark it open again (To Do).
  */
 export function computeRecurrenceResets(
   items: RecurringTodoRow[],
@@ -46,11 +48,11 @@ export function computeRecurrenceResets(
   const patches: RecurrencePatch[] = [];
   for (const item of items) {
     const rule = parseRecurringRule(item.recurring);
-    if (!rule || !item.done || !item.dueAt) continue;
+    if (!rule || !isItemComplete(item.status) || !item.dueAt) continue;
     if (now >= item.dueAt) {
       patches.push({
         id: item.id,
-        done: false,
+        status: "TODO",
         dueAt: nextOccurrence(now, rule),
       });
     }

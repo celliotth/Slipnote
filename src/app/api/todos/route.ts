@@ -12,7 +12,10 @@ export async function GET() {
   const lists = await prisma.todoList.findMany({
     where: listWhereVisibleToUser(auth.session!.householdId, auth.session!.userId),
     include: {
-      items: { orderBy: [{ done: "asc" }, { sortOrder: "asc" }, { createdAt: "asc" }] },
+      items: {
+        orderBy: [{ status: "asc" }, { sortOrder: "asc" }, { createdAt: "asc" }],
+        include: { assignee: { select: { id: true, name: true } } },
+      },
     },
     orderBy: { sortOrder: "asc" },
   });
