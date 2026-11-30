@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { jsonError, jsonOk } from "@/lib/api";
 import { requireApiAuth } from "@/lib/auth/guard";
 import { applyRecurringResets } from "@/lib/todos/apply-recurrence";
+import { itemVisibleListWhere, listWhereVisibleToUser } from "@/lib/visibility";
 
 const schema = z.object({
   listId: z.string(),
@@ -18,7 +19,10 @@ export async function POST(req: Request) {
   if (!parsed.success) return jsonError("Invalid item", 400);
 
   const list = await prisma.todoList.findFirst({
-    where: { id: parsed.data.listId, householdId: auth.session!.householdId },
+    where: {
+      id: parsed.data.listId,
+      ...listWhereVisibleToUser(auth.session!.householdId, auth.session!.userId),
+    },
   });
   if (!list) return jsonError("List not found", 404);
 
@@ -42,7 +46,11 @@ export async function GET(req: Request) {
   const url = new URL(req.url);
   const filter = url.searchParams.get("filter") ?? "all";
 
-  const whereBase = { list: { householdId: auth.session!.householdId } };
+  const listFilter = listWhereVisibleToUser(
+    auth.session!.householdId,
+    auth.session!.userId,
+  );
+  const whereBase = { list: listFilter };
   const where =
     filter === "open"
       ? { ...whereBase, done: false }

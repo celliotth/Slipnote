@@ -31,9 +31,20 @@ export const clientApi = {
       },
     ),
   me: () =>
-    api<{ csrfToken?: string; user: { name: string; email: string; mustChangePassword: boolean } }>(
-      "/api/auth/me",
-    ),
+    api<{
+      csrfToken?: string;
+      user: {
+        name: string;
+        email: string;
+        mustChangePassword: boolean;
+        defaultNoteVisibility: "shared" | "private";
+      };
+    }>("/api/auth/me"),
+  setDefaultNoteVisibility: (defaultNoteVisibility: "shared" | "private") =>
+    api<{ defaultNoteVisibility: "shared" | "private" }>("/api/user/preferences", {
+      method: "PATCH",
+      body: JSON.stringify({ defaultNoteVisibility }),
+    }),
   changePassword: (currentPassword: string, newPassword: string) =>
     api<{ ok: boolean }>("/api/auth/change-password", {
       method: "POST",
@@ -79,7 +90,14 @@ export const clientApi = {
       receipt: unknown;
       columns: number;
     }>("/api/print/preview", { method: "POST", body: JSON.stringify(body) }),
-  printEnqueue: (body: { label: string; receipt: unknown; printerId?: string }) =>
+  printEnqueue: (body: {
+    label: string;
+    receipt: unknown;
+    printerId?: string;
+    sourceNoteId?: string;
+    sourceItemId?: string;
+    sourceListId?: string;
+  }) =>
     api<{ jobId: string }>("/api/print/enqueue", {
       method: "POST",
       body: JSON.stringify(body),
@@ -89,8 +107,9 @@ export const clientApi = {
     title?: string;
     body: string;
     qrPayload?: string;
+    visibility?: "shared" | "private";
   }) =>
-    api<{ note: { id: string }; qrPayload: string | null }>("/api/notes", {
+    api<{ note: { id: string; visibility: string }; qrPayload: string | null }>("/api/notes", {
       method: "POST",
       body: JSON.stringify(body),
     }),
@@ -120,6 +139,8 @@ export const clientApi = {
     listTitle: string;
     items: StructuredActionItemWire[];
     printAfterSave?: boolean;
+    visibility?: "shared" | "private";
+    listVisibility?: "shared" | "private";
   }) =>
     api<{ noteId: string; listId: string }>("/api/voice/commit", {
       method: "POST",
@@ -152,6 +173,7 @@ export interface NoteFeedWire {
   title: string | null;
   body: string;
   template: string;
+  visibility: "SHARED" | "PRIVATE";
   createdAt: string;
   author: { id: string; name: string; email: string };
 }

@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { clientApi, setCsrfToken, type PrintJobWire, type PrinterWire } from "@/lib/client-api";
 import { DEFAULT_PRINTER_PORT } from "@slipnote/config";
 import { ReceiptPreview } from "@/components/ReceiptPreview";
+import { VisibilityToggle, type VisibilityChoice } from "@/components/VisibilityToggle";
 import type { PreviewItemWire } from "@/lib/client-api";
 
 export default function SettingsPage() {
@@ -17,6 +18,7 @@ export default function SettingsPage() {
   const [columns, setColumns] = useState(48);
   const [preview, setPreview] = useState<PreviewItemWire[] | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  const [defaultVisibility, setDefaultVisibility] = useState<VisibilityChoice>("shared");
 
   async function refresh() {
     const me = await clientApi.me();
@@ -27,6 +29,13 @@ export default function SettingsPage() {
     if (p.printers[0] && !host) {
       setHost(p.printers[0].host);
     }
+    setDefaultVisibility(me.user.defaultNoteVisibility);
+  }
+
+  async function saveDefaultVisibility(v: VisibilityChoice) {
+    setDefaultVisibility(v);
+    await clientApi.setDefaultNoteVisibility(v);
+    setMsg("Default note visibility saved");
   }
 
   useEffect(() => {
@@ -59,6 +68,16 @@ export default function SettingsPage() {
       <Link href="/" className="text-sm text-amber-400">
         ← Home
       </Link>
+
+      <section className="mt-6 rounded-2xl border border-stone-800 p-4">
+        <h2 className="text-sm font-medium text-stone-300">New notes default</h2>
+        <p className="mb-2 text-xs text-stone-500">Applies to compose & voice unless you change it.</p>
+        <VisibilityToggle
+          value={defaultVisibility}
+          onChange={(v) => saveDefaultVisibility(v).catch((e) => setMsg(e.message))}
+          compact
+        />
+      </section>
 
       <div className="mt-6 space-y-3 rounded-2xl border border-stone-800 p-4">
         <input

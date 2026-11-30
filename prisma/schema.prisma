@@ -19,12 +19,18 @@ model Household {
   printJobs PrintJob[]
 }
 
+enum Visibility {
+  SHARED
+  PRIVATE
+}
+
 model User {
   id           String    @id @default(cuid())
   email        String    @unique
   name         String
   passwordHash String
   mustChangePassword Boolean @default(false)
+  defaultNoteVisibility Visibility @default(SHARED)
   householdId  String
   household    Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
   createdAt    DateTime  @default(now())
@@ -68,6 +74,8 @@ model TodoList {
   householdId String
   household   Household  @relation(fields: [householdId], references: [id], onDelete: Cascade)
   title       String
+  visibility  Visibility @default(SHARED)
+  ownerUserId String?
   sortOrder   Int        @default(0)
   createdAt   DateTime   @default(now())
   items       TodoItem[]
@@ -103,6 +111,7 @@ model Note {
   household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
   authorId    String
   author      User      @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  visibility  Visibility @default(SHARED)
   template    String    @default("love")
   title       String?
   body        String

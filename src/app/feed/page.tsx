@@ -33,6 +33,7 @@ export default function FeedPage() {
       await clientApi.printEnqueue({
         label: title ?? "Note",
         receipt: res.receipt,
+        sourceNoteId: noteId,
       });
       setMsg("Sent to printer");
     } catch (e) {
@@ -66,7 +67,10 @@ export default function FeedPage() {
           <li key={n.id} className="rounded-2xl border border-stone-800 bg-stone-900/50 p-4">
             <div className="flex items-start justify-between gap-2">
               <div>
-                <p className="font-medium">{n.title ?? n.template}</p>
+                <p className="font-medium">
+                  {n.visibility === "PRIVATE" ? "🔒 " : ""}
+                  {n.title ?? n.template}
+                </p>
                 <p className="text-xs text-stone-500">
                   {n.author.name} ·{" "}
                   {new Date(n.createdAt).toLocaleString(undefined, {

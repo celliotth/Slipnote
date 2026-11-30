@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useVoiceRecorder } from "@/hooks/useVoiceRecorder";
 import { ReceiptPreview } from "@/components/ReceiptPreview";
+import { VisibilityToggle, type VisibilityChoice } from "@/components/VisibilityToggle";
 import {
   clientApi,
   setCsrfToken,
@@ -22,6 +23,8 @@ export default function VoicePage() {
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<PreviewItemWire[] | null>(null);
   const [status, setStatus] = useState<string | null>(null);
+  const [visibility, setVisibility] = useState<VisibilityChoice>("shared");
+  const [listVisibility, setListVisibility] = useState<VisibilityChoice>("shared");
 
   useEffect(() => {
     clientApi
@@ -29,6 +32,7 @@ export default function VoicePage() {
       .then((me) => {
         if (me.csrfToken) setCsrfToken(me.csrfToken);
         if (me.user.mustChangePassword) window.location.href = "/login/change-password";
+        setVisibility(me.user.defaultNoteVisibility);
       })
       .catch(() => {
         window.location.href = "/login";
@@ -107,6 +111,8 @@ export default function VoicePage() {
         listTitle,
         items: structured.items,
         printAfterSave: andPrint,
+        visibility,
+        listVisibility,
       });
       if (andPrint) {
         const res = await clientApi.printPreview({
@@ -168,6 +174,10 @@ export default function VoicePage() {
           onPrint={() => onSave(true)}
           status={status}
           preview={preview}
+          visibility={visibility}
+          listVisibility={listVisibility}
+          onVisibility={setVisibility}
+          onListVisibility={setListVisibility}
         />
       ) : null}
     </div>
@@ -247,6 +257,10 @@ function ReviewPane({
   onPrint,
   status,
   preview,
+  visibility,
+  listVisibility,
+  onVisibility,
+  onListVisibility,
 }: {
   structured: StructuredVoiceNoteWire;
   listTitle: string;
@@ -262,6 +276,10 @@ function ReviewPane({
   onPrint: () => void;
   status: string | null;
   preview: PreviewItemWire[] | null;
+  visibility: VisibilityChoice;
+  listVisibility: VisibilityChoice;
+  onVisibility: (v: VisibilityChoice) => void;
+  onListVisibility: (v: VisibilityChoice) => void;
 }) {
   return (
     <div className="mx-auto max-w-md space-y-4">
@@ -279,6 +297,9 @@ function ReviewPane({
         onChange={(e) => onEditSummary(e.target.value)}
         rows={2}
       />
+      <VisibilityToggle value={visibility} onChange={onVisibility} compact />
+      <p className="text-xs text-stone-500">New list visibility (if we create one)</p>
+      <VisibilityToggle value={listVisibility} onChange={onListVisibility} compact />
       <label className="block text-xs text-stone-400">
         Add to list
         <input

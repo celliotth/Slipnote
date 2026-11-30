@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { jsonError, jsonOk } from "@/lib/api";
 import { requireApiAuth } from "@/lib/auth/guard";
 import { dueAfterCompletion, parseRecurringRule } from "@/lib/todos/recurrence";
+import { listWhereVisibleToUser } from "@/lib/visibility";
 
 const patchSchema = z.object({
   title: z.string().min(1).max(200).optional(),
@@ -18,7 +19,8 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   if (!parsed.success) return jsonError("Invalid update", 400);
 
   const item = await prisma.todoItem.findFirst({
-    where: { id, list: { householdId: auth.session!.householdId } },
+    where: { id, list: listWhereVisibleToUser(auth.session!.householdId, auth.session!.userId) },
+    include: { list: { select: { visibility: true, ownerUserId: true } } },
   });
   if (!item) return jsonError("Not found", 404);
 
@@ -59,7 +61,8 @@ export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string 
   if ("error" in auth && auth.error) return auth.error;
   const { id } = await ctx.params;
   const item = await prisma.todoItem.findFirst({
-    where: { id, list: { householdId: auth.session!.householdId } },
+    where: { id, list: listWhereVisibleToUser(auth.session!.householdId, auth.session!.userId) },
+    include: { list: { select: { visibility: true, ownerUserId: true } } },
   });
   if (!item) return jsonError("Not found", 404);
   await prisma.todoItem.delete({ where: { id } });

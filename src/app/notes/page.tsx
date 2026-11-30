@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ReceiptPreview } from "@/components/ReceiptPreview";
-import { clientApi, type PreviewItemWire } from "@/lib/client-api";
+import { VisibilityToggle, type VisibilityChoice } from "@/components/VisibilityToggle";
+import { clientApi, setCsrfToken, type PreviewItemWire } from "@/lib/client-api";
 
 const templates = [
   { id: "love" as const, label: "Love Note" },
@@ -21,6 +22,16 @@ export default function NotesPage() {
   const [columns, setColumns] = useState(48);
   const [receipt, setReceipt] = useState<unknown>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [visibility, setVisibility] = useState<VisibilityChoice>("shared");
+  useEffect(() => {
+    clientApi
+      .me()
+      .then((me) => {
+        if (me.csrfToken) setCsrfToken(me.csrfToken);
+        setVisibility(me.user.defaultNoteVisibility);
+      })
+      .catch(() => undefined);
+  }, []);
 
   async function onPreview() {
     const res = await clientApi.printPreview({
@@ -38,15 +49,17 @@ export default function NotesPage() {
 
   async function onPrint() {
     if (!receipt) await onPreview();
-    await clientApi.createNote({
+    const { note } = await clientApi.createNote({
       template,
       title: title || undefined,
       body,
       qrPayload: qr || undefined,
+      visibility,
     });
     await clientApi.printEnqueue({
       label: templates.find((t) => t.id === template)?.label ?? "Note",
       receipt: receipt ?? {},
+      sourceNoteId: note.id,
     });
     setMessage("Note saved & queued for print");
   }
@@ -99,6 +112,7 @@ export default function NotesPage() {
           value={qr}
           onChange={(e) => setQr(e.target.value)}
         />
+        <VisibilityToggle value={visibility} onChange={setVisibility} />
         <label className="block text-sm text-stone-400">
           Logo image (optional, dithered on print)
           <input

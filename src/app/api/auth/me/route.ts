@@ -14,8 +14,16 @@ export async function GET() {
       email: true,
       householdId: true,
       mustChangePassword: true,
+      defaultNoteVisibility: true,
     },
   });
   if (!user) return jsonError("User not found", 404);
-  return jsonOk({ user, csrfToken: auth.session!.csrfToken });
+  return jsonOk({
+    user: {
+      ...user!,
+      defaultNoteVisibility:
+        user!.defaultNoteVisibility === "PRIVATE" ? "private" : "shared",
+    },
+    csrfToken: auth.session!.csrfToken,
+  });
 }

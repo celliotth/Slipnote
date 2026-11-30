@@ -16,6 +16,8 @@ const schema = z.object({
   listTitle: z.string().min(1).max(120),
   items: z.array(itemSchema),
   printAfterSave: z.boolean().optional(),
+  visibility: z.enum(["shared", "private"]).optional(),
+  listVisibility: z.enum(["shared", "private"]).optional(),
 });
 
 export async function POST(req: Request) {
@@ -27,13 +29,31 @@ export async function POST(req: Request) {
   const householdId = auth.session!.householdId;
   const data = parsed.data;
 
+  const user = await prisma.user.findUnique({
+    where: { id: auth.session!.userId },
+    select: { defaultNoteVisibility: true },
+  });
+  const noteVisibility =
+    data.visibility === "private"
+      ? "PRIVATE"
+      : data.visibility === "shared"
+        ? "SHARED"
+        : user?.defaultNoteVisibility ?? "SHARED";
+  const listVisibility = data.listVisibility === "private" ? "PRIVATE" : "SHARED";
+
   const result = await prisma.$transaction(async (tx) => {
     let list = await tx.todoList.findFirst({
       where: { householdId, title: data.listTitle },
     });
     if (!list) {
       list = await tx.todoList.create({
-        data: { householdId, title: data.listTitle },
+        data: {
+          householdId,
+          title: data.listTitle,
+          visibility: listVisibility,
+          ownerUserId:
+            listVisibility === "PRIVATE" ? auth.session!.userId : null,
+        },
       });
     }
 
@@ -44,6 +64,7 @@ export async function POST(req: Request) {
         template: "reminder",
         title: data.title,
         body: `${data.summary}\n\n${data.body}`,
+        visibility: noteVisibility,
       },
     });
 

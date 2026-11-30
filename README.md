@@ -62,6 +62,8 @@ Open `http://<server-ip>:43123` — or your `SLIPNOTE_PUBLIC_URL` when using a t
 4. Follow the **Add to Home Screen** banner at the top of the app.
 5. She can use **Voice**, **Feed** (shared notes), and **Inbox** (open/done items across all lists).
 
+**Private notes:** toggle **🔒 Private** when composing — only that person sees them in feed/search; the server blocks partners from reprint/print APIs too.
+
 | Account | Email |
 |---------|--------|
 | Owner | `owner@home.local` |

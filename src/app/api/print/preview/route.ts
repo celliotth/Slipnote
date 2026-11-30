@@ -11,6 +11,7 @@ import { jsonError, jsonOk } from "@/lib/api";
 import { requireApiAuth } from "@/lib/auth/guard";
 import { defaultColumnsForWidth } from "@slipnote/config";
 import { logoBase64ToBitonal } from "@/lib/image/bitonal";
+import { canReadNote, listWhereVisibleToUser } from "@/lib/visibility";
 
 const schema = z.discriminatedUnion("kind", [
   z.object({
@@ -87,7 +88,9 @@ export async function POST(req: Request) {
     const note = await prisma.note.findFirst({
       where: { id: parsed.data.noteId, householdId },
     });
-    if (!note) return jsonError("Note not found", 404);
+    if (!note || !canReadNote(note, auth.session!.userId)) {
+      return jsonError("Note not found", 404);
+    }
     receipt = await formatNoteReceipt({
       template: note.template as "love" | "reminder" | "shopping",
       title: note.title,
@@ -118,7 +121,10 @@ export async function POST(req: Request) {
     });
   } else if (parsed.data.kind === "item") {
     const item = await prisma.todoItem.findFirst({
-      where: { id: parsed.data.itemId, list: { householdId } },
+      where: {
+        id: parsed.data.itemId,
+        list: listWhereVisibleToUser(householdId, auth.session!.userId),
+      },
     });
     if (!item) return jsonError("Item not found", 404);
     receipt = formatTodoItemReceipt({
@@ -128,7 +134,10 @@ export async function POST(req: Request) {
     });
   } else if (parsed.data.kind === "list") {
     const list = await prisma.todoList.findFirst({
-      where: { id: parsed.data.listId, householdId },
+      where: {
+        id: parsed.data.listId,
+        ...listWhereVisibleToUser(householdId, auth.session!.userId),
+      },
       include: { items: true },
     });
     if (!list) return jsonError("List not found", 404);
@@ -148,7 +157,7 @@ export async function POST(req: Request) {
     end.setHours(23, 59, 59, 999);
     const items = await prisma.todoItem.findMany({
       where: {
-        list: { householdId },
+        list: listWhereVisibleToUser(householdId, auth.session!.userId),
         done: false,
         OR: [{ dueAt: null }, { dueAt: { gte: start, lte: end } }],
       },
