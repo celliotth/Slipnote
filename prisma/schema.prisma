@@ -92,6 +92,8 @@ model User {
   receivedNotes SentNote[] @relation("SentNoteRecipient")
   scheduledNotes ScheduledNote[]
   scheduledNotesToReceive ScheduledNote[] @relation("ScheduledNoteRecipient")
+  surpriseNotesSent SurpriseNote[] @relation("SurpriseSender")
+  surpriseNotesReceived SurpriseNote[] @relation("SurpriseRecipient")
   choreCompletions ChoreCompletion[]
   apiTokens        ApiToken[]
 }
@@ -454,6 +456,39 @@ enum ScheduleRecurrence {
   YEARLY
 }
 
+enum SurpriseAccess {
+  RECIPIENT_ONLY
+  LINK_ANYONE
+}
+
+model SurpriseNote {
+  id              String         @id @default(cuid())
+  householdId     String
+  senderId        String
+  sender          User           @relation("SurpriseSender", fields: [senderId], references: [id], onDelete: Cascade)
+  recipientId     String?
+  recipient       User?          @relation("SurpriseRecipient", fields: [recipientId], references: [id], onDelete: SetNull)
+  tokenLookup     String         @unique
+  revealTokenCiphertext String
+  bodyCiphertext  String
+  template        String         @default("love")
+  teaser          String         @default("Scan me ❤️")
+  accessMode      SurpriseAccess @default(LINK_ANYONE)
+  unlockAt        DateTime?
+  expiresAt       DateTime?
+  oneTimeView     Boolean        @default(false)
+  openedAt        DateTime?
+  openCount       Int            @default(0)
+  revokedAt       DateTime?
+  printedAt       DateTime?
+  scheduledNoteId String?        @unique
+  scheduledNote   ScheduledNote? @relation("ScheduledSurprise", fields: [scheduledNoteId], references: [id], onDelete: SetNull)
+  createdAt       DateTime       @default(now())
+
+  @@index([senderId])
+  @@index([householdId])
+}
+
 model ScheduledNote {
   id            String             @id @default(cuid())
   householdId   String
@@ -475,6 +510,7 @@ model ScheduledNote {
   enabled       Boolean            @default(true)
   createdAt     DateTime           @default(now())
   fires         ScheduledNoteFire[]
+  scheduledSurprise SurpriseNote? @relation("ScheduledSurprise")
 
   @@index([householdId, enabled])
 }

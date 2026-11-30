@@ -3,9 +3,12 @@ import {
   formatActionItemsReceipt,
   formatNoteReceipt,
   formatTodoItemReceipt,
+  formatSurpriseRevealReceipt,
   formatTestReceipt,
   receiptToPreviewItems,
+  type SurpriseTemplateId,
 } from "@slipnote/print-engine";
+import { surpriseRevealUrl } from "@/lib/surprise/service";
 import { buildShoppingReceipt } from "@/lib/shopping/receipt";
 import { prisma } from "@/lib/db";
 import { jsonError, jsonOk } from "@/lib/api";
@@ -38,6 +41,13 @@ const schema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("shopping"),
     listId: z.string().optional(),
+    printerId: z.string().optional(),
+  }),
+  z.object({
+    kind: z.literal("surprise"),
+    teaser: z.string().max(120).default("Scan me ❤️"),
+    template: z.enum(["love", "gift", "sparkle", "birthday"]).default("love"),
+    surpriseToken: z.string().optional(),
     printerId: z.string().optional(),
   }),
   z.object({
@@ -164,6 +174,15 @@ export async function POST(req: Request) {
         })),
       });
     }
+  } else if (parsed.data.kind === "surprise") {
+    const token = parsed.data.surpriseToken ?? "sur_preview_token";
+    const url = token.startsWith("sur_") ? surpriseRevealUrl(token) : token;
+    receipt = await formatSurpriseRevealReceipt({
+      template: parsed.data.template as SurpriseTemplateId,
+      teaser: parsed.data.teaser,
+      qrUrl: url,
+      columns,
+    });
   } else if (parsed.data.kind === "shopping") {
     const list =
       parsed.data.listId != null

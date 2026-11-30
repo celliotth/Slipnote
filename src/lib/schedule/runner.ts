@@ -1,10 +1,11 @@
-import { formatNoteReceipt } from "@slipnote/print-engine";
+import { formatNoteReceipt, type SurpriseTemplateId } from "@slipnote/print-engine";
 import { prisma } from "@/lib/db";
 import { enqueueReceipt } from "@/lib/print/service";
 import { defaultColumnsForWidth } from "@slipnote/config";
 import { scheduledNoteDue } from "./due";
 import { pushToUser } from "@/lib/push/send";
 import { canReadNote } from "@/lib/visibility";
+import { printSurpriseSlip, revealUrlFromSealed } from "@/lib/surprise/service";
 
 export async function claimScheduledFire(
   scheduledNoteId: string,
@@ -53,18 +54,29 @@ export async function runScheduledNotes(now = new Date()): Promise<number> {
     const columns = printer?.columns ?? defaultColumnsForWidth(80);
 
     if (note.doPrint) {
-      const receipt = await formatNoteReceipt({
-        template: note.template as "love" | "reminder" | "shopping",
-        title: note.title,
-        body: note.body,
-        columns,
+      const surprise = await prisma.surpriseNote.findFirst({
+        where: { scheduledNoteId: note.id },
       });
-      await enqueueReceipt(
-        householdId,
-        printer?.id ?? null,
-        note.title?.trim() || "Scheduled note",
-        receipt,
-      );
+      if (surprise) {
+        const revealUrl = revealUrlFromSealed(surprise.revealTokenCiphertext);
+        await printSurpriseSlip(householdId, surprise.id, revealUrl, {
+          template: surprise.template as SurpriseTemplateId,
+          teaser: surprise.teaser,
+        });
+      } else {
+        const receipt = await formatNoteReceipt({
+          template: note.template as "love" | "reminder" | "shopping",
+          title: note.title,
+          body: note.body,
+          columns,
+        });
+        await enqueueReceipt(
+          householdId,
+          printer?.id ?? null,
+          note.title?.trim() || "Scheduled note",
+          receipt,
+        );
+      }
     }
 
     if (note.doPush && note.recipientId) {

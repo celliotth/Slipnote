@@ -2,6 +2,8 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { jsonError, jsonOk } from "@/lib/api";
 import { requireApiAuth } from "@/lib/auth/guard";
+import { createSurpriseNote } from "@/lib/surprise/service";
+import type { SurpriseTemplateId } from "@slipnote/print-engine";
 
 const createSchema = z.object({
   title: z.string().max(120).optional(),
@@ -19,6 +21,14 @@ const createSchema = z.object({
   doPush: z.boolean().default(false),
   recipientId: z.string().optional(),
   visibility: z.enum(["SHARED", "PRIVATE"]).default("SHARED"),
+  surprise: z.boolean().optional(),
+  surpriseTemplate: z.enum(["love", "gift", "sparkle", "birthday"]).optional(),
+  surpriseTeaser: z.string().max(120).optional(),
+  surpriseAccess: z.enum(["RECIPIENT_ONLY", "LINK_ANYONE"]).optional(),
+  unlockAt: z.string().datetime().optional().nullable(),
+  expiresAt: z.string().datetime().optional().nullable(),
+  oneTimeView: z.boolean().optional(),
+  photoBase64: z.string().max(2_500_000).optional(),
 });
 
 export async function GET() {
@@ -79,5 +89,32 @@ export async function POST(req: Request) {
     },
   });
 
-  return jsonOk({ note });
+  let surpriseId: string | null = null;
+  if (parsed.data.surprise) {
+    const unlockAt =
+      parsed.data.unlockAt != null
+        ? new Date(parsed.data.unlockAt)
+        : note.scheduledAt ?? null;
+    const created = await createSurpriseNote({
+      householdId: auth.session!.householdId,
+      senderId: auth.session!.userId,
+      recipientId: parsed.data.recipientId,
+      payload: {
+        title: parsed.data.title,
+        body: parsed.data.body,
+        photoBase64: parsed.data.photoBase64,
+      },
+      template: (parsed.data.surpriseTemplate ?? "love") as SurpriseTemplateId,
+      teaser: parsed.data.surpriseTeaser,
+      accessMode: parsed.data.surpriseAccess,
+      unlockAt,
+      expiresAt: parsed.data.expiresAt ? new Date(parsed.data.expiresAt) : null,
+      oneTimeView: parsed.data.oneTimeView,
+      scheduledNoteId: note.id,
+      printNow: false,
+    });
+    surpriseId = created.id;
+  }
+
+  return jsonOk({ note, surpriseId });
 }

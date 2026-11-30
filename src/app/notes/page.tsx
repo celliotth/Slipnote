@@ -74,9 +74,14 @@ export default function NotesPage() {
         <Link href="/" className="text-sm text-amber-400">
           ← Home
         </Link>
-        <Link href="/scheduled" className="text-sm text-stone-400">
-          Schedule →
-        </Link>
+        <div className="flex gap-3">
+          <Link href="/surprise" className="text-sm text-amber-400">
+            Surprise →
+          </Link>
+          <Link href="/scheduled" className="text-sm text-stone-400">
+            Schedule →
+          </Link>
+        </div>
       </div>
         <div className="flex items-center gap-3">
           <h1 className="text-lg font-semibold">Compose note</h1>

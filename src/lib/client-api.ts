@@ -350,6 +350,23 @@ export const clientApi = {
     }),
   scheduledNotes: () =>
     api<{ notes: unknown[] }>("/api/scheduled-notes"),
+  surpriseNotes: () =>
+    api<{
+      notes: {
+        id: string;
+        teaser: string;
+        openedAt: string | null;
+        openCount: number;
+        revokedAt: string | null;
+      }[];
+    }>("/api/surprise-notes"),
+  createSurprise: (body: Record<string, unknown>) =>
+    api<{
+      surprise: { id: string; revealUrl: string; printed: boolean };
+      plainToken: string;
+    }>("/api/surprise-notes", { method: "POST", body: JSON.stringify(body) }),
+  revokeSurprise: (id: string) =>
+    api<{ ok: boolean }>(`/api/surprise-notes/${id}`, { method: "DELETE" }),
   createScheduledNote: (body: Record<string, unknown>) =>
     api<{ note: unknown }>("/api/scheduled-notes", {
       method: "POST",

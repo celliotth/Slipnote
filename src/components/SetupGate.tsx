@@ -4,7 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { clientApi } from "@/lib/client-api";
 
-const ALLOW = ["/login", "/login/change-password", "/setup", "/demo", "/manifest.webmanifest"];
+const ALLOW = ["/login", "/login/change-password", "/setup", "/demo", "/manifest.webmanifest", "/reveal"];
 
 export function SetupGate() {
   const router = useRouter();

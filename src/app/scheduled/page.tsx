@@ -29,6 +29,8 @@ export default function ScheduledPage() {
   const [triggerTime, setTriggerTime] = useState("09:00");
   const [doPrint, setDoPrint] = useState(true);
   const [doPush, setDoPush] = useState(false);
+  const [asSurprise, setAsSurprise] = useState(false);
+  const [surpriseTeaser, setSurpriseTeaser] = useState("Scan me ❤️");
   const [msg, setMsg] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -56,6 +58,9 @@ export default function ScheduledPage() {
       triggerTime,
       doPrint,
       doPush,
+      surprise: asSurprise,
+      surpriseTeaser: asSurprise ? surpriseTeaser : undefined,
+      surpriseTemplate: asSurprise ? "love" : undefined,
     });
     setBody("");
     setTitle("");
@@ -138,6 +143,17 @@ export default function ScheduledPage() {
           <input type="checkbox" checked={doPush} onChange={(e) => setDoPush(e.target.checked)} />
           Push notify
         </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={asSurprise} onChange={(e) => setAsSurprise(e.target.checked)} />
+          Surprise (QR on printer only)
+        </label>
+        {asSurprise ? (
+          <input
+            className="w-full rounded-lg border border-stone-700 bg-stone-900 px-3 py-2 text-sm"
+            value={surpriseTeaser}
+            onChange={(e) => setSurpriseTeaser(e.target.value)}
+          />
+        ) : null}
         <button
           type="button"
           className="w-full rounded-xl bg-stone-100 py-3 text-sm font-medium text-stone-900"

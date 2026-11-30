@@ -197,6 +197,65 @@ export function formatTodayCombinedReceipt(input: {
 
 export type NoteTemplateId = "love" | "reminder" | "shopping";
 export type QuickPrintTemplateId = "love" | "thinking" | "reminder" | "hug";
+export type SurpriseTemplateId = "love" | "gift" | "sparkle" | "birthday";
+
+const SURPRISE_LABELS: Record<SurpriseTemplateId, string> = {
+  love: "Surprise for you",
+  gift: "A little gift",
+  sparkle: "Something special",
+  birthday: "Celebrate!",
+};
+
+/** QR-only slip — no secret body on paper. */
+export async function formatSurpriseRevealReceipt(input: {
+  template: SurpriseTemplateId;
+  teaser: string;
+  qrUrl: string;
+  columns: number;
+  printedAt?: Date;
+}): Promise<ReceiptBuildResult> {
+  const cols = input.columns;
+  const label = SURPRISE_LABELS[input.template] ?? "Surprise";
+  const deco =
+    input.template === "love"
+      ? "♥ ♥ ♥"
+      : input.template === "gift"
+        ? "🎁"
+        : input.template === "birthday"
+          ? "✨ 🎂 ✨"
+          : "✦ ✦ ✦";
+  const blocks = [
+    textBlock(padCenter(BRAND.receiptHeader, cols), "center"),
+    textBlock(padCenter(label, cols), "center"),
+    textBlock(padCenter(deco, cols), "bold"),
+    { type: "divider" as const },
+    textBlock(padCenter(input.teaser.slice(0, cols), cols), "large"),
+    { type: "divider" as const },
+  ];
+
+  const qr = await encodeQrWithFallback(input.qrUrl);
+  const qrBitonal =
+    qr.image ?? qrModulesToBitonal(parseQrMatrix(input.qrUrl), 4);
+  if (qr.method === "native") {
+    blocks.push({
+      type: "raw",
+      data: qr.buffer,
+      previewImage: qrBitonal,
+    });
+  } else {
+    blocks.push(imageBlock(qr.image ?? qrBitonal, "center"));
+  }
+
+  blocks.push({ type: "divider" as const });
+  blocks.push(textBlock(format(input.printedAt ?? new Date(), "MMM d, yyyy · h:mm a"), "center"));
+  const result = finalize({
+    blocks,
+    columns: cols,
+    title: "Surprise",
+  });
+  result.qrMethod = qr.method;
+  return result;
+}
 
 const QUICK_PRINT_LABELS: Record<QuickPrintTemplateId, string> = {
   love: "Love Note",
