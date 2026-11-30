@@ -7,4 +7,5 @@ export * from "./transport";
 export * from "./preview";
 export * from "./templates";
 export * from "./queue";
+export * from "./printer-status";
 export type { RemotePrintAgentClient } from "./remote-agent";

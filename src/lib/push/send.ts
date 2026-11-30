@@ -46,3 +46,18 @@ export async function pushToUser(
   }
   return sent;
 }
+
+export async function pushToHousehold(
+  householdId: string,
+  payload: { title: string; body: string; url: string },
+): Promise<number> {
+  const users = await prisma.user.findMany({
+    where: { householdId },
+    select: { id: true },
+  });
+  let total = 0;
+  for (const u of users) {
+    total += await pushToUser(u.id, payload);
+  }
+  return total;
+}

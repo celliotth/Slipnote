@@ -8,12 +8,15 @@ import { runDuePrintJobs } from "../src/lib/print/service";
 import { runScheduledDailyPrints } from "../src/lib/print/daily-scheduler";
 import { runScheduledNotes } from "../src/lib/schedule/runner";
 import { syncAllCalendarSources } from "../src/lib/calendar/sync";
+import { runPrinterHealthPolls } from "../src/lib/print/printer-health";
 
 validateSlipnoteEnv();
 
 const INTERVAL_MS = Number(process.env.SLIPNOTE_WORKER_INTERVAL_MS ?? "3000");
 const CALENDAR_SYNC_MS = Number(process.env.SLIPNOTE_CALENDAR_SYNC_INTERVAL_MS ?? "900000");
+const PRINTER_HEALTH_MS = Number(process.env.SLIPNOTE_PRINTER_HEALTH_INTERVAL_MS ?? "120000");
 let lastCalendarSync = 0;
+let lastPrinterHealth = 0;
 
 async function tick() {
   try {
@@ -27,6 +30,11 @@ async function tick() {
     if (daily > 0) console.log(`[print-worker] queued ${daily} daily slip(s)`);
     const scheduled = await runScheduledNotes();
     if (scheduled > 0) console.log(`[print-worker] fired ${scheduled} scheduled note(s)`);
+    if (Date.now() - lastPrinterHealth >= PRINTER_HEALTH_MS) {
+      lastPrinterHealth = Date.now();
+      const nHealth = await runPrinterHealthPolls();
+      if (nHealth > 0) console.log(`[print-worker] polled ${nHealth} printer(s)`);
+    }
     const n = await runDuePrintJobs();
     if (n > 0) console.log(`[print-worker] processed ${n} job(s)`);
   } catch (err) {

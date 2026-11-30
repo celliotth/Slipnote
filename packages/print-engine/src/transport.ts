@@ -1,12 +1,19 @@
 import net from "node:net";
 import fs from "node:fs/promises";
 import path from "node:path";
+import {
+  dleEotCommand,
+  mergeEscPosStatus,
+  type EscPosRealtimeStatus,
+} from "./printer-status";
 
 /** Sends raw bytes to a printer — portable across Docker, desktop, and Pi. */
 export interface PrintTransport {
   readonly kind: string;
   send(data: Buffer): Promise<void>;
   probe?(): Promise<boolean>;
+  /** ESC/POS DLE EOT status where the transport supports bidirectional I/O */
+  queryEscPosStatus?(): Promise<EscPosRealtimeStatus | null>;
 }
 
 export interface TcpPrinterConfig {
@@ -58,6 +65,52 @@ export function createTcpTransport(config: TcpPrinterConfig): PrintTransport {
         return true;
       } catch {
         return false;
+      }
+    },
+    async queryEscPosStatus(): Promise<EscPosRealtimeStatus | null> {
+      const readByte = (socket: net.Socket, cmd: Buffer): Promise<number | null> =>
+        new Promise((resolve) => {
+          const onData = (chunk: Buffer) => {
+            cleanup();
+            resolve(chunk[0] ?? null);
+          };
+          const onTimeout = () => {
+            cleanup();
+            resolve(null);
+          };
+          const cleanup = () => {
+            socket.off("data", onData);
+            socket.off("timeout", onTimeout);
+          };
+          socket.on("data", onData);
+          socket.once("timeout", onTimeout);
+          socket.write(cmd);
+        });
+
+      try {
+        return await new Promise<EscPosRealtimeStatus | null>((resolve, reject) => {
+          const socket = net.createConnection(
+            { host: config.host, port: config.port },
+            async () => {
+              socket.setTimeout(2500);
+              try {
+                const printerByte = await readByte(socket, dleEotCommand(1));
+                const paperByte = await readByte(socket, dleEotCommand(4));
+                socket.destroy();
+                resolve(mergeEscPosStatus(printerByte, paperByte));
+              } catch (err) {
+                socket.destroy();
+                reject(err);
+              }
+            },
+          );
+          socket.on("error", (err) => {
+            socket.destroy();
+            reject(err);
+          });
+        });
+      } catch {
+        return { offline: true, paperOut: false, paperLow: false, unsupported: true };
       }
     },
   };

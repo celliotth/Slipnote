@@ -10,6 +10,7 @@ import {
 import { appConfig } from "@/config/app";
 import { prisma } from "@/lib/db";
 import { PrintJobStatus } from "@prisma/client";
+import { incrementPaperUsage } from "./printer-health";
 
 const PAYLOAD_DIR = process.env.SLIPNOTE_PRINT_PAYLOAD_DIR ?? "/data/print-jobs";
 
@@ -109,6 +110,9 @@ export async function runDuePrintJobs(limit = 10): Promise<number> {
         where: { id: job.id },
         data: { status: PrintJobStatus.DONE, error: null },
       });
+      if (printer?.id) {
+        await incrementPaperUsage(printer.id);
+      }
       if (job.ephemeral && appConfig.purgeEphemeralPrintPayloads) {
         await purgeEphemeralJobFile(job);
       }

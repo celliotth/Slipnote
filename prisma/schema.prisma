@@ -270,6 +270,12 @@ model Printer {
   paperWidthMm Int      @default(80)
   columns     Int       @default(48)
   enabled     Boolean   @default(true)
+  statusOffline Boolean @default(false)
+  statusPaperOut Boolean @default(false)
+  statusPaperLow Boolean @default(false)
+  paperUsageCounter Int  @default(0)
+  lowPaperThreshold Int?
+  lastHealthCheckAt DateTime?
   createdAt   DateTime  @default(now())
   printJobs   PrintJob[]
 }
