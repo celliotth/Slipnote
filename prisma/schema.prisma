@@ -74,6 +74,8 @@ model User {
   pushSubscriptions PushSubscription[]
   sentNotes SentNote[] @relation("SentNoteSender")
   receivedNotes SentNote[] @relation("SentNoteRecipient")
+  scheduledNotes ScheduledNote[]
+  scheduledNotesToReceive ScheduledNote[] @relation("ScheduledNoteRecipient")
 }
 
 enum DeliveryMode {
@@ -277,6 +279,47 @@ enum PrintJobStatus {
   PRINTING
   DONE
   FAILED
+}
+
+enum ScheduleRecurrence {
+  ONCE
+  YEARLY
+}
+
+model ScheduledNote {
+  id            String             @id @default(cuid())
+  householdId   String
+  authorId      String
+  author        User               @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  recipientId   String?
+  recipient     User?              @relation("ScheduledNoteRecipient", fields: [recipientId], references: [id], onDelete: SetNull)
+  title         String?
+  body          String
+  template      String             @default("love")
+  visibility    Visibility         @default(SHARED)
+  recurrence    ScheduleRecurrence @default(ONCE)
+  scheduledAt   DateTime?
+  yearlyMonth   Int?
+  yearlyDay     Int?
+  triggerTime   String             @default("09:00")
+  doPrint       Boolean            @default(true)
+  doPush        Boolean            @default(false)
+  enabled       Boolean            @default(true)
+  createdAt     DateTime           @default(now())
+  fires         ScheduledNoteFire[]
+
+  @@index([householdId, enabled])
+}
+
+model ScheduledNoteFire {
+  id              String        @id @default(cuid())
+  scheduledNoteId String
+  scheduledNote   ScheduledNote @relation(fields: [scheduledNoteId], references: [id], onDelete: Cascade)
+  fireKey         String
+  firedAt         DateTime      @default(now())
+
+  @@unique([scheduledNoteId, fireKey])
+  @@index([scheduledNoteId])
 }
 
 model PrintJob {

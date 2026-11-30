@@ -6,6 +6,7 @@ import { validateSlipnoteEnv } from "../src/lib/env/validate";
 import { applyRecurringResets } from "../src/lib/todos/apply-recurrence";
 import { runDuePrintJobs } from "../src/lib/print/service";
 import { runScheduledDailyPrints } from "../src/lib/print/daily-scheduler";
+import { runScheduledNotes } from "../src/lib/schedule/runner";
 import { syncAllCalendarSources } from "../src/lib/calendar/sync";
 
 validateSlipnoteEnv();
@@ -24,6 +25,8 @@ async function tick() {
     }
     const daily = await runScheduledDailyPrints();
     if (daily > 0) console.log(`[print-worker] queued ${daily} daily slip(s)`);
+    const scheduled = await runScheduledNotes();
+    if (scheduled > 0) console.log(`[print-worker] fired ${scheduled} scheduled note(s)`);
     const n = await runDuePrintJobs();
     if (n > 0) console.log(`[print-worker] processed ${n} job(s)`);
   } catch (err) {

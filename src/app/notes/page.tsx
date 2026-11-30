@@ -70,9 +70,14 @@ export default function NotesPage() {
   return (
     <div className="min-h-dvh bg-stone-950 px-4 py-5 text-stone-100">
       <div className="mb-4 flex items-center justify-between">
+      <div className="flex items-center justify-between gap-2">
         <Link href="/" className="text-sm text-amber-400">
           ← Home
         </Link>
+        <Link href="/scheduled" className="text-sm text-stone-400">
+          Schedule →
+        </Link>
+      </div>
         <div className="flex items-center gap-3">
           <h1 className="text-lg font-semibold">Compose note</h1>
           <Link href="/feed" className="text-xs text-amber-400">

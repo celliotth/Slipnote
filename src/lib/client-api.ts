@@ -255,6 +255,13 @@ export const clientApi = {
       method: "PATCH",
       body: JSON.stringify({ deliveryMode }),
     }),
+  scheduledNotes: () =>
+    api<{ notes: unknown[] }>("/api/scheduled-notes"),
+  createScheduledNote: (body: Record<string, unknown>) =>
+    api<{ note: unknown }>("/api/scheduled-notes", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
   sendNoteToPartner: (body: {
     recipientId: string;
     title?: string;
