@@ -113,6 +113,25 @@ export const clientApi = {
       method: "POST",
       body: JSON.stringify({ listId, title, dueAt }),
     }),
+  shopping: () =>
+    api<{
+      list: { id: string; title: string; kind: string };
+      counts: { open: number; done: number };
+      aisles: {
+        aisle: string;
+        items: { id: string; title: string; shoppingAisle: string; status: string }[];
+      }[];
+    }>("/api/shopping"),
+  addShoppingItem: (body: { title: string; shoppingAisle?: string }) =>
+    api<{ item: { id: string; title: string; shoppingAisle: string } }>("/api/shopping", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  shoppingVoiceAdd: (transcript: string) =>
+    api<{ listId: string; items: { id: string; title: string; shoppingAisle: string | null }[] }>(
+      "/api/shopping/voice",
+      { method: "POST", body: JSON.stringify({ transcript }) },
+    ),
   patchItem: (
     id: string,
     body: Partial<{

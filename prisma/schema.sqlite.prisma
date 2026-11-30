@@ -36,6 +36,11 @@ model DailyPrintLog {
   @@unique([householdId, localDate])
 }
 
+enum TodoListKind {
+  STANDARD
+  SHOPPING
+}
+
 enum TodoStatus {
   TODO
   IN_PROGRESS
@@ -202,11 +207,14 @@ model TodoList {
   householdId String
   household   Household  @relation(fields: [householdId], references: [id], onDelete: Cascade)
   title       String
+  kind        TodoListKind @default(STANDARD)
   visibility  Visibility @default(SHARED)
   ownerUserId String?
   sortOrder   Int        @default(0)
   createdAt   DateTime   @default(now())
   items       TodoItem[]
+
+  @@index([householdId, kind])
 }
 
 model TodoItem {
@@ -222,6 +230,7 @@ model TodoItem {
   recurring   String?
   streak      Int        @default(0)
   sortOrder   Int        @default(0)
+  shoppingAisle String?
   createdAt   DateTime   @default(now())
   completions TodoCompletion[]
 }

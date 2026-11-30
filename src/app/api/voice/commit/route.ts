@@ -2,6 +2,8 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { jsonError, jsonOk } from "@/lib/api";
 import { requireApiAuth } from "@/lib/auth/guard";
+import { guessShoppingAisle } from "@/lib/shopping/aisle";
+import { getOrCreateShoppingList } from "@/lib/shopping/list";
 
 const itemSchema = z.object({
   title: z.string().min(1).max(200),
@@ -42,19 +44,27 @@ export async function POST(req: Request) {
   const listVisibility = data.listVisibility === "private" ? "PRIVATE" : "SHARED";
 
   const result = await prisma.$transaction(async (tx) => {
-    let list = await tx.todoList.findFirst({
-      where: { householdId, title: data.listTitle },
-    });
+    const wantsShopping = /shopping/i.test(data.listTitle);
+    let list = wantsShopping
+      ? await tx.todoList.findFirst({ where: { householdId, kind: "SHOPPING" } })
+      : await tx.todoList.findFirst({
+          where: { householdId, title: data.listTitle, kind: "STANDARD" },
+        });
     if (!list) {
-      list = await tx.todoList.create({
-        data: {
-          householdId,
-          title: data.listTitle,
-          visibility: listVisibility,
-          ownerUserId:
-            listVisibility === "PRIVATE" ? auth.session!.userId : null,
-        },
-      });
+      if (wantsShopping) {
+        list = await getOrCreateShoppingList(tx, householdId);
+      } else {
+        list = await tx.todoList.create({
+          data: {
+            householdId,
+            title: data.listTitle,
+            kind: "STANDARD",
+            visibility: listVisibility,
+            ownerUserId:
+              listVisibility === "PRIVATE" ? auth.session!.userId : null,
+          },
+        });
+      }
     }
 
     const note = await tx.note.create({
@@ -75,6 +85,8 @@ export async function POST(req: Request) {
           listId: list.id,
           title: item.title,
           dueAt: item.dueAt ? new Date(item.dueAt) : null,
+          shoppingAisle:
+            list.kind === "SHOPPING" ? guessShoppingAisle(item.title) : null,
         },
       });
       createdItems.push(row);

@@ -29,6 +29,44 @@ function finalize(doc: ReceiptDocument): ReceiptBuildResult {
   };
 }
 
+export function formatShoppingListReceipt(input: {
+  header?: string;
+  subtitle?: string;
+  columns: number;
+  printedAt?: Date;
+  groups: { aisle: string; items: { title: string; done: boolean }[] }[];
+}): ReceiptBuildResult {
+  const cols = input.columns;
+  const now = input.printedAt ?? new Date();
+  const blocks = [
+    textBlock(padCenter(input.header ?? BRAND.receiptHeader, cols), "center"),
+    textBlock(padCenter(input.subtitle ?? "Shopping list", cols), "center"),
+    textBlock(format(now, "EEE, MMM d yyyy · h:mm a"), "center"),
+    { type: "divider" as const },
+  ];
+  for (const group of input.groups) {
+    blocks.push(textBlock(padCenter(group.aisle, cols), "bold"));
+    for (const item of group.items) {
+      for (const line of checkbox(item.done, item.title, cols)) {
+        blocks.push(textBlock(line, "normal"));
+      }
+    }
+    if (group.items.length === 0) {
+      blocks.push(textBlock("(empty)", "normal"));
+    }
+  }
+  if (input.groups.length === 0) {
+    blocks.push(textBlock("(nothing to buy)", "normal"));
+  }
+  blocks.push({ type: "divider" as const });
+  blocks.push(textBlock(BRAND.tagline, "center"));
+  return finalize({
+    blocks,
+    columns: cols,
+    title: input.subtitle ?? "Shopping",
+  });
+}
+
 export function formatTodoItemReceipt(input: {
   header?: string;
   subtitle?: string;

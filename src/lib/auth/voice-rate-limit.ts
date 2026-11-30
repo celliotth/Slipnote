@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/db";
 import { voiceConfig } from "@/config/voice";
 
-export type VoiceRequestKind = "transcribe" | "structure";
+export type VoiceRequestKind = "transcribe" | "structure" | "shopping";
 
 export async function isVoiceRateLimited(
   userId: string,
@@ -11,7 +11,9 @@ export async function isVoiceRateLimited(
   const max =
     kind === "transcribe"
       ? voiceConfig.rateLimit.transcribeMax
-      : voiceConfig.rateLimit.structureMax;
+      : kind === "shopping"
+        ? voiceConfig.rateLimit.structureMax
+        : voiceConfig.rateLimit.structureMax;
   const count = await prisma.voiceRequest.count({
     where: { userId, kind, createdAt: { gte: since } },
   });

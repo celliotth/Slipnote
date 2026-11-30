@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import { useVoiceRecorder } from "@/hooks/useVoiceRecorder";
 import { ReceiptPreview } from "@/components/ReceiptPreview";
 import { VisibilityToggle, type VisibilityChoice } from "@/components/VisibilityToggle";
@@ -13,9 +14,23 @@ import {
   type StructuredVoiceNoteWire,
 } from "@/lib/client-api";
 
-type Step = "capture" | "review" | "processing" | "quick";
+type Step = "capture" | "review" | "processing" | "quick" | "shopping";
 
 export default function VoicePage() {
+  return (
+    <Suspense
+      fallback={
+        <p className="min-h-dvh bg-stone-950 px-4 py-10 text-center text-stone-400">Loading…</p>
+      }
+    >
+      <VoicePageContent />
+    </Suspense>
+  );
+}
+
+function VoicePageContent() {
+  const searchParams = useSearchParams();
+  const shoppingMode = searchParams.get("mode") === "shopping";
   const { recording, micDenied, unsupported, start, stop } = useVoiceRecorder();
   const [step, setStep] = useState<Step>("capture");
   const [transcript, setTranscript] = useState("");
@@ -68,6 +83,10 @@ export default function VoicePage() {
       setTranscript(res.transcript);
       if (nextStep === "quick") {
         setStep("quick");
+      } else if (nextStep === "shopping") {
+        const added = await clientApi.shoppingVoiceAdd(res.transcript);
+        setStatus(`Added ${added.items.length} item(s) to shopping`);
+        window.location.href = "/shopping";
       } else {
         applyStructured(res.structured);
         setStep("review");
@@ -85,7 +104,7 @@ export default function VoicePage() {
         setError("No audio captured — try again or type your note.");
         return;
       }
-      await transcribeBlob(blob, "review");
+      await transcribeBlob(blob, shoppingMode ? "shopping" : "review");
     } else {
       await start();
     }
@@ -175,6 +194,14 @@ export default function VoicePage() {
   return (
     <div className="min-h-dvh bg-stone-950 px-4 py-5 pb-24 text-stone-100">
       <VoiceHeader />
+      {shoppingMode ? (
+        <p className="mb-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-center text-sm text-amber-200">
+          Shopping mode — speak your list; items go to{" "}
+          <Link href="/shopping" className="underline">
+            Shopping
+          </Link>
+        </p>
+      ) : null}
       {error ? <p className="mb-3 text-center text-sm text-rose-400">{error}</p> : null}
       {micDenied ? (
         <p className="mb-3 text-center text-sm text-amber-300">

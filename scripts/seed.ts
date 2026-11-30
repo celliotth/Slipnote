@@ -89,6 +89,18 @@ async function main() {
     },
   });
 
+  await prisma.todoList.upsert({
+    where: { id: "seed-shopping-list" },
+    update: { kind: "SHOPPING" },
+    create: {
+      id: "seed-shopping-list",
+      householdId: household.id,
+      title: "Shopping",
+      kind: "SHOPPING",
+      visibility: "SHARED",
+    },
+  });
+
   await prisma.printer.upsert({
     where: { id: "seed-printer" },
     update: {},

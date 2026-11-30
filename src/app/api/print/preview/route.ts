@@ -6,6 +6,7 @@ import {
   formatTestReceipt,
   receiptToPreviewItems,
 } from "@slipnote/print-engine";
+import { buildShoppingReceipt } from "@/lib/shopping/receipt";
 import { prisma } from "@/lib/db";
 import { jsonError, jsonOk } from "@/lib/api";
 import { requireApiAuth } from "@/lib/auth/guard";
@@ -32,6 +33,11 @@ const schema = z.discriminatedUnion("kind", [
   }),
   z.object({
     kind: z.literal("today"),
+    printerId: z.string().optional(),
+  }),
+  z.object({
+    kind: z.literal("shopping"),
+    listId: z.string().optional(),
     printerId: z.string().optional(),
   }),
   z.object({
@@ -145,15 +151,41 @@ export async function POST(req: Request) {
       include: { items: true },
     });
     if (!list) return jsonError("List not found", 404);
-    receipt = formatTodoItemReceipt({
-      subtitle: list.title,
-      columns,
-      items: list.items.map((i) => ({
-        title: i.title,
-        done: itemDoneForPrint(i.status),
-        dueAt: i.dueAt,
-      })),
-    });
+    if (list.kind === "SHOPPING") {
+      receipt = buildShoppingReceipt(columns, list.items, list.title);
+    } else {
+      receipt = formatTodoItemReceipt({
+        subtitle: list.title,
+        columns,
+        items: list.items.map((i) => ({
+          title: i.title,
+          done: itemDoneForPrint(i.status),
+          dueAt: i.dueAt,
+        })),
+      });
+    }
+  } else if (parsed.data.kind === "shopping") {
+    const list =
+      parsed.data.listId != null
+        ? await prisma.todoList.findFirst({
+            where: {
+              id: parsed.data.listId,
+              kind: "SHOPPING",
+              ...listWhereVisibleToUser(householdId, auth.session!.userId),
+            },
+            include: { items: true },
+          })
+        : await prisma.todoList.findFirst({
+            where: {
+              householdId,
+              kind: "SHOPPING",
+              ...listWhereVisibleToUser(householdId, auth.session!.userId),
+            },
+            include: { items: true },
+            orderBy: { createdAt: "asc" },
+          });
+    if (!list) return jsonError("Shopping list not found", 404);
+    receipt = buildShoppingReceipt(columns, list.items, list.title);
   } else {
     receipt = await buildTodaySlipForUser(
       householdId,

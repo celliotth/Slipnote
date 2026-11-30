@@ -14,6 +14,7 @@ const patchSchema = z.object({
   dueAt: z.string().datetime().nullable().optional(),
   /** @deprecated use status */
   done: z.boolean().optional(),
+  shoppingAisle: z.string().max(80).nullable().optional(),
 });
 
 export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
@@ -75,6 +76,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
         dueAt: nextDue,
         doneAt,
         streak,
+        shoppingAisle: parsed.data.shoppingAisle,
       },
     });
     if (willComplete && !wasComplete) {

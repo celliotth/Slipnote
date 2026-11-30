@@ -5,6 +5,7 @@ import { requireApiAuth } from "@/lib/auth/guard";
 import { applyRecurringResets } from "@/lib/todos/apply-recurrence";
 import { listWhereVisibleToUser } from "@/lib/visibility";
 import { isItemComplete } from "@/lib/todos/status";
+import { guessShoppingAisle } from "@/lib/shopping/aisle";
 
 const schema = z.object({
   listId: z.string(),
@@ -12,6 +13,7 @@ const schema = z.object({
   dueAt: z.string().datetime().optional().nullable(),
   recurring: z.enum(["daily", "weekly", "monthly"]).optional().nullable(),
   assigneeId: z.string().optional().nullable(),
+  shoppingAisle: z.string().max(80).optional().nullable(),
 });
 
 export async function POST(req: Request) {
@@ -35,6 +37,11 @@ export async function POST(req: Request) {
     if (!assignee) return jsonError("Invalid assignee", 400);
   }
 
+  const aisle =
+    list.kind === "SHOPPING"
+      ? parsed.data.shoppingAisle?.trim() || guessShoppingAisle(parsed.data.title)
+      : parsed.data.shoppingAisle?.trim() || null;
+
   const item = await prisma.todoItem.create({
     data: {
       listId: list.id,
@@ -42,6 +49,7 @@ export async function POST(req: Request) {
       dueAt: parsed.data.dueAt ? new Date(parsed.data.dueAt) : null,
       recurring: parsed.data.recurring ?? null,
       assigneeId: parsed.data.assigneeId ?? null,
+      shoppingAisle: aisle,
     },
   });
   return jsonOk({ item });
