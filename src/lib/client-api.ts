@@ -277,6 +277,12 @@ export const clientApi = {
     }),
   printChildChores: (childId: string) =>
     api<{ jobId: string }>(`/api/kids/children/${childId}/print`, { method: "POST" }),
+  mealWeek: (weekStart?: string) =>
+    api<{ week: unknown; weekStart: string }>(
+      `/api/meals/week${weekStart ? `?weekStart=${encodeURIComponent(weekStart)}` : ""}`,
+    ),
+  saveMealWeek: (body: Record<string, unknown>) =>
+    api<{ week: unknown }>("/api/meals/week", { method: "PUT", body: JSON.stringify(body) }),
   scheduledNotes: () =>
     api<{ notes: unknown[] }>("/api/scheduled-notes"),
   createScheduledNote: (body: Record<string, unknown>) =>

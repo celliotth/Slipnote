@@ -93,6 +93,9 @@ export default function HomePage() {
             <Link href="/kids" className="rounded-lg bg-stone-800 px-2 py-2">
               Kids
             </Link>
+            <Link href="/meals" className="rounded-lg bg-stone-800 px-2 py-2">
+              Meals
+            </Link>
             <Link href="/voice" className="rounded-lg bg-amber-500/90 px-2 py-2 text-stone-950">
               Voice
             </Link>

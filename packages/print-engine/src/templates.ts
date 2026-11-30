@@ -351,6 +351,34 @@ export function formatActionItemsReceipt(input: {
   });
 }
 
+const MEAL_DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
+
+export function formatMealWeekReceipt(input: {
+  weekStart: string;
+  columns: number;
+  dinners: Record<(typeof MEAL_DAYS)[number], string>;
+  printedAt?: Date;
+}): ReceiptBuildResult {
+  const cols = input.columns;
+  const now = input.printedAt ?? new Date();
+  const blocks = [
+    textBlock(padCenter(BRAND.receiptHeader, cols), "center"),
+    textBlock(padCenter(`Meals · week of ${input.weekStart}`, cols), "center"),
+    textBlock(format(now, "EEE, MMM d yyyy"), "center"),
+    { type: "divider" as const },
+  ];
+  for (const day of MEAL_DAYS) {
+    const meal = input.dinners[day]?.trim() || "(flex)";
+    blocks.push(textBlock(padCenter(day, cols), "bold"));
+    for (const line of wrapText(meal, cols)) {
+      blocks.push(textBlock(line, "normal"));
+    }
+  }
+  blocks.push({ type: "divider" as const });
+  blocks.push(textBlock(BRAND.tagline, "center"));
+  return finalize({ blocks, columns: cols, title: "Meal plan" });
+}
+
 export function formatChoreSlipReceipt(input: {
   childName: string;
   columns: number;
