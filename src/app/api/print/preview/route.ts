@@ -12,8 +12,8 @@ import { requireApiAuth } from "@/lib/auth/guard";
 import { defaultColumnsForWidth } from "@slipnote/config";
 import { logoBase64ToBitonal } from "@/lib/image/bitonal";
 import { canReadNote, listWhereVisibleToUser } from "@/lib/visibility";
-import { fetchTodayOpenItems, todayRowsForReceipt } from "@/lib/todos/today-items";
 import { itemDoneForPrint } from "@/lib/todos/status";
+import { buildTodaySlipForUser, resolvePrintColumns } from "@/lib/calendar/today-bundle";
 
 const schema = z.discriminatedUnion("kind", [
   z.object({
@@ -155,12 +155,11 @@ export async function POST(req: Request) {
       })),
     });
   } else {
-    const items = await fetchTodayOpenItems(householdId, auth.session!.userId);
-    receipt = formatTodoItemReceipt({
-      subtitle: "Today",
-      columns,
-      items: todayRowsForReceipt(items),
-    });
+    receipt = await buildTodaySlipForUser(
+      householdId,
+      auth.session!.userId,
+      await resolvePrintColumns(householdId, parsed.data.printerId),
+    );
   }
 
   return jsonOk({

@@ -158,6 +158,28 @@ export const clientApi = {
       body: JSON.stringify(body),
     }),
   printJobs: () => api<{ jobs: PrintJobWire[] }>("/api/print/jobs"),
+  today: () =>
+    api<{
+      localDate: string;
+      timeZone: string;
+      googleCalendarEnabled: boolean;
+      sources: CalendarSourceWire[];
+      events: TodayEventWire[];
+      todos: { id: string; title: string; status: TodoStatusWire; done: boolean; dueAt: string | null }[];
+    }>("/api/today"),
+  calendarSources: () => api<{ sources: CalendarSourceWire[] }>("/api/calendar/sources"),
+  addIcsCalendar: (body: { label: string; url: string; visibility?: "SHARED" | "PRIVATE" }) =>
+    api<{ source: CalendarSourceWire }>("/api/calendar/sources", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  patchCalendarSource: (id: string, body: { label?: string; visibility?: "SHARED" | "PRIVATE" }) =>
+    api<{ source: CalendarSourceWire }>(`/api/calendar/sources/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  deleteCalendarSource: (id: string) =>
+    api<{ ok: boolean }>(`/api/calendar/sources/${id}`, { method: "DELETE" }),
   voiceStructure: (transcript: string) =>
     api<{ structured: StructuredVoiceNoteWire }>("/api/voice/structure", {
       method: "POST",
@@ -299,6 +321,25 @@ export interface StructuredVoiceNoteWire {
   body: string;
   items: StructuredActionItemWire[];
   source: "llm" | "heuristic";
+}
+
+export interface CalendarSourceWire {
+  id: string;
+  label: string;
+  type: "GOOGLE" | "ICS";
+  visibility: "SHARED" | "PRIVATE";
+  lastSyncAt: string | null;
+  syncError: string | null;
+}
+
+export interface TodayEventWire {
+  id: string;
+  title: string;
+  location: string | null;
+  timeLabel: string;
+  sourceLabel: string;
+  visibility: "SHARED" | "PRIVATE";
+  ownerName: string;
 }
 
 export interface PrintJobWire {

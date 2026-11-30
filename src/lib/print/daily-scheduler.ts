@@ -1,12 +1,7 @@
-import { formatTodoItemReceipt } from "@slipnote/print-engine";
-import { defaultColumnsForWidth } from "@slipnote/config";
 import { prisma } from "@/lib/db";
 import { shouldTriggerDailyPrint } from "./household-time";
 import { enqueueReceipt } from "./service";
-import {
-  fetchTodayOpenItemsForHousehold,
-  todayRowsForReceipt,
-} from "@/lib/todos/today-items";
+import { buildTodaySlipForHousehold } from "@/lib/calendar/today-bundle";
 
 export async function claimDailyPrintSlot(
   householdId: string,
@@ -50,13 +45,8 @@ export async function runScheduledDailyPrints(now = new Date()): Promise<number>
     const claimed = await claimDailyPrintSlot(h.id, localDate);
     if (!claimed) continue;
 
-    const rows = await fetchTodayOpenItemsForHousehold(h.id, now);
-    const columns = h.printers[0]?.columns ?? defaultColumnsForWidth(80);
-    const receipt = formatTodoItemReceipt({
-      subtitle: `Today · ${localDate}`,
-      columns,
-      items: todayRowsForReceipt(rows),
-    });
+    const columns = h.printers[0]?.columns;
+    const receipt = await buildTodaySlipForHousehold(h.id, columns, now);
     await enqueueReceipt(
       h.id,
       h.printers[0]?.id ?? null,

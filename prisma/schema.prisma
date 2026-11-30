@@ -59,6 +59,46 @@ model User {
   completions  TodoCompletion[]
   notes        Note[]
   assignedItems TodoItem[] @relation("TodoAssignee")
+  calendarSources CalendarSource[]
+}
+
+enum CalendarSourceType {
+  GOOGLE
+  ICS
+}
+
+model CalendarSource {
+  id                String             @id @default(cuid())
+  userId            String
+  user              User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  householdId       String
+  type              CalendarSourceType
+  label             String
+  visibility        Visibility         @default(SHARED)
+  secretCiphertext  String
+  lastSyncAt        DateTime?
+  syncError         String?
+  createdAt         DateTime           @default(now())
+  events            CalendarEventCache[]
+
+  @@index([householdId])
+  @@index([userId])
+}
+
+model CalendarEventCache {
+  id          String         @id @default(cuid())
+  sourceId    String
+  source      CalendarSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  externalUid String
+  title       String
+  location    String?
+  startAt     DateTime
+  endAt       DateTime
+  allDay      Boolean        @default(false)
+
+  @@unique([sourceId, externalUid])
+  @@index([startAt])
+  @@index([sourceId])
 }
 
 model Session {

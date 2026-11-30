@@ -1,0 +1,67 @@
+import { z } from "zod";
+import { prisma } from "@/lib/db";
+import { jsonError, jsonOk } from "@/lib/api";
+import { requireApiAuth } from "@/lib/auth/guard";
+import { assertSafeIcsUrl } from "@/lib/calendar/ics-fetch";
+import { encryptIcsSecret, syncCalendarSource } from "@/lib/calendar/sync";
+
+const icsSchema = z.object({
+  label: z.string().min(1).max(80),
+  url: z.string().url(),
+  visibility: z.enum(["SHARED", "PRIVATE"]).optional(),
+});
+
+export async function GET() {
+  const auth = await requireApiAuth();
+  if ("error" in auth && auth.error) return auth.error;
+  const sources = await prisma.calendarSource.findMany({
+    where: { userId: auth.session!.userId },
+    select: {
+      id: true,
+      label: true,
+      type: true,
+      visibility: true,
+      lastSyncAt: true,
+      syncError: true,
+      createdAt: true,
+    },
+    orderBy: { createdAt: "asc" },
+  });
+  return jsonOk({ sources });
+}
+
+export async function POST(req: Request) {
+  const auth = await requireApiAuth(true);
+  if ("error" in auth && auth.error) return auth.error;
+  const parsed = icsSchema.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) return jsonError("Invalid calendar subscription", 400);
+
+  try {
+    await assertSafeIcsUrl(parsed.data.url);
+  } catch (e) {
+    return jsonError(e instanceof Error ? e.message : "Invalid URL", 400);
+  }
+
+  const source = await prisma.calendarSource.create({
+    data: {
+      userId: auth.session!.userId,
+      householdId: auth.session!.householdId,
+      type: "ICS",
+      label: parsed.data.label,
+      visibility: parsed.data.visibility ?? "SHARED",
+      secretCiphertext: encryptIcsSecret(parsed.data.url),
+    },
+    select: {
+      id: true,
+      label: true,
+      type: true,
+      visibility: true,
+      lastSyncAt: true,
+      syncError: true,
+    },
+  });
+
+  await syncCalendarSource(source.id).catch(() => undefined);
+
+  return jsonOk({ source });
+}

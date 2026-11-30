@@ -65,6 +65,76 @@ export function formatTodoItemReceipt(input: {
   });
 }
 
+function formatInTimeZone(date: Date, timeZone: string): string {
+  try {
+    return new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    }).format(date);
+  } catch {
+    return format(date, "EEE, MMM d yyyy · h:mm a");
+  }
+}
+
+export function formatTodayCombinedReceipt(input: {
+  header?: string;
+  subtitle?: string;
+  columns: number;
+  printedAt?: Date;
+  timeZone?: string;
+  events: { timeLabel: string; title: string; location?: string | null }[];
+  todos: { title: string; done: boolean; dueAt?: Date | null }[];
+}): ReceiptBuildResult {
+  const cols = input.columns;
+  const now = input.printedAt ?? new Date();
+  const headerLine = input.timeZone
+    ? formatInTimeZone(now, input.timeZone)
+    : format(now, "EEE, MMM d yyyy · h:mm a");
+  const blocks = [
+    textBlock(padCenter(input.header ?? BRAND.receiptHeader, cols), "center"),
+  ];
+  if (input.subtitle) {
+    blocks.push(textBlock(padCenter(input.subtitle, cols), "center"));
+  }
+  blocks.push(textBlock(headerLine, "center"));
+  blocks.push({ type: "divider" as const });
+  blocks.push(textBlock(padCenter("Calendar", cols), "bold"));
+  for (const ev of input.events) {
+    const loc = ev.location ? ` @ ${ev.location}` : "";
+    const line = `${ev.timeLabel}  ${ev.title}${loc}`.slice(0, cols * 2);
+    for (const wrapped of wrapText(line, cols)) {
+      blocks.push(textBlock(wrapped, "normal"));
+    }
+  }
+  if (input.events.length === 0) {
+    blocks.push(textBlock("(no events today)", "normal"));
+  }
+  blocks.push({ type: "divider" as const });
+  blocks.push(textBlock(padCenter("Tasks", cols), "bold"));
+  for (const item of input.todos) {
+    const due =
+      item.dueAt != null ? ` (due ${format(item.dueAt, "MMM d")})` : "";
+    for (const line of checkbox(item.done, item.title + due, cols)) {
+      blocks.push(textBlock(line, "normal"));
+    }
+  }
+  if (input.todos.length === 0) {
+    blocks.push(textBlock("(nothing here)", "normal"));
+  }
+  blocks.push({ type: "divider" as const });
+  blocks.push(textBlock(BRAND.tagline, "center"));
+  return finalize({
+    blocks,
+    columns: cols,
+    title: input.subtitle ?? "Today",
+  });
+}
+
 export type NoteTemplateId = "love" | "reminder" | "shopping";
 
 export async function formatNoteReceipt(input: {

@@ -92,6 +92,38 @@ Open **Voice** from the home screen: big mic (tap to start/stop), or type text. 
 
 Audio is deleted after transcription by default (`SLIPNOTE_VOICE_DELETE_AUDIO=false` to keep). Transcribe/structure endpoints are rate-limited per user.
 
+### Board, slips, and today
+
+- **`/today`** — Combined **Today** view: calendar events (time, title, location) plus today/overdue todos in the household time zone. Connect **Google Calendar** (OAuth, read-only) or paste an **HTTPS ICS** subscription (iCloud, Outlook published calendar, etc.). Each connection has a **Shared / Private** toggle; private events are visible only to their owner. Tokens and ICS URLs are **encrypted at rest** and never logged.
+- **`/board`** — Kanban columns (To Do / In Progress / On Hold / Done). Drag on desktop; long-press then tap a column on mobile, or use the status picker. Filters: list, assignee, visibility (private lists stay owner-only).
+- **`/slips`** — Recent print jobs with one-tap **Reprint** (also on home cards, inbox, and feed notes).
+- **Today slip** — One receipt: **Calendar** section first, then **Tasks** (events before todos). Uses household TZ on the slip header. Daily auto-print uses the same combined layout (shared calendars + shared list tasks only). `print-worker` syncs calendars on `SLIPNOTE_CALENDAR_SYNC_INTERVAL_MS` (default 15 min).
+
+#### Google Calendar OAuth (operator setup)
+
+You supply your own Google Cloud OAuth client — Slipnote never ships shared credentials.
+
+1. Open [Google Cloud Console](https://console.cloud.google.com/) → create or select a project.
+2. **APIs & Services → Library** → enable **Google Calendar API**.
+3. **OAuth consent screen** — External (or Internal for Workspace), add test users if in testing mode.
+4. **Credentials → Create credentials → OAuth client ID** → type **Web application**.
+5. **Authorized redirect URIs** — add exactly:
+   - `https://<your-slipnote-host>/api/calendar/google/callback`  
+   (must match `SLIPNOTE_PUBLIC_URL`; or set `SLIPNOTE_GOOGLE_REDIRECT_URI` explicitly).
+6. Copy **Client ID** and **Client secret** into `.env`:
+
+```env
+SLIPNOTE_PUBLIC_URL=https://slipnote.yourdomain.com
+SLIPNOTE_GOOGLE_CLIENT_ID=….apps.googleusercontent.com
+SLIPNOTE_GOOGLE_CLIENT_SECRET=GOCSPX-…
+# Optional: dedicated encryption key for calendar secrets (else uses SLIPNOTE_SESSION_SECRET)
+# SLIPNOTE_CALENDAR_SECRET=$(openssl rand -hex 32)
+```
+
+7. Restart **app** and **worker** (`docker compose up -d`). On `/today`, tap **Connect Google**. Scope is **calendar.readonly** only.
+
+**ICS subscriptions:** paste the HTTPS calendar URL on `/today`. Feeds must be public HTTPS (no LAN/metadata URLs). Private calendars stay owner-only when the source is marked Private.
+
 ### Printer setup
 
 1. Open **Printer** in the app.

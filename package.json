@@ -25,7 +25,9 @@
     "bcryptjs": "^3.0.3",
     "date-fns": "^4.4.0",
     "iron-session": "^8.0.4",
+    "luxon": "^3.7.2",
     "next": "16.4.6",
+    "node-ical": "^0.27.7",
     "qrcode": "^1.5.4",
     "react": "19.3.0",
     "react-dom": "19.3.0",
@@ -35,6 +37,7 @@
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
     "@types/bcryptjs": "^2.4.6",
+    "@types/luxon": "^3.7.6",
     "@types/node": "^22",
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19",

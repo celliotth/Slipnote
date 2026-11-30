@@ -78,6 +78,9 @@ export default function HomePage() {
             <p className="text-xs text-stone-400">Hi, {userName}</p>
           </div>
           <nav className="flex gap-2 text-sm">
+            <Link href="/today" className="rounded-lg bg-amber-500/90 px-2 py-2 text-stone-950">
+              Today
+            </Link>
             <Link href="/board" className="rounded-lg bg-stone-800 px-2 py-2">
               Board
             </Link>
