@@ -62,6 +62,14 @@ export const clientApi = {
         homeCidrs: string;
         homePublicIps: string;
         presenceStaleMinutes: number;
+        weatherEnabled: boolean;
+        weatherLat: number | null;
+        weatherLon: number | null;
+        quoteEnabled: boolean;
+        verseEnabled: boolean;
+        verseBundle: "KJV" | "WEB";
+        theme: "warm" | "slate" | "forest";
+        setupCompleted: boolean;
       };
     }>("/api/household/settings"),
   patchHouseholdSettings: (body: {
@@ -71,17 +79,69 @@ export const clientApi = {
     homeCidrs?: string;
     homePublicIps?: string;
     presenceStaleMinutes?: number;
+    weatherEnabled?: boolean;
+    weatherLat?: number | null;
+    weatherLon?: number | null;
+    quoteEnabled?: boolean;
+    verseEnabled?: boolean;
+    verseBundle?: "KJV" | "WEB";
+    theme?: "warm" | "slate" | "forest";
+    setupCompleted?: boolean;
   }) =>
+    api<{ household: Record<string, unknown> }>("/api/household/settings", {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  inboundConfig: () =>
     api<{
-      household: {
-        timeZone: string;
-        dailyPrintEnabled: boolean;
-        dailyPrintTime: string;
-        homeCidrs: string;
-        homePublicIps: string;
-        presenceStaleMinutes: number;
-      };
-    }>("/api/household/settings", { method: "PATCH", body: JSON.stringify(body) }),
+      email: { enabled: boolean; allowlist: string } | null;
+      sms: { enabled: boolean; allowlist: string } | null;
+    }>("/api/inbound/config"),
+  patchInboundConfig: (body: {
+    channel: "email" | "sms";
+    enabled: boolean;
+    allowlist: string;
+    rotateSecret?: boolean;
+  }) =>
+    api<{ rotatedSecret?: string }>("/api/inbound/config", {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  apiTokens: () =>
+    api<{
+      tokens: { id: string; label: string; scopes: string; createdAt: string; lastUsedAt: string | null }[];
+    }>("/api/integrations/tokens"),
+  createApiToken: (body: { label: string; scopes: ("print_note" | "print_today" | "add_todo")[] }) =>
+    api<{ token: { id: string; label: string; scopes: string }; plainToken: string }>(
+      "/api/integrations/tokens",
+      { method: "POST", body: JSON.stringify(body) },
+    ),
+  deleteApiToken: (id: string) =>
+    api<{ ok: boolean }>(`/api/integrations/tokens/${id}`, { method: "DELETE" }),
+  guestLinks: () =>
+    api<{ links: { id: string; label: string; expiresAt: string; createdAt: string }[] }>(
+      "/api/guest/links",
+    ),
+  createGuestLink: (body?: { label?: string; expiresInHours?: number }) =>
+    api<{ link: { id: string; expiresAt: string }; plainToken: string }>("/api/guest/links", {
+      method: "POST",
+      body: JSON.stringify(body ?? {}),
+    }),
+  deleteGuestLink: (id: string) =>
+    api<{ ok: boolean }>(`/api/guest/links/${id}`, { method: "DELETE" }),
+  patchPrinter: (
+    id: string,
+    body: Partial<{
+      name: string;
+      role: "DEFAULT" | "KITCHEN" | "OFFICE";
+      enabled: boolean;
+      lowPaperThreshold: number | null;
+    }>,
+  ) =>
+    api<{ printer: PrinterWire }>(`/api/printers/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
   todos: () => api<{ lists: TodoListWire[] }>("/api/todos"),
   boardItems: (query?: {
     listId?: string;
@@ -431,6 +491,12 @@ export interface PrinterWire {
   paperWidthMm: number;
   columns: number;
   enabled: boolean;
+  role?: "DEFAULT" | "KITCHEN" | "OFFICE";
+  statusOffline?: boolean;
+  statusPaperOut?: boolean;
+  statusPaperLow?: boolean;
+  paperUsageCounter?: number;
+  lowPaperThreshold?: number | null;
 }
 
 export interface PreviewLineWire {

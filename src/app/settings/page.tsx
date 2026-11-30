@@ -8,6 +8,7 @@ import { ReceiptPreview } from "@/components/ReceiptPreview";
 import { VisibilityToggle, type VisibilityChoice } from "@/components/VisibilityToggle";
 import type { PreviewItemWire } from "@/lib/client-api";
 import { JobReprintButton } from "@/components/JobReprintButton";
+import { SettingsHouseholdPanels } from "@/components/settings/SettingsHouseholdPanels";
 
 export default function SettingsPage() {
   const [printers, setPrinters] = useState<PrinterWire[]>([]);
@@ -134,6 +135,12 @@ export default function SettingsPage() {
           compact
         />
       </section>
+
+      <SettingsHouseholdPanels
+        printers={printers}
+        onPrintersChange={refresh}
+        onMessage={setMsg}
+      />
 
       <section className="mt-6 rounded-2xl border border-stone-800 p-4">
         <h2 className="text-sm font-medium text-stone-300">Notes to partner</h2>

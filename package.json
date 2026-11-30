@@ -16,6 +16,7 @@
     "db:push": "prisma db push",
     "db:seed": "tsx scripts/seed.ts",
     "worker:print": "tsx scripts/print-worker.ts",
+    "smoke:e2e": "tsx scripts/smoke-e2e.ts",
     "postinstall": "prisma generate"
   },
   "dependencies": {

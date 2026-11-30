@@ -41,7 +41,7 @@ async function main() {
   const household = await prisma.household.upsert({
     where: { id: "seed-household" },
     update: {},
-    create: { id: "seed-household", name: "Home" },
+    create: { id: "seed-household", name: "Home", setupCompleted: false },
   });
 
   const plainPassword = resolveSeedPassword();

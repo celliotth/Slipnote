@@ -238,7 +238,7 @@ Static UI screenshot (no DB): `http://localhost:43123/demo`
 | `SLIPNOTE_INBOUND_SMS_ENABLED` | Set `true` to expose `POST /api/inbound/twilio` |
 | `SLIPNOTE_INBOUND_DEFAULT_HOUSEHOLD` | Household id when webhooks lack routing metadata |
 
-Configure allowlists and rotate encrypted webhook secrets via **Settings** → inbound config API (`/api/inbound/config`). Rate limit: **30 requests/minute/IP** on inbound routes; guest and integration tokens use per-token limits (**30–60/min**).
+Configure allowlists and rotate encrypted webhook secrets in **Printer settings** (inbound email/SMS panels) or via `/api/inbound/config`. Full operator steps: [`docs/inbound-webhooks.md`](docs/inbound-webhooks.md). Rate limit: **30 requests/minute/IP** on inbound routes; guest and integration tokens use per-token limits (**30–60/min**).
 
 ## Integrations (Siri / Home Assistant)
 
@@ -251,7 +251,22 @@ Configure allowlists and rotate encrypted webhook secrets via **Settings** → i
 - **Guest links** — time-limited hashed tokens; `POST /api/guest/print` (**30/min** per link).
 - **Printer roles** — `DEFAULT`, `KITCHEN`, `OFFICE`; shopping slips auto-route to `KITCHEN` when set.
 - **Setup wizard** — `/setup` scans subnet prefix on port **9100** (max **64** hosts per scan).
-- Household **theme** (`warm` / `slate` / `forest`) via settings API.
+- Household **theme** (`warm` / `slate` / `forest`) in **Printer settings → Appearance** (applied app-wide via CSS).
+
+## First-run setup
+
+New households start with `setupCompleted: false` — signed-in users are redirected to **`/setup`** (LAN scan + save printer) until they tap **Finish setup**. Skip via **Settings** any time.
+
+## Smoke test (fake TCP printer)
+
+```bash
+export DATABASE_URL=file:./.smoke.db
+npx prisma db push --schema=prisma/schema.sqlite.prisma
+npm run db:seed
+npm run smoke:e2e
+```
+
+Uses loopback **127.0.0.1:19100** and exercises todo, Today slip (ICS cache fixture), quick print, partner note, and scheduled note printing.
 
 ## v1 limits
 
