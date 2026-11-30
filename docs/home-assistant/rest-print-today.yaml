@@ -1,0 +1,7 @@
+# Home Assistant rest_command example
+rest_command:
+  slipnote_print_today:
+    url: "https://YOUR-SLIPNOTE-HOST/api/integrations/v1/print-today"
+    method: POST
+    headers:
+      Authorization: "Bearer !secret slipnote_api_token"
