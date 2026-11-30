@@ -17,6 +17,12 @@ model Household {
   homePublicIps       String  @default("")
   presenceStaleMinutes Int    @default(15)
   homeassistantWebhookUrl String?
+  weatherEnabled Boolean @default(false)
+  weatherLat     Float?
+  weatherLon     Float?
+  quoteEnabled   Boolean @default(false)
+  verseEnabled   Boolean @default(false)
+  verseBundle    String  @default("KJV")
   createdAt DateTime @default(now())
   users     User[]
   lists     TodoList[]

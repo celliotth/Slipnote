@@ -127,6 +127,11 @@ export function formatTodayCombinedReceipt(input: {
   timeZone?: string;
   events: { timeLabel: string; title: string; location?: string | null }[];
   todos: { title: string; done: boolean; dueAt?: Date | null }[];
+  extras?: {
+    weatherLine?: string | null;
+    quote?: string | null;
+    verse?: { ref: string; text: string } | null;
+  };
 }): ReceiptBuildResult {
   const cols = input.columns;
   const now = input.printedAt ?? new Date();
@@ -140,6 +145,23 @@ export function formatTodayCombinedReceipt(input: {
     blocks.push(textBlock(padCenter(input.subtitle, cols), "center"));
   }
   blocks.push(textBlock(headerLine, "center"));
+  if (input.extras?.weatherLine) {
+    blocks.push(textBlock(input.extras.weatherLine.slice(0, cols * 2), "center"));
+  }
+  if (input.extras?.quote) {
+    blocks.push({ type: "divider" as const });
+    blocks.push(textBlock(padCenter("Quote", cols), "bold"));
+    for (const line of wrapText(`"${input.extras.quote}"`, cols)) {
+      blocks.push(textBlock(line, "normal"));
+    }
+  }
+  if (input.extras?.verse) {
+    blocks.push({ type: "divider" as const });
+    blocks.push(textBlock(padCenter(input.extras.verse.ref, cols), "bold"));
+    for (const line of wrapText(input.extras.verse.text, cols)) {
+      blocks.push(textBlock(line, "normal"));
+    }
+  }
   blocks.push({ type: "divider" as const });
   blocks.push(textBlock(padCenter("Calendar", cols), "bold"));
   for (const ev of input.events) {

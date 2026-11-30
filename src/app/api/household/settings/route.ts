@@ -13,6 +13,12 @@ const patchSchema = z.object({
   homeCidrs: z.string().max(500).optional(),
   homePublicIps: z.string().max(500).optional(),
   presenceStaleMinutes: z.number().int().min(5).max(120).optional(),
+  weatherEnabled: z.boolean().optional(),
+  weatherLat: z.number().min(-90).max(90).nullable().optional(),
+  weatherLon: z.number().min(-180).max(180).nullable().optional(),
+  quoteEnabled: z.boolean().optional(),
+  verseEnabled: z.boolean().optional(),
+  verseBundle: z.enum(["KJV", "WEB"]).optional(),
 });
 
 export async function GET() {
@@ -27,6 +33,12 @@ export async function GET() {
       homeCidrs: true,
       homePublicIps: true,
       presenceStaleMinutes: true,
+      weatherEnabled: true,
+      weatherLat: true,
+      weatherLon: true,
+      quoteEnabled: true,
+      verseEnabled: true,
+      verseBundle: true,
       name: true,
     },
   });
@@ -50,6 +62,12 @@ export async function PATCH(req: Request) {
       homeCidrs: true,
       homePublicIps: true,
       presenceStaleMinutes: true,
+      weatherEnabled: true,
+      weatherLat: true,
+      weatherLon: true,
+      quoteEnabled: true,
+      verseEnabled: true,
+      verseBundle: true,
       name: true,
     },
   });
