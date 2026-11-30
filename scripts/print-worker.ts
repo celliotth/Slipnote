@@ -1,0 +1,20 @@
+/**
+ * Standalone print queue worker — same entrypoint for Docker, desktop tray, and Pi.
+ * Run: npm run worker:print
+ */
+import { runDuePrintJobs } from "../src/lib/print/service";
+
+const INTERVAL_MS = Number(process.env.SLIPNOTE_WORKER_INTERVAL_MS ?? "3000");
+
+async function tick() {
+  try {
+    const n = await runDuePrintJobs();
+    if (n > 0) console.log(`[print-worker] processed ${n} job(s)`);
+  } catch (err) {
+    console.error("[print-worker]", err);
+  }
+}
+
+console.log("[print-worker] started");
+await tick();
+setInterval(tick, INTERVAL_MS);

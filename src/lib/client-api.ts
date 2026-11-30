@@ -1,0 +1,116 @@
+"use client";
+
+let csrfToken: string | null = null;
+
+export function setCsrfToken(token: string | null) {
+  csrfToken = token;
+}
+
+async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, {
+    ...init,
+    headers: {
+      "Content-Type": "application/json",
+      ...(csrfToken ? { "x-csrf-token": csrfToken } : {}),
+      ...init?.headers,
+    },
+    credentials: "include",
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error ?? res.statusText);
+  return data as T;
+}
+
+export const clientApi = {
+  login: (email: string, password: string) =>
+    api<{ csrfToken: string; user: { name: string } }>("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ email, password }),
+    }),
+  me: () => api<{ csrfToken?: string; user: { name: string; email: string } }>("/api/auth/me"),
+  todos: () => api<{ lists: TodoListWire[] }>("/api/todos"),
+  createList: (title: string) =>
+    api<{ list: { id: string; title: string } }>("/api/todos", {
+      method: "POST",
+      body: JSON.stringify({ title }),
+    }),
+  createItem: (listId: string, title: string, dueAt?: string) =>
+    api<{ item: TodoItemWire }>("/api/todos/items", {
+      method: "POST",
+      body: JSON.stringify({ listId, title, dueAt }),
+    }),
+  patchItem: (id: string, body: Partial<{ title: string; done: boolean }>) =>
+    api<{ item: TodoItemWire }>(`/api/todos/items/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  printers: () => api<{ printers: PrinterWire[] }>("/api/printers"),
+  addPrinter: (body: {
+    name: string;
+    host: string;
+    port: number;
+    paperWidthMm: 58 | 80;
+    columns?: number;
+  }) =>
+    api<{ printer: PrinterWire }>("/api/printers", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  printPreview: (body: Record<string, unknown>) =>
+    api<{ preview: PreviewLineWire[]; receipt: unknown; columns: number }>(
+      "/api/print/preview",
+      { method: "POST", body: JSON.stringify(body) },
+    ),
+  printEnqueue: (body: { label: string; receipt: unknown; printerId?: string }) =>
+    api<{ jobId: string }>("/api/print/enqueue", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  createNote: (body: {
+    template: "love" | "reminder" | "shopping";
+    title?: string;
+    body: string;
+    qrPayload?: string;
+  }) =>
+    api<{ note: { id: string }; qrPayload: string | null }>("/api/notes", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  printJobs: () => api<{ jobs: PrintJobWire[] }>("/api/print/jobs"),
+};
+
+export interface TodoItemWire {
+  id: string;
+  title: string;
+  done: boolean;
+  dueAt: string | null;
+  streak: number;
+}
+
+export interface TodoListWire {
+  id: string;
+  title: string;
+  items: TodoItemWire[];
+}
+
+export interface PrinterWire {
+  id: string;
+  name: string;
+  host: string;
+  port: number;
+  paperWidthMm: number;
+  columns: number;
+  enabled: boolean;
+}
+
+export interface PreviewLineWire {
+  text: string;
+  style: "normal" | "bold" | "large" | "center";
+}
+
+export interface PrintJobWire {
+  id: string;
+  label: string;
+  status: string;
+  error: string | null;
+}

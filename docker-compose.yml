@@ -1,0 +1,71 @@
+# Portable stack: Unraid, Raspberry Pi, Windows/Mac/Linux with Docker Desktop.
+# No host-specific assumptions — only env vars and volumes.
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: slipnote
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-slipnote}
+      POSTGRES_DB: slipnote
+    volumes:
+      - slipnote_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U slipnote"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: slipnote/app:local
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "${SLIPNOTE_HTTP_PORT:-43123}:43123"
+    environment:
+      DATABASE_URL: postgresql://slipnote:${POSTGRES_PASSWORD:-slipnote}@db:5432/slipnote
+      SLIPNOTE_SESSION_SECRET: ${SLIPNOTE_SESSION_SECRET:?Set SLIPNOTE_SESSION_SECRET}
+      SLIPNOTE_PUBLIC_URL: ${SLIPNOTE_PUBLIC_URL:-}
+      SLIPNOTE_PRINT_DEV_MODE: ${SLIPNOTE_PRINT_DEV_MODE:-disabled}
+      SLIPNOTE_PRINT_PAYLOAD_DIR: /data/print-jobs
+    volumes:
+      - slipnote_data:/data
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    image: slipnote/worker:local
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://slipnote:${POSTGRES_PASSWORD:-slipnote}@db:5432/slipnote
+      SLIPNOTE_PRINT_PAYLOAD_DIR: /data/print-jobs
+      SLIPNOTE_PRINT_DEV_MODE: ${SLIPNOTE_PRINT_DEV_MODE:-disabled}
+      SLIPNOTE_PRINT_DEV_FILE: /data/print-dev.bin
+      SLIPNOTE_WORKER_INTERVAL_MS: "3000"
+    volumes:
+      - slipnote_data:/data
+
+  # Optional: Cloudflare Tunnel — set CLOUDFLARE_TUNNEL_TOKEN in .env (never commit).
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    profiles: ["tunnel"]
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?Set CLOUDFLARE_TUNNEL_TOKEN when using profile tunnel}
+    depends_on:
+      - app
+
+volumes:
+  slipnote_pg:
+  slipnote_data:

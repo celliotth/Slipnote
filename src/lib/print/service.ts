@@ -1,0 +1,110 @@
+import fs from "node:fs/promises";
+import path from "node:path";
+import {
+  createFileTransport,
+  createTcpTransport,
+  processPrintJob,
+  receiptToEscPos,
+  type ReceiptBuildResult,
+} from "@slipnote/print-engine";
+import { appConfig } from "@/config/app";
+import { prisma } from "@/lib/db";
+import { PrintJobStatus } from "@prisma/client";
+
+const PAYLOAD_DIR = process.env.SLIPNOTE_PRINT_PAYLOAD_DIR ?? "/data/print-jobs";
+
+export async function enqueueReceipt(
+  householdId: string,
+  printerId: string | null,
+  label: string,
+  receipt: ReceiptBuildResult,
+): Promise<string> {
+  const payload = receiptToEscPos(receipt);
+  await fs.mkdir(PAYLOAD_DIR, { recursive: true });
+  const jobId = `job_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const payloadPath = path.join(PAYLOAD_DIR, `${jobId}.bin`);
+  await fs.writeFile(payloadPath, payload);
+
+  const job = await prisma.printJob.create({
+    data: {
+      id: jobId,
+      householdId,
+      printerId: printerId ?? undefined,
+      label,
+      payloadPath,
+      status: PrintJobStatus.QUEUED,
+    },
+  });
+  return job.id;
+}
+
+export async function runDuePrintJobs(limit = 10): Promise<number> {
+  const jobs = await prisma.printJob.findMany({
+    where: {
+      status: { in: [PrintJobStatus.QUEUED, PrintJobStatus.FAILED] },
+      attempts: { lt: 5 },
+    },
+    include: { printer: true, household: { include: { printers: { where: { enabled: true } } } } },
+    orderBy: { createdAt: "asc" },
+    take: limit,
+  });
+
+  let processed = 0;
+  for (const job of jobs) {
+    const printer =
+      job.printer ??
+      job.household.printers.find((p) => p.enabled) ??
+      null;
+    if (!printer && appConfig.printDevMode === "disabled") {
+      await prisma.printJob.update({
+        where: { id: job.id },
+        data: {
+          status: PrintJobStatus.FAILED,
+          error: "No printer configured",
+          attempts: { increment: 1 },
+        },
+      });
+      continue;
+    }
+
+    await prisma.printJob.update({
+      where: { id: job.id },
+      data: { status: PrintJobStatus.PRINTING, attempts: { increment: 1 } },
+    });
+
+    try {
+      const buf = await fs.readFile(job.payloadPath!);
+      const transport =
+        appConfig.printDevMode === "file"
+          ? createFileTransport(appConfig.printDevFilePath)
+          : appConfig.printDevMode === "tcp" && process.env.SLIPNOTE_PRINT_DEV_HOST
+            ? createTcpTransport({
+                host: process.env.SLIPNOTE_PRINT_DEV_HOST,
+                port: Number(process.env.SLIPNOTE_PRINT_DEV_PORT ?? "9100"),
+              })
+            : createTcpTransport({ host: printer!.host, port: printer!.port });
+
+      await processPrintJob(transport, {
+        id: job.id,
+        label: job.label,
+        payload: buf,
+      });
+
+      await prisma.printJob.update({
+        where: { id: job.id },
+        data: { status: PrintJobStatus.DONE, error: null },
+      });
+      processed++;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Print failed";
+      await prisma.printJob.update({
+        where: { id: job.id },
+        data: {
+          status: PrintJobStatus.FAILED,
+          error: message,
+        },
+      });
+    }
+  }
+  return processed;
+}

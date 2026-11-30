@@ -1,0 +1,124 @@
+import { z } from "zod";
+import {
+  formatNoteReceipt,
+  formatTodoItemReceipt,
+  formatTestReceipt,
+  receiptToPreviewLines,
+} from "@slipnote/print-engine";
+import { prisma } from "@/lib/db";
+import { jsonError, jsonOk } from "@/lib/api";
+import { requireApiAuth } from "@/lib/auth/guard";
+import { defaultColumnsForWidth } from "@slipnote/config";
+
+const schema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("test"),
+    printerId: z.string().optional(),
+  }),
+  z.object({
+    kind: z.literal("item"),
+    itemId: z.string(),
+    printerId: z.string().optional(),
+  }),
+  z.object({
+    kind: z.literal("list"),
+    listId: z.string(),
+    printerId: z.string().optional(),
+  }),
+  z.object({
+    kind: z.literal("today"),
+    printerId: z.string().optional(),
+  }),
+  z.object({
+    kind: z.literal("note"),
+    template: z.enum(["love", "reminder", "shopping"]),
+    title: z.string().optional(),
+    body: z.string(),
+    qrPayload: z.string().optional(),
+    printerId: z.string().optional(),
+  }),
+]);
+
+async function resolveColumns(householdId: string, printerId?: string) {
+  if (printerId) {
+    const p = await prisma.printer.findFirst({ where: { id: printerId, householdId } });
+    if (p) return p.columns;
+  }
+  const p = await prisma.printer.findFirst({
+    where: { householdId, enabled: true },
+    orderBy: { createdAt: "asc" },
+  });
+  return p?.columns ?? defaultColumnsForWidth(80);
+}
+
+export async function POST(req: Request) {
+  const auth = await requireApiAuth(true);
+  if ("error" in auth && auth.error) return auth.error;
+  const parsed = schema.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) return jsonError("Invalid preview request", 400);
+
+  const householdId = auth.session!.householdId;
+  const columns = await resolveColumns(householdId, parsed.data.printerId);
+
+  let receipt;
+  if (parsed.data.kind === "test") {
+    receipt = formatTestReceipt(columns);
+  } else if (parsed.data.kind === "note") {
+    receipt = formatNoteReceipt({
+      template: parsed.data.template,
+      title: parsed.data.title,
+      body: parsed.data.body,
+      columns,
+      qrPayload: parsed.data.qrPayload,
+    });
+  } else if (parsed.data.kind === "item") {
+    const item = await prisma.todoItem.findFirst({
+      where: { id: parsed.data.itemId, list: { householdId } },
+    });
+    if (!item) return jsonError("Item not found", 404);
+    receipt = formatTodoItemReceipt({
+      subtitle: "Task",
+      columns,
+      items: [{ title: item.title, done: item.done, dueAt: item.dueAt }],
+    });
+  } else if (parsed.data.kind === "list") {
+    const list = await prisma.todoList.findFirst({
+      where: { id: parsed.data.listId, householdId },
+      include: { items: true },
+    });
+    if (!list) return jsonError("List not found", 404);
+    receipt = formatTodoItemReceipt({
+      subtitle: list.title,
+      columns,
+      items: list.items.map((i) => ({
+        title: i.title,
+        done: i.done,
+        dueAt: i.dueAt,
+      })),
+    });
+  } else {
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    const end = new Date();
+    end.setHours(23, 59, 59, 999);
+    const items = await prisma.todoItem.findMany({
+      where: {
+        list: { householdId },
+        done: false,
+        OR: [{ dueAt: null }, { dueAt: { gte: start, lte: end } }],
+      },
+      orderBy: { dueAt: "asc" },
+    });
+    receipt = formatTodoItemReceipt({
+      subtitle: "Today",
+      columns,
+      items: items.map((i) => ({ title: i.title, done: i.done, dueAt: i.dueAt })),
+    });
+  }
+
+  return jsonOk({
+    columns,
+    preview: receiptToPreviewLines(receipt),
+    receipt,
+  });
+}
