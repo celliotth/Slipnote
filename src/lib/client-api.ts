@@ -89,6 +89,36 @@ export const clientApi = {
       body: JSON.stringify(body),
     }),
   printJobs: () => api<{ jobs: PrintJobWire[] }>("/api/print/jobs"),
+  voiceStructure: (transcript: string) =>
+    api<{ structured: StructuredVoiceNoteWire }>("/api/voice/structure", {
+      method: "POST",
+      body: JSON.stringify({ transcript }),
+    }),
+  voiceTranscribe: async (audio: Blob) => {
+    const form = new FormData();
+    form.append("audio", audio, audio.type.includes("mp4") ? "capture.m4a" : "capture.webm");
+    const res = await fetch("/api/voice/transcribe", {
+      method: "POST",
+      body: form,
+      credentials: "include",
+      headers: csrfToken ? { "x-csrf-token": csrfToken } : {},
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error ?? res.statusText);
+    return data as { transcript: string; structured: StructuredVoiceNoteWire };
+  },
+  voiceCommit: (body: {
+    title: string;
+    summary: string;
+    body: string;
+    listTitle: string;
+    items: StructuredActionItemWire[];
+    printAfterSave?: boolean;
+  }) =>
+    api<{ noteId: string; listId: string }>("/api/voice/commit", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
 };
 
 export interface TodoItemWire {
@@ -128,6 +158,21 @@ export type PreviewItemWire =
       heightPx: number;
       pixels: number[][];
     };
+
+export interface StructuredActionItemWire {
+  title: string;
+  dueAt: string | null;
+  selected: boolean;
+}
+
+export interface StructuredVoiceNoteWire {
+  title: string;
+  summary: string;
+  suggestedListTitle: string;
+  body: string;
+  items: StructuredActionItemWire[];
+  source: "llm" | "heuristic";
+}
 
 export interface PrintJobWire {
   id: string;

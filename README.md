@@ -63,6 +63,20 @@ docker compose -f docker-compose.sqlite.yml exec app npm run db:seed
 
 Uses `prisma/schema.sqlite.prisma` + `file:/data/slipnote.db` on the shared volume.
 
+### Voice notes (phone PWA)
+
+Open **Voice** from the home screen: big mic (tap to start/stop), or type text. Works in iOS Safari and Android Chrome; falls back to typing if the mic is denied.
+
+| Provider | Enable |
+|----------|--------|
+| **Local Whisper** (default self-host) | `docker compose --profile whisper up -d` and `SLIPNOTE_TRANSCRIBE_URL=http://whisper:9000/v1` |
+| **OpenAI-compatible transcription** | `SLIPNOTE_TRANSCRIBE_URL` + `SLIPNOTE_TRANSCRIBE_API_KEY` (or `OPENAI_API_KEY`) |
+| **Ollama structuring** | `docker compose --profile ollama up -d`, `SLIPNOTE_LLM_ENABLED=true`, `SLIPNOTE_LLM_BASE_URL=http://ollama:11434/v1`, pull `llama3.2:3b` |
+| **Cloud LLM** | `SLIPNOTE_LLM_BASE_URL` + `SLIPNOTE_LLM_API_KEY` (OpenAI-compatible `/chat/completions`) |
+| **No LLM** | Omit LLM vars — heuristic parser splits actions and due dates (“Friday”, “tomorrow”) |
+
+Audio is deleted after transcription by default (`SLIPNOTE_VOICE_DELETE_AUDIO=false` to keep). Transcribe/structure endpoints are rate-limited per user.
+
 ### Printer setup
 
 1. Open **Printer** in the app.

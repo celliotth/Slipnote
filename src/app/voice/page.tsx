@@ -1,0 +1,344 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+import { useVoiceRecorder } from "@/hooks/useVoiceRecorder";
+import { ReceiptPreview } from "@/components/ReceiptPreview";
+import {
+  clientApi,
+  setCsrfToken,
+  type PreviewItemWire,
+  type StructuredVoiceNoteWire,
+} from "@/lib/client-api";
+
+type Step = "capture" | "review" | "processing";
+
+export default function VoicePage() {
+  const { recording, micDenied, unsupported, start, stop } = useVoiceRecorder();
+  const [step, setStep] = useState<Step>("capture");
+  const [transcript, setTranscript] = useState("");
+  const [structured, setStructured] = useState<StructuredVoiceNoteWire | null>(null);
+  const [listTitle, setListTitle] = useState("This week");
+  const [error, setError] = useState<string | null>(null);
+  const [preview, setPreview] = useState<PreviewItemWire[] | null>(null);
+  const [status, setStatus] = useState<string | null>(null);
+
+  useEffect(() => {
+    clientApi
+      .me()
+      .then((me) => {
+        if (me.csrfToken) setCsrfToken(me.csrfToken);
+        if (me.user.mustChangePassword) window.location.href = "/login/change-password";
+      })
+      .catch(() => {
+        window.location.href = "/login";
+      });
+  }, []);
+
+  const applyStructured = useCallback((s: StructuredVoiceNoteWire) => {
+    setStructured(s);
+    setListTitle(s.suggestedListTitle);
+    setTranscript(s.body);
+  }, []);
+
+  async function structureFromText(text: string) {
+    setStep("processing");
+    setError(null);
+    try {
+      const res = await clientApi.voiceStructure(text);
+      applyStructured(res.structured);
+      setStep("review");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not structure note");
+      setStep("capture");
+    }
+  }
+
+  async function onMicTap() {
+    if (recording) {
+      const blob = stop();
+      if (!blob) {
+        setError("No audio captured — try again or type your note.");
+        return;
+      }
+      setStep("processing");
+      setError(null);
+      try {
+        const res = await clientApi.voiceTranscribe(blob);
+        setTranscript(res.transcript);
+        applyStructured(res.structured);
+        setStep("review");
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Transcription failed");
+        setStep("capture");
+      }
+    } else {
+      await start();
+    }
+  }
+
+  function toggleItem(index: number) {
+    if (!structured) return;
+    const items = structured.items.map((it, i) =>
+      i === index ? { ...it, selected: !it.selected } : it,
+    );
+    setStructured({ ...structured, items });
+  }
+
+  async function refreshPreview() {
+    if (!structured) return;
+    const res = await clientApi.printPreview({
+      kind: "action-items",
+      title: structured.title,
+      summary: structured.summary,
+      items: structured.items.filter((i) => i.selected),
+    });
+    setPreview(res.previewItems);
+  }
+
+  async function onSave(andPrint: boolean) {
+    if (!structured) return;
+    setStatus(null);
+    try {
+      await clientApi.voiceCommit({
+        title: structured.title,
+        summary: structured.summary,
+        body: transcript,
+        listTitle,
+        items: structured.items,
+        printAfterSave: andPrint,
+      });
+      if (andPrint) {
+        const res = await clientApi.printPreview({
+          kind: "action-items",
+          title: structured.title,
+          summary: structured.summary,
+          items: structured.items.filter((i) => i.selected),
+        });
+        await clientApi.printEnqueue({
+          label: structured.title,
+          receipt: res.receipt,
+        });
+        setPreview(res.previewItems);
+      }
+      setStatus(andPrint ? "Saved & sent to printer" : "Saved to your household");
+    } catch (e) {
+      setStatus(e instanceof Error ? e.message : "Save failed");
+    }
+  }
+
+  return (
+    <div className="min-h-dvh bg-stone-950 px-4 py-5 pb-24 text-stone-100">
+      <VoiceHeader />
+      {error ? <p className="mb-3 text-center text-sm text-rose-400">{error}</p> : null}
+      {micDenied ? (
+        <p className="mb-3 text-center text-sm text-amber-300">
+          Microphone blocked — type your note below instead.
+        </p>
+      ) : null}
+      {unsupported ? (
+        <p className="mb-3 text-center text-sm text-amber-300">
+          Recording not supported in this browser — use the text box.
+        </p>
+      ) : null}
+
+      {step === "capture" ? (
+        <CapturePane
+          recording={recording}
+          transcript={transcript}
+          onTranscript={setTranscript}
+          onMic={onMicTap}
+          onStructure={() => structureFromText(transcript)}
+        />
+      ) : step === "processing" ? (
+        <p className="mt-20 text-center text-stone-400">Working on it…</p>
+      ) : structured ? (
+        <ReviewPane
+          structured={structured}
+          listTitle={listTitle}
+          onListTitle={setListTitle}
+          transcript={transcript}
+          onTranscript={setTranscript}
+          onToggle={toggleItem}
+          onEditTitle={(t) => setStructured({ ...structured, title: t })}
+          onEditSummary={(s) => setStructured({ ...structured, summary: s })}
+          onReparse={() => structureFromText(transcript)}
+          onPreview={refreshPreview}
+          onSave={() => onSave(false)}
+          onPrint={() => onSave(true)}
+          status={status}
+          preview={preview}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function VoiceHeader() {
+  return (
+    <div className="mb-6 flex items-center justify-between">
+      <Link href="/" className="text-sm text-amber-400">
+        ← Home
+      </Link>
+      <h1 className="text-lg font-semibold">Voice note</h1>
+    </div>
+  );
+}
+
+function CapturePane({
+  recording,
+  transcript,
+  onTranscript,
+  onMic,
+  onStructure,
+}: {
+  recording: boolean;
+  transcript: string;
+  onTranscript: (t: string) => void;
+  onMic: () => void;
+  onStructure: () => void;
+}) {
+  return (
+    <div className="mx-auto max-w-md">
+      <button
+        type="button"
+        onClick={onMic}
+        className={`mx-auto flex h-40 w-40 flex-col items-center justify-center rounded-full border-4 ${
+          recording
+            ? "border-rose-500 bg-rose-500/20 animate-pulse"
+            : "border-amber-500 bg-amber-500/10"
+        }`}
+      >
+        <span className="text-4xl">{recording ? "■" : "🎤"}</span>
+        <span className="mt-2 text-sm font-medium">
+          {recording ? "Tap to stop" : "Tap to record"}
+        </span>
+      </button>
+      <textarea
+        className="mt-8 min-h-36 w-full rounded-2xl border border-stone-700 bg-stone-900 p-4 text-sm"
+        placeholder="Or type / paste a note…"
+        value={transcript}
+        onChange={(e) => onTranscript(e.target.value)}
+      />
+      <button
+        type="button"
+        disabled={!transcript.trim()}
+        onClick={onStructure}
+        className="mt-4 w-full rounded-xl bg-stone-100 py-3 text-sm font-medium text-stone-900 disabled:opacity-40"
+      >
+        Continue with text
+      </button>
+    </div>
+  );
+}
+
+function ReviewPane({
+  structured,
+  listTitle,
+  onListTitle,
+  transcript,
+  onTranscript,
+  onToggle,
+  onEditTitle,
+  onEditSummary,
+  onReparse,
+  onPreview,
+  onSave,
+  onPrint,
+  status,
+  preview,
+}: {
+  structured: StructuredVoiceNoteWire;
+  listTitle: string;
+  onListTitle: (s: string) => void;
+  transcript: string;
+  onTranscript: (s: string) => void;
+  onToggle: (i: number) => void;
+  onEditTitle: (t: string) => void;
+  onEditSummary: (s: string) => void;
+  onReparse: () => void;
+  onPreview: () => void;
+  onSave: () => void;
+  onPrint: () => void;
+  status: string | null;
+  preview: PreviewItemWire[] | null;
+}) {
+  return (
+    <div className="mx-auto max-w-md space-y-4">
+      <p className="text-xs text-stone-500">
+        Suggested by {structured.source === "llm" ? "AI" : "quick parser"} — edit anything
+      </p>
+      <input
+        className="w-full rounded-lg border border-stone-700 bg-stone-900 px-3 py-2 font-medium"
+        value={structured.title}
+        onChange={(e) => onEditTitle(e.target.value)}
+      />
+      <textarea
+        className="w-full rounded-lg border border-stone-700 bg-stone-900 px-3 py-2 text-sm"
+        value={structured.summary}
+        onChange={(e) => onEditSummary(e.target.value)}
+        rows={2}
+      />
+      <label className="block text-xs text-stone-400">
+        Add to list
+        <input
+          className="mt-1 w-full rounded-lg border border-stone-700 bg-stone-900 px-3 py-2 text-sm"
+          value={listTitle}
+          onChange={(e) => onListTitle(e.target.value)}
+        />
+      </label>
+      <ul className="space-y-2">
+        {structured.items.map((item, i) => (
+          <li key={i} className="flex items-start gap-2 rounded-lg bg-stone-900/60 p-2 text-sm">
+            <input
+              type="checkbox"
+              checked={item.selected}
+              onChange={() => onToggle(i)}
+              className="mt-1"
+            />
+            <span className="flex-1">{item.title}</span>
+            {item.dueAt ? (
+              <span className="text-xs text-amber-400">
+                {new Date(item.dueAt).toLocaleDateString(undefined, {
+                  weekday: "short",
+                  month: "short",
+                  day: "numeric",
+                })}
+              </span>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+      <textarea
+        className="w-full rounded-lg border border-stone-700 bg-stone-900 px-3 py-2 text-xs text-stone-400"
+        value={transcript}
+        onChange={(e) => onTranscript(e.target.value)}
+        rows={3}
+      />
+      <button type="button" onClick={onReparse} className="w-full text-sm text-amber-400">
+        Re-parse transcript
+      </button>
+      <div className="grid grid-cols-2 gap-2">
+        <button
+          type="button"
+          onClick={onSave}
+          className="rounded-xl bg-stone-100 py-3 text-sm font-medium text-stone-900"
+        >
+          Save
+        </button>
+        <button
+          type="button"
+          onClick={onPrint}
+          className="rounded-xl bg-amber-500 py-3 text-sm font-medium text-stone-950"
+        >
+          Save & print
+        </button>
+      </div>
+      <button type="button" onClick={onPreview} className="w-full text-sm text-stone-400">
+        Preview receipt
+      </button>
+      {status ? <p className="text-center text-sm text-amber-300">{status}</p> : null}
+      {preview ? <ReceiptPreview items={preview} columns={48} /> : null}
+    </div>
+  );
+}

@@ -136,6 +136,43 @@ export async function formatNoteReceipt(input: {
   return result;
 }
 
+export function formatActionItemsReceipt(input: {
+  title: string;
+  summary: string;
+  items: { title: string; dueAt?: Date | null }[];
+  columns: number;
+  printedAt?: Date;
+}): ReceiptBuildResult {
+  const cols = input.columns;
+  const blocks = [
+    textBlock(padCenter(BRAND.receiptHeader, cols), "center"),
+    textBlock(padCenter("Action items", cols), "center"),
+    textBlock(padCenter(input.title, cols), "large"),
+    { type: "divider" as const },
+    ...wrapText(input.summary, cols).map((line) => textBlock(line, "normal")),
+    { type: "divider" as const },
+  ];
+  for (const item of input.items) {
+    const due =
+      item.dueAt != null ? ` (due ${format(item.dueAt, "EEE MMM d")})` : "";
+    for (const line of checkbox(false, item.title + due, cols)) {
+      blocks.push(textBlock(line, "normal"));
+    }
+  }
+  if (input.items.length === 0) {
+    blocks.push(textBlock("(no items selected)", "normal"));
+  }
+  blocks.push({ type: "divider" as const });
+  blocks.push(
+    textBlock(format(input.printedAt ?? new Date(), "MMM d, yyyy · h:mm a"), "center"),
+  );
+  return finalize({
+    blocks,
+    columns: cols,
+    title: input.title,
+  });
+}
+
 export function formatTestReceipt(columns: number): ReceiptBuildResult {
   return formatTodoItemReceipt({
     header: BRAND.receiptHeader,

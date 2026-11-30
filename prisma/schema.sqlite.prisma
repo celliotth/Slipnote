@@ -42,6 +42,15 @@ model Session {
   createdAt DateTime @default(now())
 }
 
+model VoiceRequest {
+  id        String   @id @default(cuid())
+  userId    String
+  kind      String
+  createdAt DateTime @default(now())
+
+  @@index([userId, kind, createdAt])
+}
+
 model LoginAttempt {
   id        String   @id @default(cuid())
   email     String

@@ -34,6 +34,14 @@ services:
       SLIPNOTE_PUBLIC_URL: ${SLIPNOTE_PUBLIC_URL:-}
       SLIPNOTE_PRINT_DEV_MODE: ${SLIPNOTE_PRINT_DEV_MODE:-disabled}
       SLIPNOTE_PRINT_PAYLOAD_DIR: /data/print-jobs
+      SLIPNOTE_TRANSCRIBE_URL: ${SLIPNOTE_TRANSCRIBE_URL:-}
+      SLIPNOTE_TRANSCRIBE_API_KEY: ${SLIPNOTE_TRANSCRIBE_API_KEY:-}
+      SLIPNOTE_TRANSCRIBE_MODEL: ${SLIPNOTE_TRANSCRIBE_MODEL:-whisper-1}
+      SLIPNOTE_LLM_BASE_URL: ${SLIPNOTE_LLM_BASE_URL:-}
+      SLIPNOTE_LLM_API_KEY: ${SLIPNOTE_LLM_API_KEY:-}
+      SLIPNOTE_LLM_MODEL: ${SLIPNOTE_LLM_MODEL:-llama3.2:3b}
+      SLIPNOTE_LLM_ENABLED: ${SLIPNOTE_LLM_ENABLED:-false}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-}
     volumes:
       - slipnote_data:/data
 
@@ -55,6 +63,27 @@ services:
     volumes:
       - slipnote_data:/data
 
+  # Self-hosted speech-to-text (faster-whisper, small model). Pi: expect slower CPU inference.
+  whisper:
+    profiles: ["whisper"]
+    image: onerahmet/openai-whisper-asr-webservice:latest
+    restart: unless-stopped
+    environment:
+      ASR_ENGINE: faster_whisper
+      ASR_MODEL: small
+    ports:
+      - "${SLIPNOTE_WHISPER_PORT:-9000}:9000"
+    volumes:
+      - whisper_models:/app/models
+
+  # Local LLM for structuring (optional). Pull a model after start: docker compose exec ollama ollama pull llama3.2:3b
+  ollama:
+    profiles: ["ollama"]
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    volumes:
+      - ollama_data:/root/.ollama
+
   # Optional: Cloudflare Tunnel — set CLOUDFLARE_TUNNEL_TOKEN in .env (never commit).
   cloudflared:
     image: cloudflare/cloudflared:latest
@@ -69,3 +98,5 @@ services:
 volumes:
   slipnote_pg:
   slipnote_data:
+  whisper_models:
+  ollama_data:

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  formatActionItemsReceipt,
   formatNoteReceipt,
   formatTodoItemReceipt,
   formatTestReceipt,
@@ -28,6 +29,18 @@ const schema = z.discriminatedUnion("kind", [
   }),
   z.object({
     kind: z.literal("today"),
+    printerId: z.string().optional(),
+  }),
+  z.object({
+    kind: z.literal("action-items"),
+    title: z.string(),
+    summary: z.string(),
+    items: z.array(
+      z.object({
+        title: z.string(),
+        dueAt: z.string().datetime().nullable().optional(),
+      }),
+    ),
     printerId: z.string().optional(),
   }),
   z.object({
@@ -76,6 +89,16 @@ export async function POST(req: Request) {
       columns,
       qrPayload: parsed.data.qrPayload,
       logoImage,
+    });
+  } else if (parsed.data.kind === "action-items") {
+    receipt = formatActionItemsReceipt({
+      title: parsed.data.title,
+      summary: parsed.data.summary,
+      columns,
+      items: parsed.data.items.map((i) => ({
+        title: i.title,
+        dueAt: i.dueAt ? new Date(i.dueAt) : null,
+      })),
     });
   } else if (parsed.data.kind === "item") {
     const item = await prisma.todoItem.findFirst({
