@@ -9,6 +9,7 @@ import { runScheduledDailyPrints } from "../src/lib/print/daily-scheduler";
 import { runScheduledNotes } from "../src/lib/schedule/runner";
 import { syncAllCalendarSources } from "../src/lib/calendar/sync";
 import { runPrinterHealthPolls } from "../src/lib/print/printer-health";
+import { runTodoEscalations } from "../src/lib/escalation/runner";
 
 validateSlipnoteEnv();
 
@@ -30,6 +31,8 @@ async function tick() {
     if (daily > 0) console.log(`[print-worker] queued ${daily} daily slip(s)`);
     const scheduled = await runScheduledNotes();
     if (scheduled > 0) console.log(`[print-worker] fired ${scheduled} scheduled note(s)`);
+    const escalations = await runTodoEscalations();
+    if (escalations > 0) console.log(`[print-worker] fired ${escalations} todo escalation(s)`);
     if (Date.now() - lastPrinterHealth >= PRINTER_HEALTH_MS) {
       lastPrinterHealth = Date.now();
       const nHealth = await runPrinterHealthPolls();
