@@ -255,6 +255,28 @@ export const clientApi = {
       method: "PATCH",
       body: JSON.stringify({ deliveryMode }),
     }),
+  kidsChildren: () =>
+    api<{
+      children: {
+        id: string;
+        name: string;
+        points: number;
+        streak: number;
+        hasPin: boolean;
+        chores: { id: string; title: string; points: number }[];
+      }[];
+    }>("/api/kids/children"),
+  createChild: (body: { name: string; pin?: string }) =>
+    api<{ child: unknown }>("/api/kids/children", { method: "POST", body: JSON.stringify(body) }),
+  createChore: (body: { childId: string; title: string; points?: number }) =>
+    api<{ chore: unknown }>("/api/kids/chores", { method: "POST", body: JSON.stringify(body) }),
+  completeChore: (choreId: string, pin?: string) =>
+    api<{ ok: boolean; pointsEarned: number }>(`/api/kids/chores/${choreId}/complete`, {
+      method: "POST",
+      body: JSON.stringify(pin ? { pin } : {}),
+    }),
+  printChildChores: (childId: string) =>
+    api<{ jobId: string }>(`/api/kids/children/${childId}/print`, { method: "POST" }),
   scheduledNotes: () =>
     api<{ notes: unknown[] }>("/api/scheduled-notes"),
   createScheduledNote: (body: Record<string, unknown>) =>

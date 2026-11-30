@@ -8,6 +8,7 @@ export default defineConfig({
   },
   resolve: {
     alias: {
+      "@": path.resolve(__dirname, "src"),
       "@slipnote/config": path.resolve(__dirname, "packages/config/src/index.ts"),
       "@slipnote/print-engine": path.resolve(__dirname, "packages/print-engine/src/index.ts"),
     },

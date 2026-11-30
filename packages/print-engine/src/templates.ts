@@ -329,6 +329,37 @@ export function formatActionItemsReceipt(input: {
   });
 }
 
+export function formatChoreSlipReceipt(input: {
+  childName: string;
+  columns: number;
+  chores: { title: string; points: number }[];
+  printedAt?: Date;
+}): ReceiptBuildResult {
+  const cols = input.columns;
+  const now = input.printedAt ?? new Date();
+  const blocks = [
+    textBlock(padCenter(BRAND.receiptHeader, cols), "center"),
+    textBlock(padCenter(`${input.childName}'s chores`, cols), "center"),
+    textBlock(format(now, "EEE, MMM d yyyy"), "center"),
+    { type: "divider" as const },
+  ];
+  for (const chore of input.chores) {
+    for (const line of checkbox(false, `${chore.title} (+${chore.points} pts)`, cols)) {
+      blocks.push(textBlock(line, "normal"));
+    }
+  }
+  if (input.chores.length === 0) {
+    blocks.push(textBlock("(no chores today)", "normal"));
+  }
+  blocks.push({ type: "divider" as const });
+  blocks.push(textBlock("Scan app to check off", "center"));
+  return finalize({
+    blocks,
+    columns: cols,
+    title: `${input.childName} chores`,
+  });
+}
+
 export function formatTestReceipt(columns: number): ReceiptBuildResult {
   return formatTodoItemReceipt({
     header: BRAND.receiptHeader,

@@ -24,6 +24,8 @@ model Household {
   printers  Printer[]
   printJobs PrintJob[]
   dailyPrintLogs DailyPrintLog[]
+  children      ChildProfile[]
+  chores        ChoreAssignment[]
 }
 
 model DailyPrintLog {
@@ -90,6 +92,52 @@ model User {
   sentNotes SentNote[] @relation("SentNoteSender")
   receivedNotes SentNote[] @relation("SentNoteRecipient")
   scheduledNotes ScheduledNote[]
+  scheduledNotesToReceive ScheduledNote[] @relation("ScheduledNoteRecipient")
+  choreCompletions ChoreCompletion[]
+}
+
+model ChildProfile {
+  id          String   @id @default(cuid())
+  householdId String
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  name        String
+  pinHash     String?
+  points      Int      @default(0)
+  streak      Int      @default(0)
+  createdAt   DateTime @default(now())
+  chores      ChoreAssignment[]
+  completions ChoreCompletion[]
+
+  @@index([householdId])
+}
+
+model ChoreAssignment {
+  id          String   @id @default(cuid())
+  householdId String
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  childId     String
+  child       ChildProfile @relation(fields: [childId], references: [id], onDelete: Cascade)
+  title       String
+  points      Int      @default(5)
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  completions ChoreCompletion[]
+
+  @@index([householdId, childId])
+}
+
+model ChoreCompletion {
+  id        String   @id @default(cuid())
+  choreId   String
+  chore     ChoreAssignment @relation(fields: [choreId], references: [id], onDelete: Cascade)
+  childId   String
+  child     ChildProfile @relation(fields: [childId], references: [id], onDelete: Cascade)
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  completedAt DateTime @default(now())
+
+  @@index([choreId])
+  @@index([childId])
 }
 
 model UserPresence {
@@ -296,6 +344,7 @@ model ScheduledNote {
   authorId      String
   author        User               @relation(fields: [authorId], references: [id], onDelete: Cascade)
   recipientId   String?
+  recipient     User?              @relation("ScheduledNoteRecipient", fields: [recipientId], references: [id], onDelete: SetNull)
   title         String?
   body          String
   template      String             @default("love")
