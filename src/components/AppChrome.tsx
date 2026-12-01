@@ -5,6 +5,7 @@ import { PwaInstallBanner } from "./PwaInstallBanner";
 import { PwaPushAndPresence } from "./PwaPushAndPresence";
 import { HouseholdTheme } from "./HouseholdTheme";
 import { SetupGate } from "./SetupGate";
+import { BottomNav } from "./BottomNav";
 
 export function AppChrome({ children }: { children: React.ReactNode }) {
   return (
@@ -15,7 +16,10 @@ export function AppChrome({ children }: { children: React.ReactNode }) {
       </Suspense>
       <PwaInstallBanner />
       <PwaPushAndPresence />
-      {children}
+      <div className="app-pad">{children}</div>
+      <Suspense fallback={null}>
+        <BottomNav />
+      </Suspense>
     </>
   );
 }

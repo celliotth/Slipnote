@@ -265,9 +265,6 @@ function VoicePageContent() {
 function VoiceHeader() {
   return (
     <div className="mb-6 flex items-center justify-between">
-      <Link href="/" className="text-sm text-amber-400">
-        ← Home
-      </Link>
       <h1 className="text-lg font-semibold">Voice note</h1>
     </div>
   );

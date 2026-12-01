@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { clientApi, setCsrfToken } from "@/lib/client-api";
 
@@ -72,9 +71,6 @@ export default function KidsPage() {
 
   return (
     <div className="min-h-dvh bg-stone-950 px-4 py-5 pb-24 text-stone-100">
-      <Link href="/" className="text-sm text-amber-400">
-        ← Home
-      </Link>
       <h1 className="mt-3 text-xl font-semibold">Kids & chores</h1>
       <p className="mt-1 text-sm text-stone-400">Manage profiles and print chore slips. Kids enter a PIN to check off.</p>
       {msg && <p className="mt-2 text-sm text-emerald-400">{msg}</p>}

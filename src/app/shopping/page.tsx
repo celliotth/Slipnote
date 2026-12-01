@@ -76,9 +76,6 @@ export default function ShoppingPage() {
 
   return (
     <div className="min-h-dvh bg-stone-950 px-4 py-5 pb-24 text-stone-100">
-      <Link href="/" className="text-sm text-amber-400">
-        ← Home
-      </Link>
       <h1 className="mt-2 text-lg font-semibold">Shopping</h1>
       <p className="text-xs text-stone-500">Store slip grouped by aisle · check off as you go</p>
 
@@ -168,7 +165,7 @@ export default function ShoppingPage() {
         ) : null}
         {aisles.map((group) => (
           <div key={group.aisle}>
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-amber-500/90">
+            <h3 className="text-sm font-medium text-[var(--muted)]">
               {group.aisle}
             </h3>
             <ul className="mt-1 space-y-1">

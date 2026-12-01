@@ -109,8 +109,12 @@ export function SettingsHouseholdPanels({
 
   return (
     <>
-      <section className="mt-6 rounded-2xl border border-stone-800 p-4">
-        <h2 className="text-sm font-medium text-stone-300">Appearance</h2>
+      <details className="settings-group border-b border-[var(--line)]">
+        <summary className="flex items-center justify-between py-4 outline-none focus-visible:bg-[var(--surface)]">
+          <h2 className="text-[15px] font-medium">Appearance</h2>
+          <svg viewBox="0 0 24 24" className="chev h-4 w-4 text-[var(--muted)]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M9 6l6 6-6 6" /></svg>
+        </summary>
+        <div className="pb-5">
         <div className="mt-2 flex gap-2">
           {(["warm", "slate", "forest"] as const).map((t) => (
             <button
@@ -128,10 +132,15 @@ export function SettingsHouseholdPanels({
         <Link href="/setup" className="mt-3 block text-center text-xs text-amber-400">
           Setup wizard (LAN printer scan) →
         </Link>
-      </section>
+      </div>
+      </details>
 
-      <section className="mt-6 rounded-2xl border border-stone-800 p-4">
-        <h2 className="text-sm font-medium text-stone-300">Morning / Today slip extras</h2>
+      <details className="settings-group border-b border-[var(--line)]">
+        <summary className="flex items-center justify-between py-4 outline-none focus-visible:bg-[var(--surface)]">
+          <h2 className="text-[15px] font-medium">Morning / Today slip extras</h2>
+          <svg viewBox="0 0 24 24" className="chev h-4 w-4 text-[var(--muted)]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M9 6l6 6-6 6" /></svg>
+        </summary>
+        <div className="pb-5">
         <label className="mt-2 flex items-center gap-2 text-sm">
           <input
             type="checkbox"
@@ -193,10 +202,15 @@ export function SettingsHouseholdPanels({
         >
           Save morning extras
         </button>
-      </section>
+      </div>
+      </details>
 
-      <section className="mt-6 rounded-2xl border border-stone-800 p-4">
-        <h2 className="text-sm font-medium text-stone-300">Inbound email (Mailgun)</h2>
+      <details className="settings-group border-b border-[var(--line)]">
+        <summary className="flex items-center justify-between py-4 outline-none focus-visible:bg-[var(--surface)]">
+          <h2 className="text-[15px] font-medium">Inbound email (Mailgun)</h2>
+          <svg viewBox="0 0 24 24" className="chev h-4 w-4 text-[var(--muted)]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M9 6l6 6-6 6" /></svg>
+        </summary>
+        <div className="pb-5">
         <p className="mb-2 text-xs text-stone-500">
           Set `SLIPNOTE_INBOUND_EMAIL_ENABLED=true` on the server. Allowlist sender addresses.
         </p>
@@ -218,10 +232,15 @@ export function SettingsHouseholdPanels({
         >
           Save email allowlist + rotate secret
         </button>
-      </section>
+      </div>
+      </details>
 
-      <section className="mt-6 rounded-2xl border border-stone-800 p-4">
-        <h2 className="text-sm font-medium text-stone-300">Inbound SMS (Twilio)</h2>
+      <details className="settings-group border-b border-[var(--line)]">
+        <summary className="flex items-center justify-between py-4 outline-none focus-visible:bg-[var(--surface)]">
+          <h2 className="text-[15px] font-medium">Inbound SMS (Twilio)</h2>
+          <svg viewBox="0 0 24 24" className="chev h-4 w-4 text-[var(--muted)]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M9 6l6 6-6 6" /></svg>
+        </summary>
+        <div className="pb-5">
         <p className="mb-2 text-xs text-stone-500">Set `SLIPNOTE_INBOUND_SMS_ENABLED=true`. E.164 numbers.</p>
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={smsOn} onChange={(e) => setSmsOn(e.target.checked)} />
@@ -244,10 +263,15 @@ export function SettingsHouseholdPanels({
         {rotatedMailgun ? (
           <p className="mt-2 break-all text-xs text-amber-300">Webhook signing secret: {rotatedMailgun}</p>
         ) : null}
-      </section>
+      </div>
+      </details>
 
-      <section className="mt-6 rounded-2xl border border-stone-800 p-4">
-        <h2 className="text-sm font-medium text-stone-300">API tokens (Siri / Home Assistant)</h2>
+      <details className="settings-group border-b border-[var(--line)]">
+        <summary className="flex items-center justify-between py-4 outline-none focus-visible:bg-[var(--surface)]">
+          <h2 className="text-[15px] font-medium">API tokens (Siri / Home Assistant)</h2>
+          <svg viewBox="0 0 24 24" className="chev h-4 w-4 text-[var(--muted)]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M9 6l6 6-6 6" /></svg>
+        </summary>
+        <div className="pb-5">
         <input
           className="mt-2 w-full rounded-lg border border-stone-700 bg-stone-900 px-3 py-2 text-sm"
           value={tokenLabel}
@@ -281,10 +305,15 @@ export function SettingsHouseholdPanels({
             </li>
           ))}
         </ul>
-      </section>
+      </div>
+      </details>
 
-      <section className="mt-6 rounded-2xl border border-stone-800 p-4">
-        <h2 className="text-sm font-medium text-stone-300">Guest print links</h2>
+      <details className="settings-group border-b border-[var(--line)]">
+        <summary className="flex items-center justify-between py-4 outline-none focus-visible:bg-[var(--surface)]">
+          <h2 className="text-[15px] font-medium">Guest print links</h2>
+          <svg viewBox="0 0 24 24" className="chev h-4 w-4 text-[var(--muted)]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M9 6l6 6-6 6" /></svg>
+        </summary>
+        <div className="pb-5">
         <button
           type="button"
           className="w-full rounded-lg border border-amber-500/50 py-2 text-sm"
@@ -315,10 +344,15 @@ export function SettingsHouseholdPanels({
             </li>
           ))}
         </ul>
-      </section>
+      </div>
+      </details>
 
-      <section className="mt-6 rounded-2xl border border-stone-800 p-4">
-        <h2 className="text-sm font-medium text-stone-300">Printer roles & health</h2>
+      <details className="settings-group border-b border-[var(--line)]">
+        <summary className="flex items-center justify-between py-4 outline-none focus-visible:bg-[var(--surface)]">
+          <h2 className="text-[15px] font-medium">Printer roles & health</h2>
+          <svg viewBox="0 0 24 24" className="chev h-4 w-4 text-[var(--muted)]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M9 6l6 6-6 6" /></svg>
+        </summary>
+        <div className="pb-5">
         <ul className="mt-2 space-y-2 text-sm">
           {printers.map((p) => (
             <li key={p.id} className="rounded-lg bg-stone-900 p-2">
@@ -349,7 +383,8 @@ export function SettingsHouseholdPanels({
             </li>
           ))}
         </ul>
-      </section>
+      </div>
+      </details>
     </>
   );
 }

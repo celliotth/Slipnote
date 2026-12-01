@@ -63,3 +63,51 @@ body {
 [data-theme] .border-amber-500\/40 {
   border-color: var(--accent-muted) !important;
 }
+
+/* ── Slipnote design tokens ───────────────────────────────────────── */
+:root {
+  --line: rgba(255, 255, 255, 0.08);
+  --muted: rgba(250, 250, 249, 0.58);
+  --paper: #ece9e1;
+  --ink: #1c1a17;
+  --nav-h: 4.25rem;
+}
+
+/* A printed slip: thermal paper with a torn, zig-zag bottom edge. */
+.slip {
+  position: relative;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-mono), ui-monospace, monospace;
+  padding: 1.25rem 1.25rem 2rem;
+  -webkit-mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / 14px 100%;
+  mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / 14px 100%;
+  filter: drop-shadow(0 10px 24px rgba(0, 0, 0, 0.45));
+}
+
+/* Collapsible settings groups */
+.settings-group > summary {
+  list-style: none;
+  cursor: pointer;
+}
+.settings-group > summary::-webkit-details-marker {
+  display: none;
+}
+.settings-group[open] > summary .chev {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chev {
+    transition: transform 0.15s ease;
+  }
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Leave room for the bottom tab bar (set by BottomNav on routes that show it). */
+body[data-nav="1"] .app-pad {
+  padding-bottom: calc(var(--nav-h) + env(safe-area-inset-bottom));
+}

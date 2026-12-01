@@ -120,21 +120,25 @@ export default function SettingsPage() {
   }
 
   return (
-    <div className="min-h-dvh bg-stone-950 px-4 py-5 pb-20 text-stone-100">
-      <h1 className="text-lg font-semibold">Printer settings</h1>
-      <Link href="/" className="text-sm text-amber-400">
-        ← Home
-      </Link>
+    <div className="mx-auto min-h-dvh max-w-md px-5 pb-20 pt-10 text-[var(--foreground)]">
+      <h1 className="text-[26px] font-semibold tracking-tight">Settings</h1>
+      <p className="mt-1 text-sm text-[var(--muted)]">Printer, partner, calendars and access.</p>
+      <div className="mt-6 border-t border-[var(--line)]" />
 
-      <section className="mt-6 rounded-2xl border border-stone-800 p-4">
-        <h2 className="text-sm font-medium text-stone-300">New notes default</h2>
+      <details className="settings-group border-b border-[var(--line)]" open>
+        <summary className="flex items-center justify-between py-4 outline-none focus-visible:bg-[var(--surface)]">
+          <h2 className="text-[15px] font-medium">New notes default</h2>
+          <svg viewBox="0 0 24 24" className="chev h-4 w-4 text-[var(--muted)]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M9 6l6 6-6 6" /></svg>
+        </summary>
+        <div className="pb-5">
         <p className="mb-2 text-xs text-stone-500">Applies to compose & voice unless you change it.</p>
         <VisibilityToggle
           value={defaultVisibility}
           onChange={(v) => saveDefaultVisibility(v).catch((e) => setMsg(e.message))}
           compact
         />
-      </section>
+      </div>
+      </details>
 
       <SettingsHouseholdPanels
         printers={printers}
@@ -142,8 +146,12 @@ export default function SettingsPage() {
         onMessage={setMsg}
       />
 
-      <section className="mt-6 rounded-2xl border border-stone-800 p-4">
-        <h2 className="text-sm font-medium text-stone-300">Notes to partner</h2>
+      <details className="settings-group border-b border-[var(--line)]">
+        <summary className="flex items-center justify-between py-4 outline-none focus-visible:bg-[var(--surface)]">
+          <h2 className="text-[15px] font-medium">Notes to partner</h2>
+          <svg viewBox="0 0 24 24" className="chev h-4 w-4 text-[var(--muted)]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M9 6l6 6-6 6" /></svg>
+        </summary>
+        <div className="pb-5">
         <p className="mb-3 text-xs text-stone-500">
           How notes from your partner reach you. Auto prints when you’re home; away sends the note in
           the push notification.
@@ -197,10 +205,15 @@ export default function SettingsPage() {
             Auto
           </button>
         </div>
-      </section>
+      </div>
+      </details>
 
-      <section className="mt-6 rounded-2xl border border-stone-800 p-4">
-        <h2 className="text-sm font-medium text-stone-300">Home network (presence)</h2>
+      <details className="settings-group border-b border-[var(--line)]">
+        <summary className="flex items-center justify-between py-4 outline-none focus-visible:bg-[var(--surface)]">
+          <h2 className="text-[15px] font-medium">Home network (presence)</h2>
+          <svg viewBox="0 0 24 24" className="chev h-4 w-4 text-[var(--muted)]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M9 6l6 6-6 6" /></svg>
+        </summary>
+        <div className="pb-5">
         <p className="mb-3 text-xs text-stone-500">
           Requests from these LAN CIDRs (and optional public home IP) count as “home” when the PWA
           heartbeats recently.
@@ -235,10 +248,15 @@ export default function SettingsPage() {
         >
           Save home network
         </button>
-      </section>
+      </div>
+      </details>
 
-      <section className="mt-6 rounded-2xl border border-stone-800 p-4">
-        <h2 className="text-sm font-medium text-stone-300">Daily today slip</h2>
+      <details className="settings-group border-b border-[var(--line)]">
+        <summary className="flex items-center justify-between py-4 outline-none focus-visible:bg-[var(--surface)]">
+          <h2 className="text-[15px] font-medium">Daily today slip</h2>
+          <svg viewBox="0 0 24 24" className="chev h-4 w-4 text-[var(--muted)]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M9 6l6 6-6 6" /></svg>
+        </summary>
+        <div className="pb-5">
         <p className="mb-3 text-xs text-stone-500">
           Worker auto-prints open shared-list items once per local day (no duplicate if restarted).
         </p>
@@ -272,7 +290,8 @@ export default function SettingsPage() {
         <Link href="/slips" className="mt-2 block text-center text-xs text-amber-400">
           Recent slips →
         </Link>
-      </section>
+      </div>
+      </details>
 
       <div className="mt-6 space-y-3 rounded-2xl border border-stone-800 p-4">
         <input

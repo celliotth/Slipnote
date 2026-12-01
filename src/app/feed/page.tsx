@@ -30,9 +30,6 @@ export default function FeedPage() {
   return (
     <div className="min-h-dvh bg-stone-950 px-4 py-5 pb-20 text-stone-100">
       <header className="mb-4 flex items-center justify-between">
-        <Link href="/" className="text-sm text-amber-400">
-          ← Home
-        </Link>
         <h1 className="text-lg font-semibold">Household feed</h1>
         <Link href="/notes" className="text-sm text-stone-400">
           Compose

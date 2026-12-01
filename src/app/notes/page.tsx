@@ -71,9 +71,6 @@ export default function NotesPage() {
     <div className="min-h-dvh bg-stone-950 px-4 py-5 text-stone-100">
       <div className="mb-4 flex items-center justify-between">
       <div className="flex items-center justify-between gap-2">
-        <Link href="/" className="text-sm text-amber-400">
-          ← Home
-        </Link>
         <div className="flex gap-3">
           <Link href="/surprise" className="text-sm text-amber-400">
             Surprise →

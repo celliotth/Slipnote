@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ReceiptPreview } from "@/components/ReceiptPreview";
 import { PhotoPrintEditor, type PhotoPrintParams } from "@/components/PhotoPrintEditor";
@@ -69,9 +68,6 @@ export default function QuickPrintPage() {
 
   return (
     <div className="min-h-dvh bg-stone-950 px-4 py-5 pb-24 text-stone-100">
-      <Link href="/" className="text-sm text-amber-400">
-        ← Home
-      </Link>
       <h1 className="mt-2 text-xl font-semibold">Quick print</h1>
       <p className="text-xs text-stone-500">
         Prints immediately. Nothing is saved to notes, todos, or the feed.
