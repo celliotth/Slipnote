@@ -57,6 +57,9 @@ generated once and kept in `/data`. Optional env vars: `SLIPNOTE_SEED_PASSWORD`,
 `SLIPNOTE_PUBLIC_URL`, `SLIPNOTE_SEED_PRINTER_HOST`, `PUID`/`PGID` (default `99`/`100`, Unraid's
 nobody/users). Back up by copying the `/data` folder.
 
+Over plain `http://` on your LAN, session cookies are non-Secure. Behind HTTPS (e.g. Cloudflare Tunnel) set
+`SLIPNOTE_PUBLIC_URL=https://…` and they become Secure; `SLIPNOTE_COOKIE_SECURE=true|false` overrides.
+
 ## Quick start (Unraid / any Docker host, Postgres + Compose)
 
 **Origin repo:** `https://origin.cursor.com/git/celliotth/tmp-b2df4941f3c9aed3.git`
