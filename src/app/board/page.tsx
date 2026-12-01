@@ -85,13 +85,13 @@ export default function BoardPage() {
     "shrink-0 rounded-full border border-[var(--line)] bg-[var(--surface)] py-1.5 pl-3 pr-2 text-sm text-[var(--foreground)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]";
 
   return (
-    <div className="mx-auto min-h-dvh max-w-md px-5 pt-10 md:max-w-6xl">
+    <div className="mx-auto min-h-dvh max-w-md px-5 pb-10 pt-10 md:max-w-none md:px-10 md:pt-14">
       <div className="flex items-end justify-between gap-3">
         <h1 className="text-[26px] font-semibold tracking-tight">Board</h1>
         <QuickPrintButton preview={{ kind: "today" }} compact />
       </div>
 
-      <div className="no-scrollbar -mx-5 mt-5 flex gap-2 overflow-x-auto px-5">
+      <div className="no-scrollbar -mx-5 mt-5 flex gap-2 overflow-x-auto px-5 md:mx-0 md:flex-wrap md:overflow-visible md:px-0">
         <select className={selectCls} value={listId} onChange={(e) => setListId(e.target.value)} aria-label="List">
           <option value="">All lists</option>
           {lists.map((l) => (
@@ -137,7 +137,7 @@ export default function BoardPage() {
         })}
       </div>
 
-      <div className="mt-2 md:mt-6 md:grid md:grid-cols-4 md:gap-6">
+      <div className="mt-2 md:mt-6 md:grid md:grid-cols-4 md:items-start md:gap-4">
         {BOARD_STATUSES.map((status) => (
           <Column
             key={status}
@@ -183,7 +183,7 @@ function Column({
 }) {
   return (
     <section
-      className={`${visibleOnMobile ? "block" : "hidden"} md:block`}
+      className={`${visibleOnMobile ? "block" : "hidden"} min-w-0 md:block md:rounded-2xl md:bg-[var(--surface)] md:p-3`}
       aria-label={title}
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
@@ -191,22 +191,25 @@ function Column({
         onDrop();
       }}
     >
-      <h2 className="mb-1 hidden text-sm font-medium text-[var(--muted)] md:block">
-        {title} <span className="opacity-70">{items.length}</span>
+      <h2 className="mb-2 hidden items-center justify-between px-1 text-sm font-medium md:flex">
+        {title}
+        <span className="rounded-full bg-[var(--background)] px-2 py-0.5 text-xs text-[var(--muted)]">{items.length}</span>
       </h2>
       {items.length === 0 ? (
-        <p className="py-10 text-center text-sm text-[var(--muted)]">Nothing here.</p>
+        <p className="py-10 text-center text-sm text-[var(--muted)] md:rounded-xl md:border md:border-dashed md:border-[var(--line)] md:py-8">
+          Nothing here.
+        </p>
       ) : (
-        <ul className="divide-y divide-[var(--line)]">
+        <ul className="divide-y divide-[var(--line)] md:space-y-2 md:divide-y-0">
           {items.map((item) => (
             <li
               key={item.id}
               draggable
               onDragStart={() => onDragStart(item.id)}
               {...bindLongPress(item.id)}
-              className={`flex items-center gap-3 py-3.5 ${dragId === item.id ? "opacity-60" : ""}`}
+              className={`flex cursor-grab items-center gap-3 py-3.5 md:flex-wrap md:rounded-xl md:border md:border-[var(--line)] md:bg-[var(--background)] md:px-3 md:py-3 ${dragId === item.id ? "opacity-60" : ""}`}
             >
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 flex-1 md:basis-full">
                 <p className={`text-[15px] ${item.done ? "text-[var(--muted)] line-through" : ""}`}>{item.title}</p>
                 <p className="mt-0.5 text-xs text-[var(--muted)]">
                   {item.listTitle}
@@ -215,7 +218,7 @@ function Column({
                 </p>
               </div>
               <select
-                className="shrink-0 rounded-full border border-[var(--line)] bg-transparent py-1 pl-2.5 pr-1.5 text-xs text-[var(--muted)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] md:hidden"
+                className="shrink-0 rounded-full border border-[var(--line)] bg-transparent py-1 pl-2.5 pr-1.5 text-xs md:mr-auto text-[var(--muted)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
                 value={item.status}
                 onChange={(e) => onStatusPick(item.id, e.target.value as TodoStatusWire)}
                 aria-label={`Move ${item.title}`}

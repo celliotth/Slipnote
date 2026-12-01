@@ -111,3 +111,26 @@ body {
 body[data-nav="1"] .app-pad {
   padding-bottom: calc(var(--nav-h) + env(safe-area-inset-bottom));
 }
+
+/* Desktop: sidebar replaces the bottom bar. */
+@media (min-width: 768px) {
+  body[data-nav="1"] .app-pad {
+    padding-left: 15rem;
+    padding-bottom: 0;
+  }
+}
+
+/* Home composer: pinned above the tab bar on phones, inline on desktop. */
+.composer-fixed {
+  position: fixed;
+  left: 0;
+  right: 0;
+  z-index: 20;
+  bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + 0.75rem);
+}
+@media (min-width: 768px) {
+  .composer-fixed {
+    position: static;
+    max-width: none;
+  }
+}

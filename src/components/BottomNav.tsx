@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { clientApi } from "@/lib/client-api";
 
 const HIDDEN = ["/login", "/setup", "/reveal", "/demo"];
 
@@ -68,6 +69,104 @@ function Tab({
   );
 }
 
+const SIDEBAR: { title?: string; links: { href: string; label: string }[] }[] = [
+  {
+    links: [
+      { href: "/", label: "Home" },
+      { href: "/board", label: "Board" },
+      { href: "/inbox", label: "Inbox" },
+    ],
+  },
+  {
+    title: "Write and send",
+    links: [
+      { href: "/voice", label: "Voice note" },
+      { href: "/surprise", label: "Surprise notes" },
+      { href: "/scheduled", label: "Scheduled notes" },
+      { href: "/notes", label: "All notes" },
+    ],
+  },
+  {
+    title: "Around the house",
+    links: [
+      { href: "/today", label: "Today" },
+      { href: "/shopping", label: "Shopping" },
+      { href: "/meals", label: "Meals" },
+      { href: "/kids", label: "Kids' chores" },
+      { href: "/feed", label: "Feed" },
+    ],
+  },
+  {
+    title: "Printer",
+    links: [
+      { href: "/slips", label: "Printed slips" },
+      { href: "/settings", label: "Settings" },
+    ],
+  },
+];
+
+function Sidebar({ is }: { is: (p: string) => boolean }) {
+  const [signingOut, setSigningOut] = useState(false);
+  async function signOut() {
+    setSigningOut(true);
+    try {
+      const me = await clientApi.me();
+      await fetch("/api/auth/logout", { method: "POST", headers: { "x-csrf-token": me.csrfToken ?? "" } });
+    } finally {
+      window.location.href = "/login";
+    }
+  }
+  return (
+    <aside
+      aria-label="Main"
+      className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-[var(--line)] bg-[var(--background)] px-4 py-8 md:flex"
+    >
+      <Link href="/" className="px-3 text-xl font-semibold tracking-tight outline-none focus-visible:text-[var(--accent)]">
+        Slipnote
+      </Link>
+      <Link
+        href="/quick-print"
+        className="mt-6 flex items-center justify-center gap-2 rounded-xl bg-[var(--accent)] py-2.5 text-[15px] font-semibold text-[var(--background)] outline-none ring-offset-2 ring-offset-[var(--background)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+      >
+        <PenIcon className="h-4 w-4" />
+        Write a note
+      </Link>
+      <nav className="mt-6 flex-1 overflow-y-auto">
+        {SIDEBAR.map((g, i) => (
+          <div key={i} className={i === 0 ? "" : "mt-6"}>
+            {g.title ? <p className="mb-1 px-3 text-xs text-[var(--muted)]">{g.title}</p> : null}
+            <ul>
+              {g.links.map((l) => (
+                <li key={l.href}>
+                  <Link
+                    href={l.href}
+                    aria-current={is(l.href) ? "page" : undefined}
+                    className={`block rounded-lg px-3 py-2 text-[15px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                      is(l.href)
+                        ? "bg-[var(--surface)] font-medium text-[var(--accent)]"
+                        : "text-[var(--foreground)]/80 hover:bg-[var(--surface)]"
+                    }`}
+                  >
+                    {l.label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </nav>
+      <button
+        type="button"
+        onClick={() => signOut()}
+        disabled={signingOut}
+        className="mt-4 rounded-lg px-3 py-2 text-left text-[15px] text-[var(--muted)] outline-none hover:bg-[var(--surface)] focus-visible:ring-2 focus-visible:ring-[var(--accent)] disabled:opacity-50"
+      >
+        {signingOut ? "Signing out…" : "Sign out"}
+      </button>
+    </aside>
+  );
+}
+
 export function BottomNav() {
   const pathname = usePathname() ?? "/";
   const show = useShowNav();
@@ -80,9 +179,11 @@ export function BottomNav() {
   const moreRoutes = ["/more", "/kids", "/meals", "/voice", "/feed", "/slips", "/settings", "/scheduled", "/surprise", "/notes", "/shopping", "/today", "/sent"];
 
   return (
+    <>
+    <Sidebar is={is} />
     <nav
       aria-label="Main"
-      className="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--line)] bg-[var(--background)]/90 backdrop-blur-md"
+      className="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--line)] md:hidden bg-[var(--background)]/90 backdrop-blur-md"
       style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
     >
       <div className="mx-auto flex h-[var(--nav-h)] max-w-md items-stretch px-2">
@@ -101,5 +202,6 @@ export function BottomNav() {
         <Tab href="/more" label="More" Icon={MoreIcon} active={moreRoutes.some(is)} />
       </div>
     </nav>
+    </>
   );
 }

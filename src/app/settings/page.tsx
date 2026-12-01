@@ -120,7 +120,7 @@ export default function SettingsPage() {
   }
 
   return (
-    <div className="mx-auto min-h-dvh max-w-md px-5 pb-20 pt-10 text-[var(--foreground)]">
+    <div className="mx-auto min-h-dvh max-w-md px-5 pb-20 pt-10 md:max-w-2xl md:px-10 md:pt-14 text-[var(--foreground)]">
       <h1 className="text-[26px] font-semibold tracking-tight">Settings</h1>
       <p className="mt-1 text-sm text-[var(--muted)]">Printer, partner, calendars and access.</p>
       <div className="mt-6 border-t border-[var(--line)]" />

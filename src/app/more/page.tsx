@@ -55,7 +55,7 @@ export default function MorePage() {
   }
 
   return (
-    <div className="mx-auto min-h-dvh max-w-md px-5 pt-10">
+    <div className="mx-auto min-h-dvh max-w-md px-5 pt-10 md:max-w-2xl md:px-10 md:pt-14">
       <h1 className="text-[26px] font-semibold tracking-tight">More</h1>
       {GROUPS.map((g) => (
         <section key={g.title} className="mt-8" aria-label={g.title}>

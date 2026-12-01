@@ -90,7 +90,7 @@ export default function HomePage() {
   const visibleLists = lists.filter((l) => l.items.length > 0);
 
   return (
-    <div className="mx-auto min-h-dvh max-w-md px-5 pb-40 pt-10">
+    <div className="mx-auto min-h-dvh max-w-md px-5 pb-40 pt-10 md:max-w-5xl md:px-10 md:pb-16 md:pt-14">
       <header>
         <h1 className="text-[26px] font-semibold leading-tight tracking-tight">
           {now ? greeting(now) : "\u00a0"}
@@ -99,7 +99,8 @@ export default function HomePage() {
         <p className="mt-1 min-h-5 text-sm text-[var(--muted)]">{date}</p>
       </header>
 
-      <section className="mt-8" aria-label="Today's slip">
+      <div className="md:mt-10 md:grid md:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] md:items-start md:gap-14">
+      <section className="mt-8 md:sticky md:top-10 md:mt-0" aria-label="Today's slip">
         {preview ? (
           <ReceiptPreview items={preview} bare />
         ) : (
@@ -120,7 +121,8 @@ export default function HomePage() {
         </p>
       </section>
 
-      <section className="mt-6" aria-label="Lists">
+      <div className="md:flex md:flex-col">
+      <section className="mt-6 md:order-2 md:mt-8" aria-label="Lists">
         {loading ? (
           <p className="text-sm text-[var(--muted)]">Loading…</p>
         ) : visibleLists.length === 0 ? (
@@ -139,8 +141,7 @@ export default function HomePage() {
             e.preventDefault();
             addItem(primaryList.id).catch((err) => setStatus(err.message));
           }}
-          className="fixed inset-x-0 z-20 mx-auto max-w-md px-4"
-          style={{ bottom: "calc(var(--nav-h) + env(safe-area-inset-bottom) + 0.75rem)" }}
+          className="composer-fixed mx-auto max-w-md px-4 md:order-1 md:mx-0 md:px-0"
         >
           <div className="flex items-center gap-2 rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-1.5 pl-4 shadow-[0_12px_30px_-12px_rgba(0,0,0,0.6)]">
             <input
@@ -160,6 +161,8 @@ export default function HomePage() {
           </div>
         </form>
       ) : null}
+      </div>
+      </div>
     </div>
   );
 }
