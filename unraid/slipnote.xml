@@ -1,0 +1,31 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>slipnote</Name>
+  <Repository>ghcr.io/celliotth/slipnote:latest</Repository>
+  <Registry>https://github.com/celliotth/slipnote/pkgs/container/slipnote</Registry>
+  <Network>bridge</Network>
+  <MyIP/>
+  <Shell>sh</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/celliotth/slipnote</Support>
+  <Project>https://github.com/celliotth/slipnote</Project>
+  <Overview>Household notes, to-dos and a morning slip, printed on a receipt printer. One container: web app, print worker and database. The sign-in details are printed in this container's log on first start.</Overview>
+  <Category>Productivity: HomeAutomation:</Category>
+  <WebUI>http://[IP]:[PORT:43123]/</WebUI>
+  <TemplateURL/>
+  <Icon/>
+  <ExtraParams/>
+  <PostArgs/>
+  <CPUset/>
+  <DateInstalled/>
+  <DonateText/>
+  <DonateLink/>
+  <Requires/>
+  <Config Name="Web UI port" Target="43123" Default="43123" Mode="tcp" Description="Port for the Slipnote web app." Type="Port" Display="always" Required="true" Mask="false">43123</Config>
+  <Config Name="Data" Target="/data" Default="/mnt/user/appdata/slipnote" Mode="rw" Description="Database, print jobs and generated secrets. Back this folder up." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/slipnote</Config>
+  <Config Name="Printer IP" Target="SLIPNOTE_SEED_PRINTER_HOST" Default="192.168.1.50" Mode="" Description="Receipt printer address used on first start. Can be changed later in Settings." Type="Variable" Display="always" Required="false" Mask="false">192.168.1.50</Config>
+  <Config Name="Public URL" Target="SLIPNOTE_PUBLIC_URL" Default="" Mode="" Description="Optional. Only if you reach Slipnote over HTTPS (for example a Cloudflare Tunnel), such as https://slipnote.example.com" Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="First sign-in password" Target="SLIPNOTE_SEED_PASSWORD" Default="" Mode="" Description="Optional. Leave empty to get a random one printed in the log." Type="Variable" Display="advanced" Required="false" Mask="true"/>
+  <Config Name="User ID" Target="PUID" Default="99" Mode="" Description="Owner of files in the Data folder (Unraid: nobody)." Type="Variable" Display="advanced" Required="false" Mask="false">99</Config>
+  <Config Name="Group ID" Target="PGID" Default="100" Mode="" Description="Group of files in the Data folder (Unraid: users)." Type="Variable" Display="advanced" Required="false" Mask="false">100</Config>
+</Container>

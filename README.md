@@ -57,6 +57,21 @@ generated once and kept in `/data`. Optional env vars: `SLIPNOTE_SEED_PASSWORD`,
 `SLIPNOTE_PUBLIC_URL`, `SLIPNOTE_SEED_PRINTER_HOST`, `PUID`/`PGID` (default `99`/`100`, Unraid's
 nobody/users). Back up by copying the `/data` folder.
 
+### Unraid app with an "update" button
+
+Create the container from the Unraid template instead of `docker run` and it shows up in the Docker tab like
+Plex or Pi-hole: an Autostart switch, an up-to-date / force update status, and a settings form.
+
+1. A GitHub Action publishes `ghcr.io/celliotth/slipnote:latest` on every push (check the repo's Actions tab).
+   Make the package **Public** (GitHub → your profile → Packages → slipnote → Package settings → Change visibility)
+   so Unraid can check for updates. The image holds the app code but no secrets.
+   If you keep it private, run `docker login ghcr.io -u celliotth` on Unraid with a *classic* token that has `read:packages`.
+2. Copy the template, in the Unraid terminal:
+   `cp /mnt/user/appdata/slipnote-src/unraid/slipnote.xml /boot/config/plugins/dockerMan/templates-user/my-slipnote.xml`
+3. Remove any container you started with `docker run` (`docker rm -f slipnote`). Your data folder is kept.
+4. Docker tab → **Add Container** → pick **my-slipnote** under User templates → **Apply**.
+5. Later updates: when the Docker tab shows "update ready", click **apply update**.
+
 Over plain `http://` on your LAN, session cookies are non-Secure. Behind HTTPS (e.g. Cloudflare Tunnel) set
 `SLIPNOTE_PUBLIC_URL=https://…` and they become Secure; `SLIPNOTE_COOKIE_SECURE=true|false` overrides.
 
