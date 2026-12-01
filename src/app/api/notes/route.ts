@@ -11,6 +11,9 @@ export async function GET(req: Request) {
   const url = new URL(req.url);
   const q = url.searchParams.get("q")?.trim() ?? "";
 
+  // SQLite (single-container install) has no `mode` option; its LIKE is already case-insensitive for ASCII.
+  const ci = process.env.SLIPNOTE_DB === "sqlite" ? {} : { mode: "insensitive" as const };
+
   const notes = await prisma.note.findMany({
     where: {
       AND: [
@@ -19,8 +22,8 @@ export async function GET(req: Request) {
           ? [
               {
                 OR: [
-                  { title: { contains: q, mode: "insensitive" as const } },
-                  { body: { contains: q, mode: "insensitive" as const } },
+                  { title: { contains: q, ...ci } },
+                  { body: { contains: q, ...ci } },
                 ],
               },
             ]

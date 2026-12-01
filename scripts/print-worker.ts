@@ -45,12 +45,19 @@ async function tick() {
   }
 }
 
-console.log("[print-worker] started");
-try {
-  const nCal = await syncAllCalendarSources();
-  if (nCal > 0) console.log(`[print-worker] initial sync: ${nCal} calendar source(s)`);
-} catch {
-  /* avoid logging secrets */
+async function main() {
+  console.log("[print-worker] started");
+  try {
+    const nCal = await syncAllCalendarSources();
+    if (nCal > 0) console.log(`[print-worker] initial sync: ${nCal} calendar source(s)`);
+  } catch {
+    /* avoid logging secrets */
+  }
+  await tick();
+  setInterval(tick, INTERVAL_MS);
 }
-await tick();
-setInterval(tick, INTERVAL_MS);
+
+main().catch((err) => {
+  console.error("[print-worker] fatal", err);
+  process.exit(1);
+});

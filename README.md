@@ -37,7 +37,27 @@ Likely paths (not shipped in v1):
 
 Build multi-arch images today with `docker-bake.hcl` (`linux/amd64`, `linux/arm64`, `linux/arm/v7`).
 
-## Quick start (Unraid / any Docker host)
+## Quick start (single container — simplest)
+
+One container runs the web app, the print worker and a SQLite database. No Compose, no Postgres.
+
+```bash
+git clone https://github.com/celliotth/slipnote && cd slipnote
+docker build -f Dockerfile.single -t slipnote .
+docker run -d --name slipnote --restart unless-stopped \
+  -p 43123:43123 \
+  -v /mnt/user/appdata/slipnote:/data \
+  slipnote
+docker logs slipnote   # sign-in details are printed here on first start
+```
+
+Open `http://<server-ip>:43123` and sign in as `owner@home.local` / `partner@home.local` with the
+password shown in the log (you must change it at first login). Secrets (session key, push keys) are
+generated once and kept in `/data`. Optional env vars: `SLIPNOTE_SEED_PASSWORD`,
+`SLIPNOTE_PUBLIC_URL`, `SLIPNOTE_SEED_PRINTER_HOST`, `PUID`/`PGID` (default `99`/`100`, Unraid's
+nobody/users). Back up by copying the `/data` folder.
+
+## Quick start (Unraid / any Docker host, Postgres + Compose)
 
 **Origin repo:** `https://origin.cursor.com/git/celliotth/tmp-b2df4941f3c9aed3.git`
 

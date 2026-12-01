@@ -100,13 +100,14 @@ services:
       - ollama_data:/root/.ollama
 
   # Optional: Cloudflare Tunnel — set CLOUDFLARE_TUNNEL_TOKEN in .env (never commit).
+  # Only started with `--profile tunnel`; the variable may stay empty otherwise.
   cloudflared:
     image: cloudflare/cloudflared:latest
     restart: unless-stopped
     profiles: ["tunnel"]
     command: tunnel --no-autoupdate run
     environment:
-      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?Set CLOUDFLARE_TUNNEL_TOKEN when using profile tunnel}
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
     depends_on:
       - app
 
