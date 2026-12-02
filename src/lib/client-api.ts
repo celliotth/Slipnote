@@ -270,6 +270,7 @@ export const clientApi = {
       body: JSON.stringify(body),
     }),
   printJobs: () => api<{ jobs: PrintJobWire[] }>("/api/print/jobs"),
+  version: () => api<{ build: string }>("/api/version"),
   people: () => api<{ me: string; users: PersonWire[] }>("/api/admin/users"),
   addPerson: (body: { name: string; login: string; role: "ADMIN" | "MEMBER" }) =>
     api<{ user: PersonWire; temporaryPassword: string }>("/api/admin/users", {

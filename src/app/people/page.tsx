@@ -119,7 +119,7 @@ export default function PeoplePage() {
   return (
     <div className="mx-auto min-h-dvh max-w-md px-5 pb-10 pt-10 md:max-w-2xl md:px-10 md:pt-14">
       <h1 className="text-[26px] font-semibold tracking-tight">People</h1>
-      <p className="mt-1 text-sm text-[var(--muted)]">Who can sign in to Slipnote.</p>
+      <p className="mt-1 text-sm text-[var(--muted)]">Add your wife and kids here. Each person gets their own sign-in.</p>
 
       {state === "loading" ? <p className="mt-8 text-sm text-[var(--muted)]">Loading…</p> : null}
       {state === "denied" ? (
@@ -188,7 +188,7 @@ export default function PeoplePage() {
                         {p.id === me ? <span className="ml-2 text-xs text-[var(--muted)]">you</span> : null}
                       </span>
                       <span className={`text-xs ${p.role === "ADMIN" ? "text-[var(--accent)]" : "text-[var(--muted)]"}`}>
-                        {p.role === "ADMIN" ? "Admin" : "Member"}
+                        {p.role === "ADMIN" ? "Parent (admin)" : "Family member"}
                       </span>
                     </div>
                     <p className="text-sm text-[var(--muted)]">
@@ -212,7 +212,7 @@ export default function PeoplePage() {
                       </button>
                       {p.id !== me ? (
                         <button type="button" className={btn} onClick={() => toggleRole(p)}>
-                          {p.role === "ADMIN" ? "Make member" : "Make admin"}
+                          {p.role === "ADMIN" ? "Make family member" : "Make parent (admin)"}
                         </button>
                       ) : null}
                       {p.id !== me ? (
@@ -249,10 +249,23 @@ export default function PeoplePage() {
                 Any short name works. It doesn&apos;t need to be a real email address.
               </span>
             </label>
-            <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={makeAdmin} onChange={(e) => setMakeAdmin(e.target.checked)} />
-              Can manage people (admin)
-            </label>
+            <fieldset className="space-y-2">
+              <legend className="text-sm">Who are they?</legend>
+              <label className="flex items-start gap-2 rounded-xl border border-[var(--line)] p-3 text-sm">
+                <input type="radio" name="who" className="mt-1" checked={!makeAdmin} onChange={() => setMakeAdmin(false)} />
+                <span>
+                  <span className="block text-[15px] font-medium">Family member</span>
+                  <span className="block text-[var(--muted)]">Can sign in and use Slipnote. Good for kids.</span>
+                </span>
+              </label>
+              <label className="flex items-start gap-2 rounded-xl border border-[var(--line)] p-3 text-sm">
+                <input type="radio" name="who" className="mt-1" checked={makeAdmin} onChange={() => setMakeAdmin(true)} />
+                <span>
+                  <span className="block text-[15px] font-medium">Parent (admin)</span>
+                  <span className="block text-[var(--muted)]">Can also add and remove people and reset passwords.</span>
+                </span>
+              </label>
+            </fieldset>
             <button
               type="submit"
               disabled={!name.trim() || !login.trim()}

@@ -28,11 +28,13 @@ export default function DiagnosticsPage() {
   const [onlyProblems, setOnlyProblems] = useState(false);
   const [checks, setChecks] = useState<Record<string, CheckResult | "busy">>({});
   const [copied, setCopied] = useState(false);
+  const [build, setBuild] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const me = await clientApi.me();
     if (me.csrfToken) setCsrfToken(me.csrfToken);
     setData(await clientApi.diagnostics());
+    clientApi.version().then((v) => setBuild(v.build)).catch(() => undefined);
     setError(null);
   }, []);
 
@@ -92,7 +94,9 @@ export default function DiagnosticsPage() {
   return (
     <div className="mx-auto min-h-dvh max-w-md px-5 pb-10 pt-10 md:max-w-3xl md:px-10 md:pt-14">
       <h1 className="text-[26px] font-semibold tracking-tight">Troubleshooting</h1>
-      <p className="mt-1 text-sm text-[var(--muted)]">Why isn&apos;t it printing? Start at the top.</p>
+      <p className="mt-1 text-sm text-[var(--muted)]">
+        Why isn&apos;t it printing? Start at the top.{build ? ` · Build ${build}` : ""}
+      </p>
       {error ? <p className="mt-4 text-sm text-[var(--ember)]">{error}</p> : null}
 
       <section className="mt-8" aria-label="Print worker">

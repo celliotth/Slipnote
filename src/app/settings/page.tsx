@@ -22,6 +22,8 @@ const JOB_STATUS_LABEL: Record<string, string> = {
 export default function SettingsPage() {
   const [printers, setPrinters] = useState<PrinterWire[]>([]);
   const [jobs, setJobs] = useState<PrintJobWire[]>([]);
+  const [showAllJobs, setShowAllJobs] = useState(false);
+  const [build, setBuild] = useState<string | null>(null);
   const [name, setName] = useState("Receipt printer");
   const [host, setHost] = useState("");
   const [port, setPort] = useState(DEFAULT_PRINTER_PORT);
@@ -43,6 +45,10 @@ export default function SettingsPage() {
   async function refresh() {
     const me = await clientApi.me();
     if (me.csrfToken) setCsrfToken(me.csrfToken);
+    clientApi
+      .version()
+      .then((v) => setBuild(v.build))
+      .catch(() => undefined);
     const [p, j, h] = await Promise.all([
       clientApi.printers(),
       clientApi.printJobs(),
@@ -156,6 +162,19 @@ export default function SettingsPage() {
       <h1 className="text-[26px] font-semibold tracking-tight">Settings</h1>
       <p className="mt-1 text-sm text-[var(--muted)]">Printer, partner, calendars and access.</p>
       <div className="mt-6 border-t border-[var(--line)]" />
+
+      <Link
+        href="/people"
+        className="flex items-center justify-between gap-4 border-b border-[var(--line)] py-4 outline-none focus-visible:bg-[var(--surface)]"
+      >
+        <span>
+          <span className="block text-[15px] font-medium">People</span>
+          <span className="block text-sm text-[var(--muted)]">Add your family and choose who can sign in</span>
+        </span>
+        <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0 text-[var(--muted)]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <path d="M9 6l6 6-6 6" />
+        </svg>
+      </Link>
 
       <details className="settings-group border-b border-[var(--line)]" open>
         <summary className="flex items-center justify-between py-4 outline-none focus-visible:bg-[var(--surface)]">
@@ -427,24 +446,32 @@ export default function SettingsPage() {
         )}
       </section>
 
-      <section className="mt-10" aria-label="Recent print jobs">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="text-[15px] font-medium">Recent print jobs</h2>
+      <details className="settings-group mt-6 border-y border-[var(--line)]" aria-label="Recent print jobs">
+        <summary className="flex items-center justify-between gap-3 py-4 outline-none focus-visible:bg-[var(--surface)]">
+          <h2 className="text-[15px] font-medium">
+            Recent print jobs
+            <span className="ml-2 text-sm font-normal text-[var(--muted)]">{jobs.length}</span>
+            {jobs.filter((j) => CANCELLABLE.has(j.status)).length > 0 ? (
+              <span className="ml-2 text-sm font-normal text-[var(--ember)]">{jobs.filter((j) => CANCELLABLE.has(j.status)).length} waiting</span>
+            ) : null}
+          </h2>
+          <svg viewBox="0 0 24 24" className="chev h-4 w-4 text-[var(--muted)]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M9 6l6 6-6 6" /></svg>
+        </summary>
+        <div className="pb-5">
           {jobs.some((j) => CANCELLABLE.has(j.status)) ? (
             <button
               type="button"
               onClick={() => cancelAllJobs().catch((e) => setMsg(e.message))}
-              className="rounded-lg border border-[var(--line)] px-3 py-1.5 text-sm text-rose-400 outline-none hover:bg-[var(--surface)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+              className="mb-3 rounded-lg border border-[var(--line)] px-3 py-1.5 text-sm text-rose-400 outline-none hover:bg-[var(--surface)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
             >
               Cancel all waiting
             </button>
           ) : null}
-        </div>
         {jobs.length === 0 ? (
           <p className="mt-2 text-sm text-[var(--muted)]">Nothing has been printed yet.</p>
         ) : (
           <ul className="mt-2 divide-y divide-[var(--line)] border-y border-[var(--line)]">
-            {jobs.map((j) => (
+            {(showAllJobs ? jobs : jobs.slice(0, 10)).map((j) => (
               <li key={j.id} className="flex items-center justify-between gap-3 py-3">
                 <span className="min-w-0">
                   <span className="block truncate text-[15px]">{j.label}</span>
@@ -473,7 +500,19 @@ export default function SettingsPage() {
             ))}
           </ul>
         )}
-      </section>
+        {jobs.length > 10 ? (
+          <button
+            type="button"
+            onClick={() => setShowAllJobs((v) => !v)}
+            className="mt-3 rounded-lg border border-[var(--line)] px-3 py-1.5 text-sm outline-none hover:bg-[var(--surface)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          >
+            {showAllJobs ? "Show fewer" : `Show older (${jobs.length - 10} more)`}
+          </button>
+        ) : null}
+        </div>
+      </details>
+
+      {build ? <p className="mt-8 text-center text-xs text-[var(--muted)]">Slipnote build {build}</p> : null}
     </div>
   );
 }

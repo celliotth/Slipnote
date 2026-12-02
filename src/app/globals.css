@@ -186,3 +186,9 @@ body::before {
 .glow-accent {
   box-shadow: 0 10px 30px -12px var(--accent-muted);
 }
+
+/* Checkboxes and radio buttons follow the theme accent. */
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--accent);
+}
