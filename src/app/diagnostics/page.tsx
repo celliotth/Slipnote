@@ -33,6 +33,8 @@ export default function DiagnosticsPage() {
   const [restartNote, setRestartNote] = useState<string | null>(null);
   const [voice, setVoice] = useState<{ speech: VoiceCheckWire; ai: VoiceCheckWire } | null>(null);
   const [voiceBusy, setVoiceBusy] = useState(false);
+  const [secure, setSecure] = useState<boolean | null>(null);
+  useEffect(() => setSecure(window.isSecureContext), []);
 
   async function testVoice() {
     setVoiceBusy(true);
@@ -243,6 +245,24 @@ export default function DiagnosticsPage() {
               </li>
             ))}
           </ul>
+        )}
+      </section>
+
+      <section className="mt-8" aria-label="Secure connection">
+        <h2 className="text-[15px] font-medium">Secure connection</h2>
+        {secure === null ? (
+          <p className="mt-1 text-sm text-[var(--muted)]">Checking…</p>
+        ) : secure ? (
+          <p className="mt-1 text-sm text-emerald-400">This page is secure (https). The microphone button and phone notifications can work.</p>
+        ) : (
+          <p className="mt-1 text-sm text-[var(--ember)]">
+            This page is not secure, so the microphone button and phone notifications are switched off by the browser. Typing and everything
+            else works. To fix it, follow{" "}
+            <a className="underline" href="https://github.com/celliotth/Slipnote/blob/main/docs/https.md" target="_blank" rel="noreferrer">
+              the secure address guide
+            </a>
+            .
+          </p>
         )}
       </section>
 

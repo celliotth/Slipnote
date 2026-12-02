@@ -8,6 +8,7 @@ import { runDuePrintJobs } from "../src/lib/print/service";
 import { runScheduledDailyPrints } from "../src/lib/print/daily-scheduler";
 import { runScheduledNotes } from "../src/lib/schedule/runner";
 import { syncAllCalendarSources } from "../src/lib/calendar/sync";
+import { startMdnsAnnouncer } from "../src/lib/mdns";
 import { tidyOldCompletedTasks } from "../src/lib/todos/tidy";
 import { runPrinterHealthPolls } from "../src/lib/print/printer-health";
 import { runTodoEscalations } from "../src/lib/escalation/runner";
@@ -64,6 +65,7 @@ async function main() {
     "Print worker started",
     appConfig.printDevMode === "disabled" ? "sending to real printers" : `TEST MODE: ${appConfig.printDevMode}`,
   );
+  startMdnsAnnouncer();
   try {
     const nCal = await syncAllCalendarSources();
     if (nCal > 0) console.log(`[print-worker] initial sync: ${nCal} calendar source(s)`);

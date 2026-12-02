@@ -61,6 +61,7 @@ export const clientApi = {
         timeZone: string;
         dailyPrintEnabled: boolean;
         dailyPrintTime: string;
+        dailyPrintMode: "FAMILY" | "PER_PERSON";
         homeCidrs: string;
         homePublicIps: string;
         presenceStaleMinutes: number;
@@ -79,6 +80,7 @@ export const clientApi = {
     timeZone?: string;
     dailyPrintEnabled?: boolean;
     dailyPrintTime?: string;
+    dailyPrintMode?: "FAMILY" | "PER_PERSON";
     homeCidrs?: string;
     homePublicIps?: string;
     presenceStaleMinutes?: number;
@@ -339,6 +341,10 @@ export const clientApi = {
       events: TodayEventWire[];
       todos: { id: string; title: string; status: TodoStatusWire; done: boolean; dueAt: string | null }[];
     }>("/api/today"),
+  setupChecklist: () =>
+    api<{
+      items: { id: string; done: boolean; title: string; href: string; hint: string; clientCheck?: boolean; optional?: boolean }[];
+    }>("/api/setup/checklist"),
   upcomingEvents: () =>
     api<{
       timeZone: string;
@@ -392,12 +398,25 @@ export const clientApi = {
         points: number;
         streak: number;
         hasPin: boolean;
-        chores: { id: string; title: string; points: number }[];
+        chores: { id: string; title: string; points: number; days: number[] }[];
       }[];
     }>("/api/kids/children"),
   createChild: (body: { name: string; pin?: string }) =>
     api<{ child: unknown }>("/api/kids/children", { method: "POST", body: JSON.stringify(body) }),
-  createChore: (body: { childId: string; title: string; points?: number }) =>
+  updateChore: (id: string, body: { title?: string; points?: number; days?: number[] }) =>
+    api<{ chore: unknown }>(`/api/kids/chores/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  deleteChore: (id: string) => api<{ ok: boolean }>(`/api/kids/chores/${id}`, { method: "DELETE" }),
+  rewards: () =>
+    api<{
+      rewards: { id: string; title: string; cost: number }[];
+      recent: { id: string; title: string; cost: number; childName: string; createdAt: string }[];
+    }>("/api/kids/rewards"),
+  createReward: (body: { title: string; cost: number }) =>
+    api<{ reward: { id: string } }>("/api/kids/rewards", { method: "POST", body: JSON.stringify(body) }),
+  deleteReward: (id: string) => api<{ ok: boolean }>(`/api/kids/rewards/${id}`, { method: "DELETE" }),
+  redeemReward: (id: string, childId: string) =>
+    api<{ ok: boolean; pointsLeft: number }>(`/api/kids/rewards/${id}/redeem`, { method: "POST", body: JSON.stringify({ childId }) }),
+  createChore: (body: { childId: string; title: string; points?: number; days?: number[] }) =>
     api<{ chore: unknown }>("/api/kids/chores", { method: "POST", body: JSON.stringify(body) }),
   completeChore: (choreId: string, pin?: string) =>
     api<{ ok: boolean; pointsEarned: number }>(`/api/kids/chores/${choreId}/complete`, {

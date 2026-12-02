@@ -13,6 +13,8 @@ model Household {
   timeZone  String   @default("America/Chicago")
   dailyPrintEnabled Boolean @default(false)
   dailyPrintTime    String  @default("07:00")
+  /// FAMILY = one sheet for everyone; PER_PERSON = one slip for each person.
+  dailyPrintMode    String  @default("FAMILY")
   homeCidrs           String  @default("192.168.0.0/16,10.0.0.0/8,172.16.0.0/12")
   homePublicIps       String  @default("")
   presenceStaleMinutes Int    @default(15)
@@ -35,6 +37,7 @@ model Household {
   dailyPrintLogs DailyPrintLog[]
   children      ChildProfile[]
   chores        ChoreAssignment[]
+  rewards       Reward[]
   mealWeeks     MealPlanWeek[]
   escalationRules TodoEscalationRule[]
   inboundEmail  InboundEmailConfig?
@@ -115,6 +118,7 @@ model ChildProfile {
   createdAt   DateTime @default(now())
   chores      ChoreAssignment[]
   completions ChoreCompletion[]
+  redemptions RewardRedemption[]
 
   @@index([householdId])
 }
@@ -127,11 +131,39 @@ model ChoreAssignment {
   child       ChildProfile @relation(fields: [childId], references: [id], onDelete: Cascade)
   title       String
   points      Int      @default(5)
+  /// ISO weekdays the chore is due, 1 = Monday ... 7 = Sunday, comma separated.
+  days        String   @default("1,2,3,4,5,6,7")
   active      Boolean  @default(true)
   createdAt   DateTime @default(now())
   completions ChoreCompletion[]
 
   @@index([householdId, childId])
+}
+
+model Reward {
+  id          String   @id @default(cuid())
+  householdId String
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  title       String
+  cost        Int
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  redemptions RewardRedemption[]
+
+  @@index([householdId])
+}
+
+model RewardRedemption {
+  id        String   @id @default(cuid())
+  rewardId  String?
+  reward    Reward?  @relation(fields: [rewardId], references: [id], onDelete: SetNull)
+  childId   String
+  child     ChildProfile @relation(fields: [childId], references: [id], onDelete: Cascade)
+  title     String
+  cost      Int
+  createdAt DateTime @default(now())
+
+  @@index([childId])
 }
 
 model MealPlanWeek {

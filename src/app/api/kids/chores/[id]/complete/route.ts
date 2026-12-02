@@ -4,6 +4,7 @@ import { jsonError, jsonOk } from "@/lib/api";
 import { requireApiAuth } from "@/lib/auth/guard";
 import { verifyChildPin } from "@/lib/kids/pin-gate";
 import { childProfileForUser } from "@/lib/kids/profile-for-user";
+import { choreDueToday, describeDays } from "@/lib/kids/schedule";
 import { zonedDayRange } from "@/lib/calendar/local-day";
 
 const bodySchema = z.object({
@@ -51,6 +52,9 @@ export async function POST(req: Request, { params }: Params) {
     where: { id: auth.session!.householdId },
     select: { timeZone: true },
   });
+  if (!choreDueToday(chore.days, household?.timeZone ?? "America/Chicago")) {
+    return jsonError(`This chore is for ${describeDays(chore.days)}, so it is not due today.`, 409);
+  }
   const { startUtc, endUtc } = zonedDayRange(household?.timeZone ?? "America/Chicago", new Date());
   const already = await prisma.choreCompletion.findFirst({
     where: { choreId: chore.id, completedAt: { gte: startUtc, lt: endUtc } },

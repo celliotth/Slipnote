@@ -9,6 +9,7 @@ import {
   type TodoListWire,
 } from "@/lib/client-api";
 import { ComingUp } from "@/components/ComingUp";
+import { SetupChecklist } from "@/components/SetupChecklist";
 import { QuickPrintButton } from "@/components/QuickPrintButton";
 import Link from "next/link";
 
@@ -138,6 +139,8 @@ export default function HomePage() {
         </h1>
         <p className="mt-1 min-h-5 text-sm text-[var(--muted)]">{date}</p>
       </header>
+
+      <SetupChecklist />
 
       {held > 0 ? (
         <Link
