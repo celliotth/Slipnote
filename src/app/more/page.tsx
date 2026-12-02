@@ -29,6 +29,7 @@ const GROUPS: { title: string; links: { href: string; label: string; hint: strin
     links: [
       { href: "/slips", label: "Printed slips", hint: "History and reprints" },
       { href: "/people", label: "People", hint: "Add or remove who can sign in", adminOnly: true },
+      { href: "/backups", label: "Backups", hint: "Automatic copies and restore", adminOnly: true },
       { href: "/diagnostics", label: "Troubleshooting", hint: "Printer status and activity log", hideForChild: true },
       { href: "/settings", label: "Settings", hint: "Printer, partner, calendars, access", hideForChild: true },
     ],
