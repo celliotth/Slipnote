@@ -10,9 +10,29 @@ import type { PreviewItemWire } from "@/lib/client-api";
 import { JobReprintButton } from "@/components/JobReprintButton";
 import { SettingsHouseholdPanels } from "@/components/settings/SettingsHouseholdPanels";
 
+function retryWhen(iso: string): string {
+  const s = Math.round((new Date(iso).getTime() - Date.now()) / 1000);
+  if (s <= 5) return "shortly";
+  return s < 90 ? `in ${s} seconds` : `in ${Math.round(s / 60)} minutes`;
+}
+
+const CANCELLABLE = new Set(["QUEUED", "PRINTING", "FAILED", "HELD"]);
+const RESTARTABLE = new Set(["HELD", "FAILED"]);
+const JOB_STATUS_LABEL: Record<string, string> = {
+  QUEUED: "Waiting to print",
+  PRINTING: "Printing",
+  DONE: "Printed",
+  FAILED: "Failed",
+  HELD: "On hold: fix the printer, then restart",
+  CANCELLED: "Cancelled",
+};
+
 export default function SettingsPage() {
   const [printers, setPrinters] = useState<PrinterWire[]>([]);
   const [jobs, setJobs] = useState<PrintJobWire[]>([]);
+  const [showAllJobs, setShowAllJobs] = useState(false);
+  const [build, setBuild] = useState<string | null>(null);
+  const [blocked, setBlocked] = useState(false);
   const [name, setName] = useState("Receipt printer");
   const [host, setHost] = useState("");
   const [port, setPort] = useState(DEFAULT_PRINTER_PORT);
@@ -34,6 +54,14 @@ export default function SettingsPage() {
   async function refresh() {
     const me = await clientApi.me();
     if (me.csrfToken) setCsrfToken(me.csrfToken);
+    if (me.user.role === "CHILD") {
+      setBlocked(true);
+      return;
+    }
+    clientApi
+      .version()
+      .then((v) => setBuild(v.build))
+      .catch(() => undefined);
     const [p, j, h] = await Promise.all([
       clientApi.printers(),
       clientApi.printJobs(),
@@ -55,6 +83,41 @@ export default function SettingsPage() {
     setDeliveryMode(d.deliveryMode);
     setPresenceHomeAway(d.presence?.homeAway ?? null);
     setManualHomeAway(d.presence?.manualHomeAway ?? null);
+  }
+
+  async function removePrinter(id: string, name: string) {
+    if (!window.confirm(`Remove "${name}"? Anything still waiting for it will be cancelled.`)) return;
+    const res = await clientApi.deletePrinter(id);
+    setMsg(
+      res.cancelledJobs > 0
+        ? `Printer removed. ${res.cancelledJobs} waiting job${res.cancelledJobs === 1 ? "" : "s"} cancelled.`
+        : "Printer removed",
+    );
+    await refresh();
+  }
+
+  async function cancelJob(id: string) {
+    await clientApi.cancelPrintJob(id);
+    setMsg("Print job cancelled");
+    await refresh();
+  }
+
+  async function restartJob(id: string) {
+    await clientApi.restartPrintJob(id);
+    setMsg("Slip restarted");
+    await refresh();
+  }
+
+  async function restartHeld() {
+    const res = await clientApi.restartHeldPrintJobs();
+    setMsg(res.restarted > 0 ? `${res.restarted} held slip${res.restarted === 1 ? "" : "s"} restarted` : "Nothing was on hold");
+    await refresh();
+  }
+
+  async function cancelAllJobs() {
+    const res = await clientApi.cancelAllPrintJobs();
+    setMsg(res.cancelled > 0 ? `${res.cancelled} job${res.cancelled === 1 ? "" : "s"} cancelled` : "Nothing was waiting");
+    await refresh();
   }
 
   async function saveDailyPrint() {
@@ -119,22 +182,50 @@ export default function SettingsPage() {
     await refresh();
   }
 
+  if (blocked) {
+    return (
+      <div className="mx-auto min-h-dvh max-w-md px-5 pt-10">
+        <h1 className="text-[26px] font-semibold tracking-tight">Settings</h1>
+        <p className="mt-4 rounded-xl border border-[var(--line)] p-4 text-[15px]">
+          Settings are for parents. Ask a parent if something needs changing.
+        </p>
+      </div>
+    );
+  }
+
   return (
-    <div className="min-h-dvh bg-stone-950 px-4 py-5 pb-20 text-stone-100">
-      <h1 className="text-lg font-semibold">Printer settings</h1>
-      <Link href="/" className="text-sm text-amber-400">
-        ← Home
+    <div className="mx-auto min-h-dvh max-w-md px-5 pb-20 pt-10 md:max-w-2xl md:px-10 md:pt-14 text-[var(--foreground)]">
+      <h1 className="text-[26px] font-semibold tracking-tight">Settings</h1>
+      <p className="mt-1 text-sm text-[var(--muted)]">Printer, partner, calendars and access.</p>
+      <div className="mt-6 border-t border-[var(--line)]" />
+
+      <Link
+        href="/people"
+        className="flex items-center justify-between gap-4 border-b border-[var(--line)] py-4 outline-none focus-visible:bg-[var(--surface)]"
+      >
+        <span>
+          <span className="block text-[15px] font-medium">People</span>
+          <span className="block text-sm text-[var(--muted)]">Add your family and choose who can sign in</span>
+        </span>
+        <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0 text-[var(--muted)]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <path d="M9 6l6 6-6 6" />
+        </svg>
       </Link>
 
-      <section className="mt-6 rounded-2xl border border-stone-800 p-4">
-        <h2 className="text-sm font-medium text-stone-300">New notes default</h2>
+      <details className="settings-group border-b border-[var(--line)]" open>
+        <summary className="flex items-center justify-between py-4 outline-none focus-visible:bg-[var(--surface)]">
+          <h2 className="text-[15px] font-medium">New notes default</h2>
+          <svg viewBox="0 0 24 24" className="chev h-4 w-4 text-[var(--muted)]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M9 6l6 6-6 6" /></svg>
+        </summary>
+        <div className="pb-5">
         <p className="mb-2 text-xs text-stone-500">Applies to compose & voice unless you change it.</p>
         <VisibilityToggle
           value={defaultVisibility}
           onChange={(v) => saveDefaultVisibility(v).catch((e) => setMsg(e.message))}
           compact
         />
-      </section>
+      </div>
+      </details>
 
       <SettingsHouseholdPanels
         printers={printers}
@@ -142,8 +233,12 @@ export default function SettingsPage() {
         onMessage={setMsg}
       />
 
-      <section className="mt-6 rounded-2xl border border-stone-800 p-4">
-        <h2 className="text-sm font-medium text-stone-300">Notes to partner</h2>
+      <details className="settings-group border-b border-[var(--line)]">
+        <summary className="flex items-center justify-between py-4 outline-none focus-visible:bg-[var(--surface)]">
+          <h2 className="text-[15px] font-medium">Notes to partner</h2>
+          <svg viewBox="0 0 24 24" className="chev h-4 w-4 text-[var(--muted)]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M9 6l6 6-6 6" /></svg>
+        </summary>
+        <div className="pb-5">
         <p className="mb-3 text-xs text-stone-500">
           How notes from your partner reach you. Auto prints when you’re home; away sends the note in
           the push notification.
@@ -197,10 +292,15 @@ export default function SettingsPage() {
             Auto
           </button>
         </div>
-      </section>
+      </div>
+      </details>
 
-      <section className="mt-6 rounded-2xl border border-stone-800 p-4">
-        <h2 className="text-sm font-medium text-stone-300">Home network (presence)</h2>
+      <details className="settings-group border-b border-[var(--line)]">
+        <summary className="flex items-center justify-between py-4 outline-none focus-visible:bg-[var(--surface)]">
+          <h2 className="text-[15px] font-medium">Home network (presence)</h2>
+          <svg viewBox="0 0 24 24" className="chev h-4 w-4 text-[var(--muted)]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M9 6l6 6-6 6" /></svg>
+        </summary>
+        <div className="pb-5">
         <p className="mb-3 text-xs text-stone-500">
           Requests from these LAN CIDRs (and optional public home IP) count as “home” when the PWA
           heartbeats recently.
@@ -235,10 +335,15 @@ export default function SettingsPage() {
         >
           Save home network
         </button>
-      </section>
+      </div>
+      </details>
 
-      <section className="mt-6 rounded-2xl border border-stone-800 p-4">
-        <h2 className="text-sm font-medium text-stone-300">Daily today slip</h2>
+      <details className="settings-group border-b border-[var(--line)]">
+        <summary className="flex items-center justify-between py-4 outline-none focus-visible:bg-[var(--surface)]">
+          <h2 className="text-[15px] font-medium">Daily today slip</h2>
+          <svg viewBox="0 0 24 24" className="chev h-4 w-4 text-[var(--muted)]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M9 6l6 6-6 6" /></svg>
+        </summary>
+        <div className="pb-5">
         <p className="mb-3 text-xs text-stone-500">
           Worker auto-prints open shared-list items once per local day (no duplicate if restarted).
         </p>
@@ -272,7 +377,8 @@ export default function SettingsPage() {
         <Link href="/slips" className="mt-2 block text-center text-xs text-amber-400">
           Recent slips →
         </Link>
-      </section>
+      </div>
+      </details>
 
       <div className="mt-6 space-y-3 rounded-2xl border border-stone-800 p-4">
         <input
@@ -337,38 +443,135 @@ export default function SettingsPage() {
         </div>
       ) : null}
 
-      <section className="mt-8">
-        <h2 className="text-sm text-stone-400">Saved printers</h2>
-        <ul className="mt-2 space-y-2 text-sm">
-          {printers.map((p) => (
-            <li key={p.id} className="rounded-lg bg-stone-900 px-3 py-2">
-              {p.name} — {p.host}:{p.port} ({p.paperWidthMm}mm / {p.columns} cols)
-            </li>
-          ))}
-        </ul>
+      <section className="mt-10" aria-label="Saved printers">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-[15px] font-medium">Saved printers</h2>
+          <Link href="/diagnostics" className="text-sm text-[var(--accent)] outline-none focus-visible:underline">
+            Not printing? Troubleshoot
+          </Link>
+        </div>
+        <p className="mt-1 text-sm text-[var(--muted)]">
+          Don&apos;t know your printer&apos;s address?{" "}
+          <Link href="/setup" className="text-[var(--accent)] outline-none focus-visible:underline">
+            Find printers on my network
+          </Link>
+        </p>
+        {printers.length === 0 ? (
+          <p className="mt-2 text-sm text-[var(--muted)]">No printers yet. Add one above.</p>
+        ) : (
+          <ul className="mt-2 divide-y divide-[var(--line)] border-y border-[var(--line)]">
+            {printers.map((p) => (
+              <li key={p.id} className="flex items-center justify-between gap-3 py-3">
+                <span className="min-w-0">
+                  <span className="block truncate text-[15px]">{p.name}</span>
+                  <span className="block text-sm text-[var(--muted)]">
+                    {p.host}:{p.port} · {p.paperWidthMm} mm · {p.columns} columns
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => removePrinter(p.id, p.name).catch((e) => setMsg(e.message))}
+                  className="shrink-0 rounded-lg border border-[var(--line)] px-3 py-1.5 text-sm text-rose-400 outline-none hover:bg-[var(--surface)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                  aria-label={`Remove ${p.name}`}
+                >
+                  Remove
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
 
-      <section className="mt-6">
-        <h2 className="text-sm text-stone-400">Recent print jobs</h2>
-        <ul className="mt-2 space-y-2 text-sm">
-          {jobs.map((j) => (
-            <li
-              key={j.id}
-              className="flex items-center justify-between gap-2 rounded-lg bg-stone-900 px-3 py-2"
-            >
-              <span>
-                <span className="font-medium">{j.label}</span> — {j.status}
-                {j.error ? <span className="block text-rose-400">{j.error}</span> : null}
+      <details className="settings-group mt-6 border-y border-[var(--line)]" aria-label="Recent print jobs">
+        <summary className="flex items-center justify-between gap-3 py-4 outline-none focus-visible:bg-[var(--surface)]">
+          <h2 className="text-[15px] font-medium">
+            Recent print jobs
+            <span className="ml-2 text-sm font-normal text-[var(--muted)]">{jobs.length}</span>
+            {jobs.filter((j) => CANCELLABLE.has(j.status)).length > 0 ? (
+              <span className="ml-2 text-sm font-normal text-[var(--ember)]">
+                {jobs.filter((j) => j.status === "HELD").length > 0
+                  ? `${jobs.filter((j) => j.status === "HELD").length} on hold`
+                  : `${jobs.filter((j) => CANCELLABLE.has(j.status)).length} waiting`}
               </span>
-              {j.reprintable !== false ? (
-                <JobReprintButton jobId={j.id} onDone={() => refresh().catch(() => undefined)} />
-              ) : (
-                <span className="text-xs text-stone-600">Purged</span>
-              )}
-            </li>
-          ))}
-        </ul>
-      </section>
+            ) : null}
+          </h2>
+          <svg viewBox="0 0 24 24" className="chev h-4 w-4 text-[var(--muted)]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M9 6l6 6-6 6" /></svg>
+        </summary>
+        <div className="pb-5">
+          {jobs.some((j) => j.status === "HELD") ? (
+            <button
+              type="button"
+              onClick={() => restartHeld().catch((e) => setMsg(e.message))}
+              className="mb-3 mr-2 rounded-lg border border-[var(--accent)] px-3 py-1.5 text-sm text-[var(--accent)] outline-none hover:bg-[var(--surface)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            >
+              Restart all held
+            </button>
+          ) : null}
+          {jobs.some((j) => CANCELLABLE.has(j.status)) ? (
+            <button
+              type="button"
+              onClick={() => cancelAllJobs().catch((e) => setMsg(e.message))}
+              className="mb-3 rounded-lg border border-[var(--line)] px-3 py-1.5 text-sm text-rose-400 outline-none hover:bg-[var(--surface)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            >
+              Cancel all waiting
+            </button>
+          ) : null}
+        {jobs.length === 0 ? (
+          <p className="mt-2 text-sm text-[var(--muted)]">Nothing has been printed yet.</p>
+        ) : (
+          <ul className="mt-2 divide-y divide-[var(--line)] border-y border-[var(--line)]">
+            {(showAllJobs ? jobs : jobs.slice(0, 10)).map((j) => (
+              <li key={j.id} className="flex items-center justify-between gap-3 py-3">
+                <span className="min-w-0">
+                  <span className="block truncate text-[15px]">{j.label}</span>
+                  <span className={`block text-sm ${j.status === "FAILED" ? "text-rose-400" : "text-[var(--muted)]"}`}>
+                    {JOB_STATUS_LABEL[j.status] ?? j.status}
+                    {j.status === "FAILED" && j.nextAttemptAt ? ` · trying again ${retryWhen(j.nextAttemptAt)}` : ""}
+                    {(j.status === "FAILED" || j.status === "HELD") && j.error ? ` · ${j.error}` : ""}
+                  </span>
+                </span>
+                <span className="flex shrink-0 items-center gap-2">
+                  {RESTARTABLE.has(j.status) ? (
+                    <button
+                      type="button"
+                      onClick={() => restartJob(j.id).catch((e) => setMsg(e.message))}
+                      className="rounded-lg border border-[var(--accent)] px-3 py-1.5 text-sm text-[var(--accent)] outline-none hover:bg-[var(--surface)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                      aria-label={`Restart ${j.label}`}
+                    >
+                      Restart
+                    </button>
+                  ) : null}
+                  {CANCELLABLE.has(j.status) ? (
+                    <button
+                      type="button"
+                      onClick={() => cancelJob(j.id).catch((e) => setMsg(e.message))}
+                      className="rounded-lg border border-[var(--line)] px-3 py-1.5 text-sm text-rose-400 outline-none hover:bg-[var(--surface)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                      aria-label={`Cancel ${j.label}`}
+                    >
+                      Cancel
+                    </button>
+                  ) : null}
+                  {j.reprintable !== false && !CANCELLABLE.has(j.status) ? (
+                    <JobReprintButton jobId={j.id} onDone={() => refresh().catch(() => undefined)} />
+                  ) : null}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {jobs.length > 10 ? (
+          <button
+            type="button"
+            onClick={() => setShowAllJobs((v) => !v)}
+            className="mt-3 rounded-lg border border-[var(--line)] px-3 py-1.5 text-sm outline-none hover:bg-[var(--surface)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          >
+            {showAllJobs ? "Show fewer" : `Show older (${jobs.length - 10} more)`}
+          </button>
+        ) : null}
+        </div>
+      </details>
+
+      {build ? <p className="mt-8 text-center text-xs text-[var(--muted)]">Slipnote build {build}</p> : null}
     </div>
   );
 }

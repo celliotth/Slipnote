@@ -32,14 +32,15 @@ export async function GET() {
 
 const createSchema = z.object({
   name: z.string().min(1).max(40),
-  pin: z.string().min(4).max(12).optional(),
+  /** Leave out for no check-off PIN (the default). */
+  pin: z.string().regex(/^\d{4,8}$/, "A PIN is 4 to 8 digits").optional(),
 });
 
 export async function POST(req: Request) {
   const auth = await requireApiAuth(true);
   if ("error" in auth && auth.error) return auth.error;
   const parsed = createSchema.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return jsonError("Invalid child", 400);
+  if (!parsed.success) return jsonError(parsed.error.issues[0]?.message ?? "Invalid child", 400);
   const pinHash = parsed.data.pin ? await hashPassword(parsed.data.pin) : null;
   const child = await prisma.childProfile.create({
     data: {

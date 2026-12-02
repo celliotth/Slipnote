@@ -1,4 +1,4 @@
-import { init, align, bold, doubleSize, text, feed, cut, concat, encodeReceipt } from "./escpos";
+import { init, align, bold, doubleSize, text, feed, cut, concat, encodeReceipt, codePage, CODE_PAGE_WPC1252, feedBeforeCut } from "./escpos";
 import type { BitonalImage } from "./raster";
 import { encodeRasterBitImage } from "./raster";
 
@@ -50,7 +50,7 @@ function encodeTextBlock(block: Extract<ReceiptBlock, { type: "text" }>): Buffer
 }
 
 export function encodeReceiptDocument(doc: ReceiptDocument, options?: { cut?: boolean }): Buffer {
-  const chunks: Buffer[] = [init(), align("left")];
+  const chunks: Buffer[] = [init(), codePage(CODE_PAGE_WPC1252), align("left")];
   for (const block of doc.blocks) {
     if (block.type === "text") {
       chunks.push(...encodeTextBlock(block));
@@ -67,8 +67,8 @@ export function encodeReceiptDocument(doc: ReceiptDocument, options?: { cut?: bo
       chunks.push(align("left"));
     }
   }
-  chunks.push(feed(3));
-  if (options?.cut !== false) chunks.push(cut(false));
+  chunks.push(feed(feedBeforeCut()));
+  if (options?.cut !== false) chunks.push(cut(true));
   return concat(...chunks);
 }
 

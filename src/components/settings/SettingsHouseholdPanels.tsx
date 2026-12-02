@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { clientApi, type PrinterWire } from "@/lib/client-api";
 
@@ -16,6 +15,9 @@ export function SettingsHouseholdPanels({
   onPrintersChange: () => Promise<void>;
 }) {
   const [h, setH] = useState<HouseholdState | null>(null);
+  const [placeQuery, setPlaceQuery] = useState("");
+  const [placeBusy, setPlaceBusy] = useState(false);
+  const [placeNote, setPlaceNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [emailOn, setEmailOn] = useState(false);
   const [emailList, setEmailList] = useState("");
   const [smsOn, setSmsOn] = useState(false);
@@ -61,11 +63,28 @@ export function SettingsHouseholdPanels({
       weatherEnabled: h!.weatherEnabled,
       weatherLat: h!.weatherLat,
       weatherLon: h!.weatherLon,
+      weatherPlace: h!.weatherPlace,
       quoteEnabled: h!.quoteEnabled,
       verseEnabled: h!.verseEnabled,
       verseBundle: h!.verseBundle,
     });
     onMessage("Morning slip extras saved");
+  }
+
+  async function findPlace() {
+    if (!placeQuery.trim()) return;
+    setPlaceBusy(true);
+    setPlaceNote(null);
+    try {
+      const r = await clientApi.findPlace(placeQuery);
+      setH({ ...h!, weatherLat: r.lat, weatherLon: r.lon, weatherPlace: r.label });
+      setPlaceNote({ ok: true, text: `Found ${r.label}. Press Save morning extras to keep it.` });
+      setPlaceQuery("");
+    } catch (e) {
+      setPlaceNote({ ok: false, text: e instanceof Error ? e.message : "Couldn't look that up" });
+    } finally {
+      setPlaceBusy(false);
+    }
   }
 
   async function saveTheme(theme: "warm" | "slate" | "forest") {
@@ -109,8 +128,12 @@ export function SettingsHouseholdPanels({
 
   return (
     <>
-      <section className="mt-6 rounded-2xl border border-stone-800 p-4">
-        <h2 className="text-sm font-medium text-stone-300">Appearance</h2>
+      <details className="settings-group border-b border-[var(--line)]">
+        <summary className="flex items-center justify-between py-4 outline-none focus-visible:bg-[var(--surface)]">
+          <h2 className="text-[15px] font-medium">Appearance</h2>
+          <svg viewBox="0 0 24 24" className="chev h-4 w-4 text-[var(--muted)]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M9 6l6 6-6 6" /></svg>
+        </summary>
+        <div className="pb-5">
         <div className="mt-2 flex gap-2">
           {(["warm", "slate", "forest"] as const).map((t) => (
             <button
@@ -125,13 +148,15 @@ export function SettingsHouseholdPanels({
             </button>
           ))}
         </div>
-        <Link href="/setup" className="mt-3 block text-center text-xs text-amber-400">
-          Setup wizard (LAN printer scan) →
-        </Link>
-      </section>
+      </div>
+      </details>
 
-      <section className="mt-6 rounded-2xl border border-stone-800 p-4">
-        <h2 className="text-sm font-medium text-stone-300">Morning / Today slip extras</h2>
+      <details className="settings-group border-b border-[var(--line)]">
+        <summary className="flex items-center justify-between py-4 outline-none focus-visible:bg-[var(--surface)]">
+          <h2 className="text-[15px] font-medium">Morning / Today slip extras</h2>
+          <svg viewBox="0 0 24 24" className="chev h-4 w-4 text-[var(--muted)]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M9 6l6 6-6 6" /></svg>
+        </summary>
+        <div className="pb-5">
         <label className="mt-2 flex items-center gap-2 text-sm">
           <input
             type="checkbox"
@@ -140,27 +165,49 @@ export function SettingsHouseholdPanels({
           />
           Weather (Open-Meteo)
         </label>
-        <div className="mt-2 flex gap-2">
-          <input
-            type="number"
-            step="any"
-            className="w-1/2 rounded-lg border border-stone-700 bg-stone-900 px-2 py-2 text-sm"
-            placeholder="Lat"
-            value={h.weatherLat ?? ""}
-            onChange={(e) =>
-              setH({ ...h, weatherLat: e.target.value === "" ? null : Number(e.target.value) })
-            }
-          />
-          <input
-            type="number"
-            step="any"
-            className="w-1/2 rounded-lg border border-stone-700 bg-stone-900 px-2 py-2 text-sm"
-            placeholder="Lon"
-            value={h.weatherLon ?? ""}
-            onChange={(e) =>
-              setH({ ...h, weatherLon: e.target.value === "" ? null : Number(e.target.value) })
-            }
-          />
+        <div className="mt-3">
+          <p className="text-sm">
+            {h.weatherLat != null && h.weatherLon != null ? (
+              <>
+                Weather for{" "}
+                <span className="font-medium">
+                  {h.weatherPlace ?? `${h.weatherLat.toFixed(2)}, ${h.weatherLon.toFixed(2)}`}
+                </span>
+              </>
+            ) : (
+              <span className="text-[var(--muted)]">No place chosen yet.</span>
+            )}
+          </p>
+          <form
+            className="mt-2 flex gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              findPlace().catch(() => undefined);
+            }}
+          >
+            <input
+              className="min-w-0 flex-1 rounded-lg border border-stone-700 bg-stone-900 px-3 py-2 text-sm"
+              placeholder="Address, city or ZIP code"
+              aria-label="Address, city or ZIP code"
+              autoComplete="street-address"
+              value={placeQuery}
+              onChange={(e) => setPlaceQuery(e.target.value)}
+            />
+            <button
+              type="submit"
+              disabled={placeBusy || placeQuery.trim().length < 3}
+              className="shrink-0 rounded-lg border border-amber-500/50 px-4 py-2 text-sm disabled:opacity-40"
+            >
+              {placeBusy ? "Looking…" : "Find"}
+            </button>
+          </form>
+          {placeNote ? (
+            <p className={`mt-2 text-sm ${placeNote.ok ? "text-emerald-400" : "text-rose-400"}`}>{placeNote.text}</p>
+          ) : null}
+          <p className="mt-2 text-xs text-[var(--muted)]">
+            The address is sent once to OpenStreetMap to find its coordinates. Only the city and rounded
+            coordinates are saved, never the street address.
+          </p>
         </div>
         <label className="mt-2 flex items-center gap-2 text-sm">
           <input
@@ -193,10 +240,15 @@ export function SettingsHouseholdPanels({
         >
           Save morning extras
         </button>
-      </section>
+      </div>
+      </details>
 
-      <section className="mt-6 rounded-2xl border border-stone-800 p-4">
-        <h2 className="text-sm font-medium text-stone-300">Inbound email (Mailgun)</h2>
+      <details className="settings-group border-b border-[var(--line)]">
+        <summary className="flex items-center justify-between py-4 outline-none focus-visible:bg-[var(--surface)]">
+          <h2 className="text-[15px] font-medium">Inbound email (Mailgun)</h2>
+          <svg viewBox="0 0 24 24" className="chev h-4 w-4 text-[var(--muted)]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M9 6l6 6-6 6" /></svg>
+        </summary>
+        <div className="pb-5">
         <p className="mb-2 text-xs text-stone-500">
           Set `SLIPNOTE_INBOUND_EMAIL_ENABLED=true` on the server. Allowlist sender addresses.
         </p>
@@ -218,10 +270,15 @@ export function SettingsHouseholdPanels({
         >
           Save email allowlist + rotate secret
         </button>
-      </section>
+      </div>
+      </details>
 
-      <section className="mt-6 rounded-2xl border border-stone-800 p-4">
-        <h2 className="text-sm font-medium text-stone-300">Inbound SMS (Twilio)</h2>
+      <details className="settings-group border-b border-[var(--line)]">
+        <summary className="flex items-center justify-between py-4 outline-none focus-visible:bg-[var(--surface)]">
+          <h2 className="text-[15px] font-medium">Inbound SMS (Twilio)</h2>
+          <svg viewBox="0 0 24 24" className="chev h-4 w-4 text-[var(--muted)]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M9 6l6 6-6 6" /></svg>
+        </summary>
+        <div className="pb-5">
         <p className="mb-2 text-xs text-stone-500">Set `SLIPNOTE_INBOUND_SMS_ENABLED=true`. E.164 numbers.</p>
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={smsOn} onChange={(e) => setSmsOn(e.target.checked)} />
@@ -244,10 +301,15 @@ export function SettingsHouseholdPanels({
         {rotatedMailgun ? (
           <p className="mt-2 break-all text-xs text-amber-300">Webhook signing secret: {rotatedMailgun}</p>
         ) : null}
-      </section>
+      </div>
+      </details>
 
-      <section className="mt-6 rounded-2xl border border-stone-800 p-4">
-        <h2 className="text-sm font-medium text-stone-300">API tokens (Siri / Home Assistant)</h2>
+      <details className="settings-group border-b border-[var(--line)]">
+        <summary className="flex items-center justify-between py-4 outline-none focus-visible:bg-[var(--surface)]">
+          <h2 className="text-[15px] font-medium">API tokens (Siri / Home Assistant)</h2>
+          <svg viewBox="0 0 24 24" className="chev h-4 w-4 text-[var(--muted)]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M9 6l6 6-6 6" /></svg>
+        </summary>
+        <div className="pb-5">
         <input
           className="mt-2 w-full rounded-lg border border-stone-700 bg-stone-900 px-3 py-2 text-sm"
           value={tokenLabel}
@@ -281,10 +343,15 @@ export function SettingsHouseholdPanels({
             </li>
           ))}
         </ul>
-      </section>
+      </div>
+      </details>
 
-      <section className="mt-6 rounded-2xl border border-stone-800 p-4">
-        <h2 className="text-sm font-medium text-stone-300">Guest print links</h2>
+      <details className="settings-group border-b border-[var(--line)]">
+        <summary className="flex items-center justify-between py-4 outline-none focus-visible:bg-[var(--surface)]">
+          <h2 className="text-[15px] font-medium">Guest print links</h2>
+          <svg viewBox="0 0 24 24" className="chev h-4 w-4 text-[var(--muted)]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M9 6l6 6-6 6" /></svg>
+        </summary>
+        <div className="pb-5">
         <button
           type="button"
           className="w-full rounded-lg border border-amber-500/50 py-2 text-sm"
@@ -315,10 +382,15 @@ export function SettingsHouseholdPanels({
             </li>
           ))}
         </ul>
-      </section>
+      </div>
+      </details>
 
-      <section className="mt-6 rounded-2xl border border-stone-800 p-4">
-        <h2 className="text-sm font-medium text-stone-300">Printer roles & health</h2>
+      <details className="settings-group border-b border-[var(--line)]">
+        <summary className="flex items-center justify-between py-4 outline-none focus-visible:bg-[var(--surface)]">
+          <h2 className="text-[15px] font-medium">Printer roles & health</h2>
+          <svg viewBox="0 0 24 24" className="chev h-4 w-4 text-[var(--muted)]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M9 6l6 6-6 6" /></svg>
+        </summary>
+        <div className="pb-5">
         <ul className="mt-2 space-y-2 text-sm">
           {printers.map((p) => (
             <li key={p.id} className="rounded-lg bg-stone-900 p-2">
@@ -349,7 +421,8 @@ export function SettingsHouseholdPanels({
             </li>
           ))}
         </ul>
-      </section>
+      </div>
+      </details>
     </>
   );
 }

@@ -3,6 +3,8 @@ import { prisma } from "@/lib/db";
 import { jsonError, jsonOk } from "@/lib/api";
 import { requireApiAuth } from "@/lib/auth/guard";
 import { verifyChildPin } from "@/lib/kids/pin-gate";
+import { childProfileForUser } from "@/lib/kids/profile-for-user";
+import { zonedDayRange } from "@/lib/calendar/local-day";
 
 const bodySchema = z.object({
   pin: z.string().min(4).max(12).optional(),
@@ -23,8 +25,29 @@ export async function POST(req: Request, { params }: Params) {
   });
   if (!chore) return jsonError("Not found", 404);
 
-  const pinOk = await verifyChildPin(chore.child.pinHash, parsed.data.pin);
-  if (!pinOk) return jsonError("Invalid PIN", 403);
+  // Someone signed in as this child is already identified; no extra PIN. A child account can only
+  // tick off its own chores. Parents and family members can tick any child's chores (with the
+  // child's check-off PIN, if one is set).
+  const mine = await childProfileForUser(auth.session!.userId);
+  const isOwn = mine?.id === chore.childId;
+  const me = await prisma.user.findUnique({ where: { id: auth.session!.userId }, select: { role: true } });
+  if (me?.role === "CHILD" && !isOwn) return jsonError("That chore isn't yours", 403);
+  if (!isOwn) {
+    const pinOk = await verifyChildPin(chore.child.pinHash, parsed.data.pin);
+    if (!pinOk) return jsonError("Invalid PIN", 403);
+  }
+
+  // Once a day: tapping again must not earn the points twice.
+  const household = await prisma.household.findUnique({
+    where: { id: auth.session!.householdId },
+    select: { timeZone: true },
+  });
+  const { startUtc, endUtc } = zonedDayRange(household?.timeZone ?? "America/Chicago", new Date());
+  const already = await prisma.choreCompletion.findFirst({
+    where: { choreId: chore.id, completedAt: { gte: startUtc, lt: endUtc } },
+    select: { id: true },
+  });
+  if (already) return jsonError("Already done today", 409);
 
   await prisma.$transaction([
     prisma.choreCompletion.create({

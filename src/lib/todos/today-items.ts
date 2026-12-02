@@ -25,6 +25,8 @@ export function todayOpenItemWhere(householdId: string, userId: string) {
     list: listWhereVisibleToUser(householdId, userId),
     status: { not: "DONE" as const },
     OR: [{ dueAt: null }, { dueAt: { lte: end } }],
+    // A personal slip is "for" one person: their own tasks and ones nobody owns, not other people's.
+    AND: [{ OR: [{ assigneeId: null }, { assigneeId: userId }] }],
   };
 }
 
@@ -55,6 +57,24 @@ export async function fetchTodayOpenItemsForHousehold(
     select: { id: true, title: true, dueAt: true, status: true },
   });
   return sortTodayOpenItems(items, now);
+}
+
+/** Open shared tasks for today with who they are assigned to (private lists never appear). */
+export async function fetchTodayOpenItemsWithAssignee(
+  householdId: string,
+  now = new Date(),
+): Promise<(TodayTodoRow & { assigneeId: string | null })[]> {
+  const end = endOfDay(now);
+  const items = await prisma.todoItem.findMany({
+    where: {
+      list: { householdId, visibility: "SHARED" },
+      status: { not: "DONE" },
+      OR: [{ dueAt: null }, { dueAt: { lte: end } }],
+    },
+    select: { id: true, title: true, dueAt: true, status: true, assigneeId: true },
+  });
+  const sorted = sortTodayOpenItems(items, now) as typeof items;
+  return sorted;
 }
 
 export function todayRowsForReceipt(items: TodayTodoRow[]) {

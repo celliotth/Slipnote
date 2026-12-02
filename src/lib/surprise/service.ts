@@ -3,13 +3,14 @@ import type { SurpriseAccess } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { defaultColumnsForWidth } from "@slipnote/config";
 import { enqueueReceipt } from "@/lib/print/service";
-import { getPublicAppUrl } from "@/lib/public-url";
+import { knownBaseUrl } from "@/lib/known-origin";
+import { logEvent } from "@/lib/log";
 import { encryptAtRest, decryptAtRest } from "@/lib/crypto/secrets";
 import { sealSurprisePayload, type SurprisePayload } from "./content";
 import { generateSurpriseTokenPlain, surpriseTokenLookup } from "./token";
 
 export function surpriseRevealUrl(plainToken: string): string {
-  const base = getPublicAppUrl();
+  const base = knownBaseUrl();
   const path = `/reveal/${encodeURIComponent(plainToken)}`;
   return base ? `${base}${path}` : path;
 }
@@ -73,13 +74,27 @@ export async function printSurpriseSlip(
   revealUrl: string,
   meta: { template: SurpriseTemplateId; teaser: string },
 ): Promise<void> {
+  if (!/^https?:\/\//.test(revealUrl)) {
+    logEvent(
+      "warn",
+      "print",
+      "The surprise note's QR code has no web address, so a phone cannot open it",
+      "open Slipnote once from your phone or computer, or set Public URL in the container settings",
+    );
+  }
   const printer = await prisma.printer.findFirst({
     where: { householdId, enabled: true },
     orderBy: { createdAt: "asc" },
   });
   const columns = printer?.columns ?? defaultColumnsForWidth(80);
+  const note = await prisma.surpriseNote.findUnique({
+    where: { id: surpriseNoteId },
+    select: { sender: { select: { name: true } }, recipient: { select: { name: true } } },
+  });
   const receipt = await formatSurpriseRevealReceipt({
     template: meta.template,
+    toName: note?.recipient?.name,
+    fromName: note?.sender.name,
     teaser: meta.teaser,
     qrUrl: revealUrl,
     columns,

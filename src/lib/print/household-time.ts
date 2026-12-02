@@ -18,6 +18,14 @@ export function householdLocalClock(now: Date, timeZone: string): { localDate: s
   return { localDate, hhmm };
 }
 
+/** How long after the scheduled time a missed daily slip may still print. */
+export const DAILY_PRINT_GRACE_MINUTES = 180;
+
+function minutesOf(hhmm: string): number {
+  const [h, m] = hhmm.split(":").map(Number);
+  return (h ?? 0) * 60 + (m ?? 0);
+}
+
 export function shouldTriggerDailyPrint(input: {
   enabled: boolean;
   dailyPrintTime: string;
@@ -30,6 +38,9 @@ export function shouldTriggerDailyPrint(input: {
   if (input.lastPrintedLocalDate === localDate) {
     return { trigger: false, localDate };
   }
-  const trigger = hhmm === input.dailyPrintTime;
+  // Print at the scheduled time, or shortly after if the app was busy, restarting or being updated
+  // at that exact minute. Never before the scheduled time, and the caller prints at most once a day.
+  const late = minutesOf(hhmm) - minutesOf(input.dailyPrintTime);
+  const trigger = late >= 0 && late <= DAILY_PRINT_GRACE_MINUTES;
   return { trigger, localDate };
 }

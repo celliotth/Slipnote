@@ -18,14 +18,43 @@ export function ReceiptPreview({
   items,
   lines,
   columns = 48,
+  bare = false,
 }: {
   items?: PreviewItem[];
   lines?: PreviewLine[];
   columns?: number;
+  /** Render as the app's own printed-slip paper (no frame, no caption). */
+  bare?: boolean;
 }) {
   const rendered: PreviewItem[] =
     items ??
     (lines ?? []).map((l) => ({ ...l, type: "text" as const }));
+
+  if (bare) {
+    return (
+      <div className="slip text-[13px] leading-relaxed">
+        {rendered.map((item, i) =>
+          item.type === "bitmap" ? (
+            <div key={i} className="my-2 flex justify-center">
+              <BitmapBlock bitmap={item} />
+            </div>
+          ) : (
+            <div
+              key={i}
+              className={[
+                "whitespace-pre-wrap break-words",
+                item.style === "center" ? "text-center" : "",
+                item.style === "bold" ? "font-bold" : "",
+                item.style === "large" ? "text-base font-semibold" : "",
+              ].join(" ")}
+            >
+              {item.text || "\u00a0"}
+            </div>
+          ),
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto w-full max-w-sm">

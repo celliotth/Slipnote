@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { StructuredVoiceNote } from "./types";
+import { resolveAssignee, type Person } from "./people";
 
 const llmSchema = z.object({
   title: z.string().min(1).max(120),
@@ -11,6 +12,8 @@ const llmSchema = z.object({
       title: z.string().min(1).max(200),
       dueAt: z.string().datetime().nullable().optional(),
       selected: z.boolean().optional(),
+      /** Name of the person the task is for, or "me". */
+      assignee: z.string().max(80).nullable().optional(),
     }),
   ),
 });
@@ -18,6 +21,7 @@ const llmSchema = z.object({
 export function parseLlmStructuredJson(
   raw: string,
   fallbackTranscript: string,
+  opts: { people?: Person[]; meId?: string | null } = {},
 ): StructuredVoiceNote | null {
   const jsonMatch = raw.match(/\{[\s\S]*\}/);
   if (!jsonMatch) return null;
@@ -33,6 +37,7 @@ export function parseLlmStructuredJson(
         title: i.title,
         dueAt: i.dueAt ?? null,
         selected: i.selected ?? true,
+        assigneeId: opts.meId ? resolveAssignee(i.assignee, opts.people ?? [], opts.meId) : null,
       })),
       source: "llm",
     };

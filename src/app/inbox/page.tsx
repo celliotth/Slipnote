@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { clientApi, setCsrfToken, type InboxItemWire, type InboxCountsWire } from "@/lib/client-api";
 import { QuickPrintButton } from "@/components/QuickPrintButton";
@@ -44,9 +43,6 @@ export default function InboxPage() {
   return (
     <div className="min-h-dvh bg-stone-950 px-4 py-5 pb-20 text-stone-100">
       <header className="mb-4">
-        <Link href="/" className="text-sm text-amber-400">
-          ← Home
-        </Link>
         <h1 className="mt-2 text-lg font-semibold">Inbox</h1>
         <p className="text-xs text-stone-400">All lists — open and done items</p>
       </header>

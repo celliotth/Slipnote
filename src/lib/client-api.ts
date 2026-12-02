@@ -39,6 +39,8 @@ export const clientApi = {
         name: string;
         email: string;
         mustChangePassword: boolean;
+        role: "ADMIN" | "MEMBER" | "CHILD";
+        credentialType: "PASSWORD" | "PIN";
         defaultNoteVisibility: "shared" | "private";
       };
     }>("/api/auth/me"),
@@ -65,6 +67,7 @@ export const clientApi = {
         weatherEnabled: boolean;
         weatherLat: number | null;
         weatherLon: number | null;
+        weatherPlace: string | null;
         quoteEnabled: boolean;
         verseEnabled: boolean;
         verseBundle: "KJV" | "WEB";
@@ -82,6 +85,7 @@ export const clientApi = {
     weatherEnabled?: boolean;
     weatherLat?: number | null;
     weatherLon?: number | null;
+    weatherPlace?: string | null;
     quoteEnabled?: boolean;
     verseEnabled?: boolean;
     verseBundle?: "KJV" | "WEB";
@@ -192,6 +196,7 @@ export const clientApi = {
       "/api/shopping/voice",
       { method: "POST", body: JSON.stringify({ transcript }) },
     ),
+  deleteItem: (id: string) => api<{ ok: boolean }>(`/api/todos/items/${id}`, { method: "DELETE" }),
   patchItem: (
     id: string,
     body: Partial<{
@@ -267,6 +272,64 @@ export const clientApi = {
       body: JSON.stringify(body),
     }),
   printJobs: () => api<{ jobs: PrintJobWire[] }>("/api/print/jobs"),
+  setChildPin: (id: string, pin: string | null) =>
+    api<{ child: { id: string; name: string; hasPin: boolean } }>(`/api/kids/children/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ pin }),
+    }),
+  myChores: () =>
+    api<{
+      child: { id: string; name: string; points: number; streak: number } | null;
+      chores: { id: string; title: string; points: number; done: boolean }[];
+    }>("/api/kids/mine"),
+  householdPeople: () => api<{ me: string; people: { id: string; name: string }[] }>("/api/household/people"),
+  version: () => api<{ build: string }>("/api/version"),
+  people: () => api<{ me: string; users: PersonWire[]; children: { id: string; name: string }[] }>("/api/admin/users"),
+  addPerson: (body: {
+    name: string;
+    login: string;
+    role: "ADMIN" | "MEMBER" | "CHILD";
+    credential: "PASSWORD" | "PIN";
+    pin?: string;
+  }) =>
+    api<{ user: PersonWire; temporaryPassword?: string; pin?: string }>("/api/admin/users", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  updatePerson: (id: string, body: { name?: string; login?: string; role?: "ADMIN" | "MEMBER" | "CHILD"; childProfileId?: string | null }) =>
+    api<{ user: PersonWire }>(`/api/admin/users/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  resetPersonPassword: (id: string, pin?: string) =>
+    api<{ temporaryPassword?: string; pin?: string }>(`/api/admin/users/${id}/reset-password`, {
+      method: "POST",
+      body: JSON.stringify(pin ? { pin } : {}),
+    }),
+  removePerson: (id: string) => api<{ ok: boolean }>(`/api/admin/users/${id}`, { method: "DELETE" }),
+  findPlace: (query: string) =>
+    api<{ lat: number; lon: number; label: string }>("/api/household/geocode", {
+      method: "POST",
+      body: JSON.stringify({ query }),
+    }),
+  voiceCheck: () =>
+    api<{ speech: VoiceCheckWire; ai: VoiceCheckWire }>("/api/diagnostics/voice", { method: "POST" }),
+  voiceSummary: () =>
+    api<{ speech: { configured: boolean; host: string; model: string }; ai: { configured: boolean; host: string; model: string } }>(
+      "/api/diagnostics/voice",
+    ),
+  diagnostics: () => api<DiagnosticsWire>("/api/diagnostics"),
+  checkPrinterConnection: (printerId: string) =>
+    api<{ ok: boolean; ms: number; code?: string; message: string; hint?: string }>("/api/diagnostics/check", {
+      method: "POST",
+      body: JSON.stringify({ printerId }),
+    }),
+  deletePrinter: (id: string) =>
+    api<{ ok: boolean; cancelledJobs: number }>(`/api/printers/${id}`, { method: "DELETE" }),
+  cancelPrintJob: (id: string) =>
+    api<{ ok: boolean }>(`/api/print/jobs/${id}/cancel`, { method: "POST" }),
+  restartPrintJob: (id: string) =>
+    api<{ ok: boolean }>(`/api/print/jobs/${id}/restart`, { method: "POST" }),
+  restartHeldPrintJobs: () => api<{ restarted: number }>("/api/print/jobs/restart-held", { method: "POST" }),
+  cancelAllPrintJobs: () =>
+    api<{ cancelled: number }>("/api/print/jobs/cancel-all", { method: "POST" }),
   today: () =>
     api<{
       localDate: string;
@@ -421,10 +484,12 @@ export const clientApi = {
     listTitle: string;
     items: StructuredActionItemWire[];
     printAfterSave?: boolean;
+    keepNote?: boolean;
+    notify?: boolean;
     visibility?: "shared" | "private";
     listVisibility?: "shared" | "private";
   }) =>
-    api<{ noteId: string; listId: string }>("/api/voice/commit", {
+    api<{ noteId: string | null; listId: string; notified: string[] }>("/api/voice/commit", {
       method: "POST",
       body: JSON.stringify(body),
     }),
@@ -534,6 +599,8 @@ export interface StructuredActionItemWire {
   title: string;
   dueAt: string | null;
   selected: boolean;
+  /** Who the to-do is for (a household member id). */
+  assigneeId?: string | null;
 }
 
 export interface StructuredVoiceNoteWire {
@@ -569,7 +636,46 @@ export interface PrintJobWire {
   label: string;
   status: string;
   error: string | null;
+  attempts?: number;
+  nextAttemptAt?: string | null;
   createdAt: string;
   ephemeral?: boolean;
   reprintable?: boolean;
+}
+
+export interface DiagnosticsWire {
+  worker: { state: "running" | "stopped" | "unknown"; lastSeenSecondsAgo: number | null; startedAt: string | null };
+  printMode: "tcp" | "file" | "disabled";
+  printers: { id: string; name: string; host: string; port: number; enabled: boolean; isDefault: boolean }[];
+  jobs: {
+    id: string;
+    label: string;
+    status: string;
+    attempts: number;
+    nextAttemptAt?: string | null;
+    error: string | null;
+    createdAt: string;
+    printer: string | null;
+  }[];
+  log: { t: string; level: "info" | "warn" | "error"; source: string; message: string; detail?: string }[];
+}
+
+
+export interface PersonWire {
+  id: string;
+  name: string;
+  login: string;
+  role: "ADMIN" | "MEMBER" | "CHILD";
+  credentialType?: "PASSWORD" | "PIN";
+  mustChangePassword?: boolean;
+  childProfileId?: string | null;
+}
+
+export interface VoiceCheckWire {
+  configured: boolean;
+  ok: boolean;
+  host: string;
+  model: string;
+  message: string;
+  hint?: string;
 }

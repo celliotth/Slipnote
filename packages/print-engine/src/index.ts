@@ -4,6 +4,7 @@ export * from "./qrcode-escpos";
 export * from "./receipt-blocks";
 export * from "./columns";
 export * from "./transport";
+export * from "./net-errors";
 export * from "./preview";
 export * from "./templates";
 export * from "./queue";

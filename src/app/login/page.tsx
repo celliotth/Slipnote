@@ -38,9 +38,13 @@ export default function LoginPage() {
       <p className="mt-1 text-center text-sm text-stone-400">{BRAND.tagline}</p>
       <form onSubmit={onSubmit} className="mx-auto mt-10 w-full max-w-sm space-y-4">
         <label className="block text-sm">
-          Email
+          Email or sign-in name
           <input
-            type="email"
+            type="text"
+            inputMode="email"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
             autoComplete="username"
             className="mt-1 w-full rounded-lg border border-stone-700 bg-stone-900 px-3 py-3"
             value={email}
@@ -49,7 +53,7 @@ export default function LoginPage() {
           />
         </label>
         <label className="block text-sm">
-          Password
+          Password or PIN
           <input
             type="password"
             autoComplete="current-password"

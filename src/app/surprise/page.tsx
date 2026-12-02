@@ -23,6 +23,7 @@ export default function SurprisePage() {
   const [accessMode, setAccessMode] = useState<"LINK_ANYONE" | "RECIPIENT_ONLY">("LINK_ANYONE");
   const [recipientId, setRecipientId] = useState("");
   const [partner, setPartner] = useState<{ id: string; name: string } | null>(null);
+  const [others, setOthers] = useState<{ id: string; name: string }[]>([]);
   const [unlockAt, setUnlockAt] = useState("");
   const [expiresAt, setExpiresAt] = useState("");
   const [oneTime, setOneTime] = useState(false);
@@ -39,6 +40,11 @@ export default function SurprisePage() {
     if (me.csrfToken) setCsrfToken(me.csrfToken);
     const d = await clientApi.deliverySettings();
     if (d.partner) setPartner(d.partner);
+    const hp = await clientApi.householdPeople();
+    const rest = hp.people.filter((p) => p.id !== hp.me);
+    setOthers(rest);
+    // Pre-select the partner, or the only other person, so most notes need no extra tap.
+    setRecipientId((cur) => cur || d.partner?.id || (rest.length === 1 ? rest[0]!.id : ""));
     const list = await clientApi.surpriseNotes();
     setRows(list.notes as SurpriseRow[]);
   }, []);
@@ -55,6 +61,7 @@ export default function SurprisePage() {
       teaser,
       template,
       surpriseToken: "sur_preview_token",
+      ...(recipientId ? { recipientId } : {}),
     });
     setPreview(res.previewItems);
     setColumns(res.columns);
@@ -78,7 +85,7 @@ export default function SurprisePage() {
       template,
       teaser,
       accessMode,
-      recipientId: accessMode === "RECIPIENT_ONLY" ? recipientId || partner?.id : undefined,
+      recipientId: recipientId || partner?.id || undefined,
       unlockAt: unlockAt ? new Date(unlockAt).toISOString() : undefined,
       expiresAt: expiresAt ? new Date(expiresAt).toISOString() : undefined,
       oneTimeView: oneTime,
@@ -147,6 +154,23 @@ export default function SurprisePage() {
         ))}
       </div>
 
+      <label className="mt-3 block text-sm">
+        Who is it for?
+        <select
+          className="mt-1 w-full rounded-lg border border-stone-700 bg-stone-900 px-3 py-2.5 text-[15px]"
+          value={recipientId}
+          onChange={(e) => setRecipientId(e.target.value)}
+        >
+          <option value="">Nobody in particular</option>
+          {others.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+        <span className="mt-1 block text-xs text-stone-500">Their name and yours are printed at the top of the slip.</span>
+      </label>
+
       <div className="mt-3 flex gap-2 text-xs">
         <button
           type="button"
@@ -164,8 +188,8 @@ export default function SurprisePage() {
         </button>
       </div>
 
-      {accessMode === "RECIPIENT_ONLY" && partner ? (
-        <p className="mt-2 text-xs text-stone-500">Recipient: {partner.name}</p>
+      {accessMode === "RECIPIENT_ONLY" ? (
+        <p className="mt-2 text-xs text-stone-500">Only the person chosen above can open it, after signing in.</p>
       ) : null}
 
       <label className="mt-3 block text-xs text-stone-500">

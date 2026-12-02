@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import { voiceConfig } from "@/config/voice";
+import { openAiUrl } from "./openai-url";
 
 export async function transcribeAudioBuffer(
   buffer: Buffer,
@@ -17,10 +18,7 @@ export async function transcribeAudioBuffer(
   const tmp = path.join(os.tmpdir(), `slipnote-${Date.now()}-${filename}`);
   await fs.writeFile(tmp, buffer);
   try {
-    const base = voiceConfig.transcribe.baseUrl.replace(/\/$/, "");
-    const url = base.includes("/audio/transcriptions")
-      ? base
-      : `${base}/v1/audio/transcriptions`;
+    const url = openAiUrl(voiceConfig.transcribe.baseUrl, "/audio/transcriptions");
 
     const form = new FormData();
     form.append(
@@ -37,6 +35,7 @@ export async function transcribeAudioBuffer(
         ? { Authorization: `Bearer ${voiceConfig.transcribe.apiKey}` }
         : undefined,
       body: form,
+      signal: AbortSignal.timeout(120_000),
     });
     if (!res.ok) {
       const text = await res.text().catch(() => "");

@@ -4,19 +4,38 @@ import { type BitonalImage, encodeRasterBitImage, qrModulesToBitonal } from "./r
 
 const GS_K = Buffer.from([GS, 0x28, 0x6b]);
 
-/** Epson ESC/POS QR — model 2, error level M */
-export function encodeQrNative(payload: string): Buffer {
+/**
+ * Epson ESC/POS QR: model 2, module size, error level M, then store and print.
+ * Many printers (including cheap 80 mm ones) ignore these commands, so slips use the raster path
+ * unless SLIPNOTE_QR_MODE=native is set.
+ */
+export function encodeQrNative(payload: string, moduleSize = 6): Buffer {
   const data = Buffer.from(payload, "utf8");
   const storeLen = data.length + 3;
   const pL = storeLen & 0xff;
   const pH = (storeLen >> 8) & 0xff;
+  const model = Buffer.concat([GS_K, Buffer.from([0x04, 0x00, 0x31, 0x41, 0x32, 0x00])]);
+  const size = Buffer.concat([GS_K, Buffer.from([0x03, 0x00, 0x31, 0x43, Math.min(16, Math.max(1, moduleSize))])]);
+  const level = Buffer.concat([GS_K, Buffer.from([0x03, 0x00, 0x31, 0x45, 0x31])]);
   const store = Buffer.concat([
     GS_K,
-    Buffer.from([pL, pH, 0x31, 0x50, 0x31]),
+    Buffer.from([pL, pH, 0x31, 0x50, 0x30]),
     data,
   ]);
   const print = Buffer.concat([GS_K, Buffer.from([0x03, 0x00, 0x31, 0x51, 0x30])]);
-  return concat(store, print);
+  return concat(model, size, level, store, print);
+}
+
+export type QrMode = "raster" | "native";
+
+/** "raster" (a picture, works on every printer) unless SLIPNOTE_QR_MODE=native. */
+export function qrMode(): QrMode {
+  return typeof process !== "undefined" && process.env.SLIPNOTE_QR_MODE === "native" ? "native" : "raster";
+}
+
+/** Pixels per QR dot so the code is about 320 dots wide (~40 mm on an 80 mm printer): easy to scan. */
+export function qrModulePx(matrixSize: number): number {
+  return Math.min(10, Math.max(4, Math.floor(320 / (matrixSize + 8))));
 }
 
 export function parseQrMatrix(payload: string): boolean[][] {
@@ -38,7 +57,7 @@ export async function encodeQrWithFallback(
   maxNativeBytes = 512,
 ): Promise<{ buffer: Buffer; method: "native" | "raster"; image?: BitonalImage }> {
   const bytes = Buffer.byteLength(payload, "utf8");
-  if (bytes <= maxNativeBytes) {
+  if (qrMode() === "native" && bytes <= maxNativeBytes) {
     try {
       return { buffer: encodeQrNative(payload), method: "native" };
     } catch {
@@ -46,7 +65,7 @@ export async function encodeQrWithFallback(
     }
   }
   const modules = parseQrMatrix(payload);
-  const image = qrModulesToBitonal(modules, 4);
+  const image = qrModulesToBitonal(modules, qrModulePx(modules.length));
   const raster = concat(align("center"), encodeRasterBitImage(image), align("left"));
   return { buffer: raster, method: "raster", image };
 }

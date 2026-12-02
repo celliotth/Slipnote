@@ -10,6 +10,10 @@ import { runScheduledNotes } from "../src/lib/schedule/runner";
 import { syncAllCalendarSources } from "../src/lib/calendar/sync";
 import { runPrinterHealthPolls } from "../src/lib/print/printer-health";
 import { runTodoEscalations } from "../src/lib/escalation/runner";
+import { logEvent, writeWorkerHeartbeat } from "../src/lib/log";
+import { appConfig } from "../src/config/app";
+
+process.env.SLIPNOTE_PROCESS_ROLE = "worker";
 
 validateSlipnoteEnv();
 
@@ -20,6 +24,7 @@ let lastCalendarSync = 0;
 let lastPrinterHealth = 0;
 
 async function tick() {
+  writeWorkerHeartbeat(appConfig.printDevMode);
   try {
     await applyRecurringResets();
     if (Date.now() - lastCalendarSync >= CALENDAR_SYNC_MS) {
@@ -41,16 +46,28 @@ async function tick() {
     const n = await runDuePrintJobs();
     if (n > 0) console.log(`[print-worker] processed ${n} job(s)`);
   } catch (err) {
-    console.error("[print-worker]", err);
+    logEvent("error", "worker", "A worker cycle failed", err instanceof Error ? err.message : String(err));
   }
 }
 
-console.log("[print-worker] started");
-try {
-  const nCal = await syncAllCalendarSources();
-  if (nCal > 0) console.log(`[print-worker] initial sync: ${nCal} calendar source(s)`);
-} catch {
-  /* avoid logging secrets */
+async function main() {
+  logEvent(
+    "info",
+    "worker",
+    "Print worker started",
+    appConfig.printDevMode === "disabled" ? "sending to real printers" : `TEST MODE: ${appConfig.printDevMode}`,
+  );
+  try {
+    const nCal = await syncAllCalendarSources();
+    if (nCal > 0) console.log(`[print-worker] initial sync: ${nCal} calendar source(s)`);
+  } catch {
+    /* avoid logging secrets */
+  }
+  await tick();
+  setInterval(tick, INTERVAL_MS);
 }
-await tick();
-setInterval(tick, INTERVAL_MS);
+
+main().catch((err) => {
+  console.error("[print-worker] fatal", err);
+  process.exit(1);
+});

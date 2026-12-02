@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { QuickPrintButton } from "@/components/QuickPrintButton";
 import { VisibilityToggle, type VisibilityChoice } from "@/components/VisibilityToggle";
@@ -65,9 +64,6 @@ export default function TodayPage() {
     <div className="min-h-dvh bg-stone-950 px-4 py-5 pb-24 text-stone-100">
       <header className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <div>
-          <Link href="/" className="text-sm text-amber-400">
-            ← Home
-          </Link>
           <h1 className="mt-1 text-lg font-semibold">Today</h1>
           <p className="text-xs text-stone-500">
             {localDate || "…"} · {timeZone}

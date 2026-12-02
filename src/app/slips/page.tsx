@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useState } from "react";
 import { clientApi, setCsrfToken, type PrintJobWire } from "@/lib/client-api";
 import { JobReprintButton } from "@/components/JobReprintButton";
@@ -27,9 +26,6 @@ export default function SlipsPage() {
 
   return (
     <div className="min-h-dvh bg-stone-950 px-4 py-5 pb-20 text-stone-100">
-      <Link href="/" className="text-sm text-amber-400">
-        ← Home
-      </Link>
       <h1 className="mt-2 text-lg font-semibold">Recent slips</h1>
       <p className="text-xs text-stone-500">Reprint any past job from your household queue.</p>
       <ul className="mt-6 space-y-2">

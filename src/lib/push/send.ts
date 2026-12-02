@@ -2,6 +2,7 @@ import * as webpush from "web-push";
 import { pushConfig } from "@/config/push";
 import { prisma } from "@/lib/db";
 import { getPublicAppUrl } from "@/lib/public-url";
+import { logEvent } from "@/lib/log";
 
 function configureWebPush() {
   if (!pushConfig.enabled) return false;
@@ -42,6 +43,13 @@ export async function pushToUser(
       if (status === 404 || status === 410) {
         await prisma.pushSubscription.delete({ where: { id: sub.id } }).catch(() => undefined);
       }
+      // Say why a notification did not arrive (never the device address, which is private).
+      logEvent(
+        "warn",
+        "push",
+        status === 404 || status === 410 ? "A device stopped accepting notifications and was removed" : "A notification could not be delivered",
+        status ? `the push service answered ${status}` : err instanceof Error ? err.message : String(err),
+      );
     }
   }
   return sent;

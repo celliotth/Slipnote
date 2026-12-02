@@ -18,7 +18,7 @@ export async function fetchOpenMeteoWeather(
   url.searchParams.set("timezone", "auto");
   url.searchParams.set("forecast_days", "1");
 
-  const res = await fetch(url, { next: { revalidate: 1800 } } as RequestInit);
+  const res = await fetch(url, { next: { revalidate: 1800 }, signal: AbortSignal.timeout(6000) } as RequestInit);
   if (!res.ok) return null;
   const data = (await res.json()) as {
     current?: { temperature_2m?: number; weather_code?: number };

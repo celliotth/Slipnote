@@ -1,6 +1,7 @@
 import net from "node:net";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { describeNetError } from "./net-errors";
 import {
   dleEotCommand,
   mergeEscPosStatus,
@@ -40,9 +41,12 @@ export function createTcpTransport(config: TcpPrinterConfig): PrintTransport {
         socket.setTimeout(timeoutMs);
         socket.on("timeout", () => {
           socket.destroy();
-          reject(new Error("Printer TCP timeout"));
+          reject(new Error(describeNetError(new Error("timeout"), config.host, config.port).message));
         });
-        socket.on("error", reject);
+        socket.on("error", (err) => {
+          socket.destroy();
+          reject(new Error(describeNetError(err, config.host, config.port).message));
+        });
       });
     },
     async probe() {

@@ -1,13 +1,16 @@
-import { formatTodayCombinedReceipt } from "@slipnote/print-engine";
+import { formatFamilyDailyReceipt, formatTodayCombinedReceipt } from "@slipnote/print-engine";
 import { defaultColumnsForWidth } from "@slipnote/config";
 import { prisma } from "@/lib/db";
-import { fetchTodayOpenItems, fetchTodayOpenItemsForHousehold, todayRowsForReceipt } from "@/lib/todos/today-items";
+import { fetchTodayOpenItems, fetchTodayOpenItemsWithAssignee, todayRowsForReceipt } from "@/lib/todos/today-items";
 import {
   fetchTodayCalendarEventsForHousehold,
   fetchTodayCalendarEventsForUser,
   todayEventsForReceipt,
 } from "./today-query";
 import { householdLocalClock } from "@/lib/print/household-time";
+import { zonedDayRange } from "./local-day";
+import { childProfileForUser, choresForToday } from "@/lib/kids/profile-for-user";
+import { countCompletedYesterday } from "@/lib/print/yesterday";
 import type { ReceiptBuildResult } from "@slipnote/print-engine";
 import { buildTodaySlipExtras } from "@/lib/morning/today-extras";
 
@@ -35,8 +38,21 @@ export async function buildTodaySlipForUser(
   const todos = await fetchTodayOpenItems(householdId, userId, now);
   const { localDate } = householdLocalClock(now, household.timeZone);
   const extras = await buildTodaySlipExtras({ ...household, now });
+  const person = await prisma.user.findUnique({ where: { id: userId }, select: { name: true } });
+  const child = await childProfileForUser(userId);
+  const chores = child ? await choresForToday(child.id, householdId, now) : undefined;
+  const completedYesterday = await countCompletedYesterday({
+    householdId,
+    userId,
+    childId: child?.id ?? null,
+    timeZone: household.timeZone,
+    now,
+  });
   return formatTodayCombinedReceipt({
     subtitle: `Today · ${localDate}`,
+    forName: person?.name,
+    chores,
+    completedYesterday,
     columns,
     printedAt: now,
     timeZone: household.timeZone,
@@ -46,6 +62,10 @@ export async function buildTodaySlipForUser(
   });
 }
 
+/**
+ * The scheduled / "print today" sheet for the whole household: the family calendar, each person's
+ * shared tasks, tasks nobody owns, and every child's chores for the day.
+ */
 export async function buildTodaySlipForHousehold(
   householdId: string,
   columns = 48,
@@ -55,17 +75,45 @@ export async function buildTodaySlipForHousehold(
     where: { id: householdId },
     select: householdMorningSelect,
   });
-  const events = await fetchTodayCalendarEventsForHousehold(householdId, household.timeZone, now);
-  const todos = await fetchTodayOpenItemsForHousehold(householdId, now);
+  const [events, items, users, kids] = await Promise.all([
+    fetchTodayCalendarEventsForHousehold(householdId, household.timeZone, now),
+    fetchTodayOpenItemsWithAssignee(householdId, now),
+    prisma.user.findMany({ where: { householdId }, orderBy: { createdAt: "asc" }, select: { id: true, name: true } }),
+    prisma.childProfile.findMany({
+      where: { householdId },
+      orderBy: { createdAt: "asc" },
+      include: { chores: { where: { active: true }, orderBy: { createdAt: "asc" } } },
+    }),
+  ]);
+  const { startUtc, endUtc } = zonedDayRange(household.timeZone, now);
+  const doneToday = new Set(
+    (
+      await prisma.choreCompletion.findMany({
+        where: { child: { householdId }, completedAt: { gte: startUtc, lt: endUtc } },
+        select: { choreId: true },
+      })
+    ).map((c) => c.choreId),
+  );
   const { localDate } = householdLocalClock(now, household.timeZone);
   const extras = await buildTodaySlipExtras({ ...household, now });
-  return formatTodayCombinedReceipt({
-    subtitle: `Today · ${localDate}`,
+  const completedYesterday = await countCompletedYesterday({ householdId, timeZone: household.timeZone, now });
+
+  return formatFamilyDailyReceipt({
+    completedYesterday,
     columns,
     printedAt: now,
     timeZone: household.timeZone,
+    localDate,
     events: todayEventsForReceipt(events),
-    todos: todayRowsForReceipt(todos),
+    people: users.map((u) => ({
+      name: u.name,
+      todos: todayRowsForReceipt(items.filter((i) => i.assigneeId === u.id)),
+    })),
+    everyone: todayRowsForReceipt(items.filter((i) => !i.assigneeId || !users.some((u) => u.id === i.assigneeId))),
+    kids: kids.map((k) => ({
+      name: k.name,
+      chores: k.chores.map((c) => ({ title: c.title, points: c.points, done: doneToday.has(c.id) })),
+    })),
     extras,
   });
 }

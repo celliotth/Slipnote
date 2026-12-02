@@ -1,0 +1,38 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>slipnote</Name>
+  <Repository>ghcr.io/celliotth/slipnote:latest</Repository>
+  <Registry>https://github.com/celliotth/slipnote/pkgs/container/slipnote</Registry>
+  <Network>bridge</Network>
+  <MyIP/>
+  <Shell>sh</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/celliotth/slipnote</Support>
+  <Project>https://github.com/celliotth/slipnote</Project>
+  <Overview>Household notes, to-dos and a morning slip, printed on a receipt printer. One container: web app, print worker and database. The sign-in details are printed in this container's log on first start.</Overview>
+  <Category>Productivity: HomeAutomation:</Category>
+  <WebUI>http://[IP]:[PORT:43123]/</WebUI>
+  <TemplateURL/>
+  <Icon/>
+  <ExtraParams/>
+  <PostArgs/>
+  <CPUset/>
+  <DateInstalled/>
+  <DonateText/>
+  <DonateLink/>
+  <Requires/>
+  <Config Name="Web UI port" Target="43123" Default="43123" Mode="tcp" Description="Port for the Slipnote web app." Type="Port" Display="always" Required="true" Mask="false">43123</Config>
+  <Config Name="Data" Target="/data" Default="/mnt/user/appdata/slipnote" Mode="rw" Description="Database, print jobs and generated secrets. Back this folder up." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/slipnote</Config>
+  <Config Name="Printer IP" Target="SLIPNOTE_SEED_PRINTER_HOST" Default="192.168.1.50" Mode="" Description="Receipt printer address used on first start. Can be changed later in Settings." Type="Variable" Display="always" Required="false" Mask="false">192.168.1.50</Config>
+  <Config Name="Public URL" Target="SLIPNOTE_PUBLIC_URL" Default="" Mode="" Description="Optional. Only if you reach Slipnote over HTTPS (for example a Cloudflare Tunnel), such as https://slipnote.example.com" Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="First sign-in password" Target="SLIPNOTE_SEED_PASSWORD" Default="" Mode="" Description="Optional. Leave empty to get a random one printed in the log." Type="Variable" Display="advanced" Required="false" Mask="true"/>
+  <Config Name="Space below each slip" Target="SLIPNOTE_FEED_LINES" Default="12" Mode="" Description="Lines of blank paper fed before the cut (about 6 lines per inch). 12 leaves roughly an inch under the last line. Raise it if the cut is still too close, lower it to save paper." Type="Variable" Display="advanced" Required="false" Mask="false">12</Config>
+  <Config Name="Speech-to-text address" Target="SLIPNOTE_TRANSCRIBE_URL" Default="" Mode="" Description="Voice notes: address of an OpenAI-compatible speech-to-text server, such as http://192.168.12.232:8000. Leave empty to use OpenAI with a key, or to type notes instead." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Speech-to-text key" Target="SLIPNOTE_TRANSCRIBE_API_KEY" Default="" Mode="" Description="API key for the speech-to-text service. Only needed for cloud services like OpenAI." Type="Variable" Display="advanced" Required="false" Mask="true"/>
+  <Config Name="Speech-to-text model" Target="SLIPNOTE_TRANSCRIBE_MODEL" Default="whisper-1" Mode="" Description="whisper-1 for OpenAI. For a local server, the model it uses, for example Systran/faster-whisper-small." Type="Variable" Display="advanced" Required="false" Mask="false">whisper-1</Config>
+  <Config Name="AI address" Target="SLIPNOTE_LLM_BASE_URL" Default="" Mode="" Description="The AI that turns a transcript into a note and to-do items. An OpenAI-compatible address: Ollama is http://192.168.12.232:11434/v1, OpenAI is https://api.openai.com/v1. Leave empty for the simple built-in method." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="AI key" Target="SLIPNOTE_LLM_API_KEY" Default="" Mode="" Description="API key for the AI service. Leave empty for Ollama on your own server." Type="Variable" Display="advanced" Required="false" Mask="true"/>
+  <Config Name="AI model" Target="SLIPNOTE_LLM_MODEL" Default="llama3.2:3b" Mode="" Description="The model to use, for example llama3.2:3b for Ollama or gpt-4o-mini for OpenAI." Type="Variable" Display="advanced" Required="false" Mask="false">llama3.2:3b</Config>
+  <Config Name="User ID" Target="PUID" Default="99" Mode="" Description="Owner of files in the Data folder (Unraid: nobody)." Type="Variable" Display="advanced" Required="false" Mask="false">99</Config>
+  <Config Name="Group ID" Target="PGID" Default="100" Mode="" Description="Group of files in the Data folder (Unraid: users)." Type="Variable" Display="advanced" Required="false" Mask="false">100</Config>
+</Container>

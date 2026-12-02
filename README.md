@@ -37,7 +37,83 @@ Likely paths (not shipped in v1):
 
 Build multi-arch images today with `docker-bake.hcl` (`linux/amd64`, `linux/arm64`, `linux/arm/v7`).
 
-## Quick start (Unraid / any Docker host)
+## Quick start (single container — simplest)
+
+One container runs the web app, the print worker and a SQLite database. No Compose, no Postgres.
+
+```bash
+git clone https://github.com/celliotth/slipnote && cd slipnote
+docker build -f Dockerfile.single -t slipnote .
+docker run -d --name slipnote --restart unless-stopped \
+  -p 43123:43123 \
+  -v /mnt/user/appdata/slipnote:/data \
+  slipnote
+docker logs slipnote   # sign-in details are printed here on first start
+```
+
+Open `http://<server-ip>:43123` and sign in as `owner@home.local` / `partner@home.local` with the
+password shown in the log (you must change it at first login). Secrets (session key, push keys) are
+generated once and kept in `/data`. Optional env vars: `SLIPNOTE_SEED_PASSWORD`,
+`SLIPNOTE_PUBLIC_URL`, `SLIPNOTE_SEED_PRINTER_HOST`, `PUID`/`PGID` (default `99`/`100`, Unraid's
+nobody/users). Back up by copying the `/data` folder.
+
+### Unraid app with an "update" button
+
+Create the container from the Unraid template instead of `docker run` and it shows up in the Docker tab like
+Plex or Pi-hole: an Autostart switch, an up-to-date / force update status, and a settings form.
+
+1. A GitHub Action publishes `ghcr.io/celliotth/slipnote:latest` on every push (check the repo's Actions tab).
+   Make the package **Public** (GitHub → your profile → Packages → slipnote → Package settings → Change visibility)
+   so Unraid can check for updates. The image holds the app code but no secrets.
+   If you keep it private, run `docker login ghcr.io -u celliotth` on Unraid with a *classic* token that has `read:packages`.
+2. Copy the template, in the Unraid terminal:
+   `cp /mnt/user/appdata/slipnote-src/unraid/slipnote.xml /boot/config/plugins/dockerMan/templates-user/my-slipnote.xml`
+3. Remove any container you started with `docker run` (`docker rm -f slipnote`). Your data folder is kept.
+4. Docker tab → **Add Container** → pick **my-slipnote** under User templates → **Apply**.
+5. Later updates: when the Docker tab shows "update ready", click **apply update**.
+
+**Not printing?** Open **More → Troubleshooting** in the app. It shows whether the print worker is running, lets you test
+the connection to each printer from the server (with a plain-English reason if it fails), lists what happened to the last
+slips, and has an activity log you can copy or download. The log files live in `/data/logs`, and the same lines appear in
+`docker logs slipnote`.
+
+**Space below each slip.** The cutter sits about an inch below the print head, so each slip is fed that far plus a margin
+before the cut. The default of 12 lines (about 6 per inch) leaves roughly an inch under the last line. Set
+`SLIPNOTE_FEED_LINES` (0 to 60) to change it; in Unraid it is the "Space below each slip" field.
+
+**QR codes on surprise notes.** The QR is printed as a picture, so it works on any printer (set `SLIPNOTE_QR_MODE=native`
+only if your printer has a working built-in QR command). It points at your **Public URL** when one is set, otherwise at the
+address you last opened Slipnote with, so open the app once from the phone or computer you normally use.
+
+### Voice notes and AI
+
+A voice note goes through three steps: **record or type**, **speech to text** (turns the recording into words), then **the AI**
+(turns the words into a tidy note and to-do items). You review it before it is saved or printed. Both services are optional:
+without them you can type or dictate with your phone keyboard's microphone, and a simple built-in method still splits the text into items.
+
+Set them in the container's advanced settings (Unraid) or as environment variables. Anything OpenAI-compatible works.
+
+| Setting | Cloud (OpenAI) | Your own server |
+|---|---|---|
+| Speech-to-text address / key / model | key only, model `whisper-1` | `http://<server-ip>:8000`, model of that server |
+| AI address / key / model | `https://api.openai.com/v1`, key, `gpt-4o-mini` | Ollama: `http://<server-ip>:11434/v1`, model `llama3.2:3b` |
+
+After saving, open **More → Troubleshooting → Voice notes and AI → Test**. It says whether each service is reachable and whether the
+model exists. If the AI cannot be reached, notes still work with the built-in method, and the activity log says why.
+
+The microphone button needs a secure (HTTPS) address; browsers block the mic on plain `http://`. Over plain `http://` use your phone
+keyboard's dictation to fill the text box instead.
+
+**Notes and voice notes into to-dos.** Type a note and press **Turn into to-dos**, or record or type one on the Voice screen. Slipnote
+splits it into separate to-dos and picks who each is for ("I need to do laundry and tell Rhonda to feed the dogs" gives you the
+laundry and Rhonda the dogs). It works without an AI; an AI makes it better at messy speech. Change anyone with the dropdown, edit,
+remove or add to-dos, then press **Process**. Each person who was given something gets a notification. Notifications need HTTPS and
+the app added to their phone's home screen with notifications allowed; otherwise the to-dos still appear on their list.
+
+Over plain `http://` on your LAN, session cookies are non-Secure. Behind HTTPS (e.g. Cloudflare Tunnel) set
+`SLIPNOTE_PUBLIC_URL=https://…` and they become Secure; `SLIPNOTE_COOKIE_SECURE=true|false` overrides.
+
+## Quick start (Unraid / any Docker host, Postgres + Compose)
 
 **Origin repo:** `https://origin.cursor.com/git/celliotth/tmp-b2df4941f3c9aed3.git`
 

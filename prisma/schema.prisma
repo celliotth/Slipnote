@@ -21,6 +21,7 @@ model Household {
   weatherEnabled Boolean @default(false)
   weatherLat     Float?
   weatherLon     Float?
+  weatherPlace   String?
   quoteEnabled   Boolean @default(false)
   verseEnabled   Boolean @default(false)
   verseBundle    String  @default("KJV")
@@ -76,6 +77,8 @@ model User {
   name         String
   passwordHash String
   mustChangePassword Boolean @default(false)
+  role         UserRole  @default(MEMBER)
+  credentialType CredentialType @default(PASSWORD)
   defaultNoteVisibility Visibility @default(SHARED)
   deliveryMode DeliveryMode @default(AUTO)
   householdId  String
@@ -96,6 +99,7 @@ model User {
   surpriseNotesReceived SurpriseNote[] @relation("SurpriseRecipient")
   choreCompletions ChoreCompletion[]
   apiTokens        ApiToken[]
+  childProfile     ChildProfile? @relation("ChildProfileUser")
 }
 
 model ChildProfile {
@@ -103,6 +107,9 @@ model ChildProfile {
   householdId String
   household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
   name        String
+  /// The sign-in account this child uses, so their chores show up when they log in.
+  userId      String?  @unique
+  user        User?    @relation("ChildProfileUser", fields: [userId], references: [id], onDelete: SetNull)
   pinHash     String?
   points      Int      @default(0)
   streak      Int      @default(0)
@@ -444,11 +451,24 @@ model Printer {
   printJobs   PrintJob[]
 }
 
+enum CredentialType {
+  PASSWORD
+  PIN
+}
+
+enum UserRole {
+  ADMIN
+  MEMBER
+  CHILD
+}
+
 enum PrintJobStatus {
   QUEUED
   PRINTING
   DONE
   FAILED
+  CANCELLED
+  HELD
 }
 
 enum ScheduleRecurrence {
@@ -538,6 +558,7 @@ model PrintJob {
   error       String?
   attempts    Int            @default(0)
   maxAttempts Int            @default(5)
+  nextAttemptAt DateTime?
   ephemeral   Boolean        @default(false)
   purgedAt    DateTime?
   createdAt   DateTime       @default(now())
