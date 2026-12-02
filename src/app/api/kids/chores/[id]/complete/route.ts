@@ -33,8 +33,17 @@ export async function POST(req: Request, { params }: Params) {
   const me = await prisma.user.findUnique({ where: { id: auth.session!.userId }, select: { role: true } });
   if (me?.role === "CHILD" && !isOwn) return jsonError("That chore isn't yours", 403);
   if (!isOwn) {
+    // A PIN has few combinations: 5 wrong tries in 15 minutes locks check-off for that child.
+    const key = `chorepin:${chore.childId}`;
+    const wrong = await prisma.loginAttempt.count({
+      where: { email: key, success: false, createdAt: { gte: new Date(Date.now() - 15 * 60_000) } },
+    });
+    if (wrong >= 5) return jsonError("Too many wrong PINs. Try again in 15 minutes.", 429);
     const pinOk = await verifyChildPin(chore.child.pinHash, parsed.data.pin);
-    if (!pinOk) return jsonError("Invalid PIN", 403);
+    if (!pinOk) {
+      await prisma.loginAttempt.create({ data: { email: key, ip: "chore-pin", success: false } });
+      return jsonError("Invalid PIN", 403);
+    }
   }
 
   // Once a day: tapping again must not earn the points twice.

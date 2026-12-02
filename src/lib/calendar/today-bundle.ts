@@ -37,7 +37,7 @@ export async function buildTodaySlipForUser(
   const events = await fetchTodayCalendarEventsForUser(householdId, userId, household.timeZone, now);
   const todos = await fetchTodayOpenItems(householdId, userId, now);
   const { localDate } = householdLocalClock(now, household.timeZone);
-  const extras = await buildTodaySlipExtras({ ...household, now });
+  const extras = await buildTodaySlipExtras({ ...household, householdId, now });
   const person = await prisma.user.findUnique({ where: { id: userId }, select: { name: true } });
   const child = await childProfileForUser(userId);
   const chores = child ? await choresForToday(child.id, householdId, now) : undefined;
@@ -95,7 +95,7 @@ export async function buildTodaySlipForHousehold(
     ).map((c) => c.choreId),
   );
   const { localDate } = householdLocalClock(now, household.timeZone);
-  const extras = await buildTodaySlipExtras({ ...household, now });
+  const extras = await buildTodaySlipExtras({ ...household, householdId, now });
   const completedYesterday = await countCompletedYesterday({ householdId, timeZone: household.timeZone, now });
 
   return formatFamilyDailyReceipt({

@@ -154,6 +154,8 @@ export function formatTodayCombinedReceipt(input: {
   completedYesterday?: number;
   extras?: {
     weatherLine?: string | null;
+    /** Tonight's planned dinner. */
+    dinner?: string | null;
     quote?: string | null;
     verse?: { ref: string; text: string } | null;
   };
@@ -175,6 +177,11 @@ export function formatTodayCombinedReceipt(input: {
   blocks.push(textBlock(headerLine, "center"));
   if (input.extras?.weatherLine) {
     blocks.push(textBlock(input.extras.weatherLine.slice(0, cols * 2), "center"));
+  }
+  if (input.extras?.dinner?.trim()) {
+    for (const line of wrapText(`Dinner: ${input.extras.dinner.trim()}`, cols)) {
+      blocks.push(textBlock(padCenter(line, cols), "center"));
+    }
   }
   if (input.extras?.quote) {
     blocks.push({ type: "divider" as const });
@@ -557,6 +564,8 @@ export function formatFamilyDailyReceipt(input: {
   completedYesterday?: number;
   extras?: {
     weatherLine?: string | null;
+    /** Tonight's planned dinner. */
+    dinner?: string | null;
     quote?: string | null;
     verse?: { ref: string; text: string } | null;
   };
@@ -578,6 +587,11 @@ export function formatFamilyDailyReceipt(input: {
   blocks.push(textBlock(headerLine, "center"));
   if (input.extras?.weatherLine) {
     blocks.push(textBlock(input.extras.weatherLine.slice(0, cols * 2), "center"));
+  }
+  if (input.extras?.dinner?.trim()) {
+    for (const line of wrapText(`Dinner: ${input.extras.dinner.trim()}`, cols)) {
+      blocks.push(textBlock(padCenter(line, cols), "center"));
+    }
   }
   if (input.extras?.quote) {
     blocks.push({ type: "divider" as const });
