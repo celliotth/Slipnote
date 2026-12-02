@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cut } from "./escpos";
+import { cut, feed, encodePrinterText, text, FEED_BEFORE_CUT } from "./escpos";
 import { escPosHasCutCommand, receiptToEscPos } from "./preview";
 import { formatTestReceipt } from "./templates";
 
@@ -8,7 +8,19 @@ describe("ESC/POS", () => {
     const r = formatTestReceipt(48);
     const buf = receiptToEscPos(r);
     expect(escPosHasCutCommand(buf)).toBe(true);
-    expect(buf.subarray(buf.length - 3).equals(cut(false))).toBe(true);
+    // partial cut (GS V 1), preceded by a 5-line feed so text clears the blade
+    expect(buf.subarray(buf.length - 3).equals(cut(true))).toBe(true);
+    expect(buf.subarray(buf.length - 3 - 3, buf.length - 3).equals(feed(FEED_BEFORE_CUT))).toBe(true);
+  });
+
+  it("starts every job with ESC @ (initialize)", () => {
+    const buf = receiptToEscPos(formatTestReceipt(48));
+    expect([...buf.subarray(0, 2)]).toEqual([0x1b, 0x40]);
+  });
+
+  it("uses a partial cut, not a full cut", () => {
+    expect([...cut(true)]).toEqual([0x1d, 0x56, 0x01]);
+    expect([...cut(false)]).toEqual([0x1d, 0x56, 0x00]);
   });
 
   it("test receipt uses configured columns", () => {
@@ -17,5 +29,32 @@ describe("ESC/POS", () => {
     expect(escPosHasCutCommand(buf)).toBe(true);
     expect(r48.columns).toBe(48);
     expect(r48.document.blocks.length).toBeGreaterThan(3);
+  });
+
+  it("selects the WPC1252 code page right after ESC @", () => {
+    const buf = receiptToEscPos(formatTestReceipt(48));
+    expect([...buf.subarray(2, 5)]).toEqual([0x1b, 0x74, 16]);
+  });
+
+  describe("printer text encoding (Windows-1252)", () => {
+    it("keeps plain ASCII as it is", () => {
+      expect(encodePrinterText("Hello, 12:30 PM")).toEqual(Buffer.from("Hello, 12:30 PM"));
+    });
+    it("encodes the middle dot used in slip headers", () => {
+      expect([...encodePrinterText("Tue · 6 PM")]).toEqual([...Buffer.from("Tue ", "latin1"), 0xb7, ...Buffer.from(" 6 PM", "latin1")]);
+    });
+    it("encodes curly quotes, dashes and accents", () => {
+      expect([...encodePrinterText("’“—é")]).toEqual([0x92, 0x93, 0x97, 0xe9]);
+    });
+    it("folds hearts and sparkles to asterisks and drops emoji", () => {
+      expect(encodePrinterText("♥♥♥").toString("latin1")).toBe("***");
+      expect(encodePrinterText("a🎁b✨c").toString("latin1")).toBe("abc");
+    });
+    it("replaces characters it cannot print with ?", () => {
+      expect(encodePrinterText("日").toString("latin1")).toBe("?");
+    });
+    it("text() adds a line feed", () => {
+      expect([...text("x")]).toEqual([0x78, 0x0a]);
+    });
   });
 });
