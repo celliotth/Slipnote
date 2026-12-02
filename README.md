@@ -110,6 +110,13 @@ laundry and Rhonda the dogs). It works without an AI; an AI makes it better at m
 remove or add to-dos, then press **Process**. Each person who was given something gets a notification. Notifications need HTTPS and
 the app added to their phone's home screen with notifications allowed; otherwise the to-dos still appear on their list.
 
+**HTTPS.** The microphone button and push notifications need a secure address. See [docs/https.md](docs/https.md) for three ways to get one.
+
+**Tests on every change.** The CI workflow runs the type check, the tests and a production build on every pull request and push to
+`main`. It runs on GitHub's machines unless you set the repository variable `CI_RUNS_ON` (for example to
+`["self-hosted","unraid","build"]` to use your own runners); delete the variable to go back. Pull requests from forks always run on
+GitHub's machines.
+
 Over plain `http://` on your LAN, session cookies are non-Secure. Behind HTTPS (e.g. Cloudflare Tunnel) set
 `SLIPNOTE_PUBLIC_URL=https://…` and they become Secure; `SLIPNOTE_COOKIE_SECURE=true|false` overrides.
 
