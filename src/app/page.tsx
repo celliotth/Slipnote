@@ -8,6 +8,7 @@ import {
   type PreviewItemWire,
   type TodoListWire,
 } from "@/lib/client-api";
+import { ComingUp } from "@/components/ComingUp";
 import { QuickPrintButton } from "@/components/QuickPrintButton";
 import Link from "next/link";
 
@@ -266,6 +267,8 @@ export default function HomePage() {
             </ul>
           </details>
         ) : null}
+
+        <ComingUp />
       </section>
 
       {primaryList ? (

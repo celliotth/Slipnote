@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { jsonError, jsonOk } from "@/lib/api";
 import { requireApiAuth } from "@/lib/auth/guard";
 import { assertSafeIcsUrl } from "@/lib/calendar/ics-fetch";
+import { countUpcomingBySource } from "@/lib/calendar/today-query";
 import { encryptIcsSecret, syncCalendarSource } from "@/lib/calendar/sync";
 
 const icsSchema = z.object({
@@ -27,7 +28,8 @@ export async function GET() {
     },
     orderBy: { createdAt: "asc" },
   });
-  return jsonOk({ sources });
+  const counts = await countUpcomingBySource(sources.map((x) => x.id));
+  return jsonOk({ sources: sources.map((x) => ({ ...x, eventCount: counts[x.id] ?? 0 })) });
 }
 
 export async function POST(req: Request) {

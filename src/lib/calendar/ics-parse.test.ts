@@ -52,3 +52,26 @@ describe("parseIcsEventsInWindow", () => {
     expect(standups.length).toBeGreaterThanOrEqual(2);
   });
 });
+import { describe as d2, it as it2, expect as ex2 } from "vitest";
+
+d2("google-style feeds", () => {
+  const ics = [
+    "BEGIN:VCALENDAR", "VERSION:2.0",
+    "BEGIN:VEVENT", "DTSTART;TZID=America/Chicago:20240101T170000", "DTEND;TZID=America/Chicago:20240101T180000",
+    "RRULE:FREQ=WEEKLY;BYDAY=TU", "EXDATE;TZID=America/Chicago:20261208T170000", "UID:w@x", "SUMMARY:Soccer", "END:VEVENT",
+    "BEGIN:VEVENT", "DTSTART;VALUE=DATE:20261202", "DTEND;VALUE=DATE:20261203", "UID:a@x", "SUMMARY:Trash", "END:VEVENT",
+    "END:VCALENDAR",
+  ].join("\r\n");
+  it2("skips excluded dates of a repeating event", () => {
+    const r = parseIcsEventsInWindow(ics, new Date("2026-12-01T00:00:00Z"), new Date("2026-12-20T00:00:00Z"), "America/Chicago");
+    const soccer = r.filter((e) => e.title === "Soccer").map((e) => e.startAt.toISOString());
+    ex2(soccer).toEqual(["2026-12-01T23:00:00.000Z", "2026-12-15T23:00:00.000Z"]);
+  });
+  it2("keeps an all-day event on its own calendar day in the household zone", () => {
+    const r = parseIcsEventsInWindow(ics, new Date("2026-12-01T00:00:00Z"), new Date("2026-12-20T00:00:00Z"), "America/Chicago");
+    const t = r.find((e) => e.title === "Trash")!;
+    ex2(t.allDay).toBe(true);
+    ex2(t.startAt.toISOString()).toBe("2026-12-02T06:00:00.000Z");
+    ex2(t.endAt.toISOString()).toBe("2026-12-03T06:00:00.000Z");
+  });
+});
