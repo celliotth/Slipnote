@@ -1,5 +1,17 @@
 import { BRAND } from "@slipnote/config";
 import { checkbox, divider, padCenter, wrapText } from "./columns";
+
+/** Double-size text fits half as many characters per line, so wrap and centre it at half width. */
+function bigCentered(text: string, cols: number): string {
+  const w = Math.max(8, Math.floor(cols / 2));
+  return wrapText(text.trim() || " ", w)
+    .map((line) => padCenter(line, w))
+    .join("\n");
+}
+
+function bigLeft(text: string, cols: number): string {
+  return wrapText(text.trim() || " ", Math.max(8, Math.floor(cols / 2))).join("\n");
+}
 import { format } from "date-fns";
 import {
   type ReceiptDocument,
@@ -8,7 +20,7 @@ import {
   documentToLegacyLines,
 } from "./receipt-blocks";
 import type { BitonalImage } from "./raster";
-import { encodeQrWithFallback, parseQrMatrix } from "./qrcode-escpos";
+import { encodeQrWithFallback, parseQrMatrix, qrModulePx } from "./qrcode-escpos";
 import { qrModulesToBitonal } from "./raster";
 
 export interface ReceiptBuildResult {
@@ -229,13 +241,13 @@ export async function formatSurpriseRevealReceipt(input: {
     textBlock(padCenter(label, cols), "center"),
     textBlock(padCenter(deco, cols), "bold"),
     { type: "divider" as const },
-    textBlock(padCenter(input.teaser.slice(0, cols), cols), "large"),
+    textBlock(bigCentered(input.teaser.slice(0, 80), cols), "large"),
     { type: "divider" as const },
   ];
 
   const qr = await encodeQrWithFallback(input.qrUrl);
   const qrBitonal =
-    qr.image ?? qrModulesToBitonal(parseQrMatrix(input.qrUrl), 4);
+    qr.image ?? qrModulesToBitonal(parseQrMatrix(input.qrUrl), qrModulePx(parseQrMatrix(input.qrUrl).length));
   if (qr.method === "native") {
     blocks.push({
       type: "raw",
@@ -281,7 +293,7 @@ export function formatQuickPrintReceipt(input: {
     { type: "divider" as const },
   ];
   if (input.subtitle?.trim()) {
-    blocks.push(textBlock(input.subtitle.trim().slice(0, cols), "large"));
+    blocks.push(textBlock(bigLeft(input.subtitle.trim().slice(0, 80), cols), "large"));
   }
   if (input.photoImage) {
     blocks.push(imageBlock(input.photoImage, "center"));
@@ -384,7 +396,7 @@ export function formatActionItemsReceipt(input: {
   const blocks = [
     textBlock(padCenter(BRAND.receiptHeader, cols), "center"),
     textBlock(padCenter("Action items", cols), "center"),
-    textBlock(padCenter(input.title, cols), "large"),
+    textBlock(bigCentered(input.title, cols), "large"),
     { type: "divider" as const },
     ...wrapText(input.summary, cols).map((line) => textBlock(line, "normal")),
     { type: "divider" as const },

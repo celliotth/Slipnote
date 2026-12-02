@@ -81,6 +81,10 @@ slips, and has an activity log you can copy or download. The log files live in `
 before the cut. The default of 12 lines (about 6 per inch) leaves roughly an inch under the last line. Set
 `SLIPNOTE_FEED_LINES` (0 to 60) to change it; in Unraid it is the "Space below each slip" field.
 
+**QR codes on surprise notes.** The QR is printed as a picture, so it works on any printer (set `SLIPNOTE_QR_MODE=native`
+only if your printer has a working built-in QR command). It points at your **Public URL** when one is set, otherwise at the
+address you last opened Slipnote with, so open the app once from the phone or computer you normally use.
+
 Over plain `http://` on your LAN, session cookies are non-Secure. Behind HTTPS (e.g. Cloudflare Tunnel) set
 `SLIPNOTE_PUBLIC_URL=https://…` and they become Secure; `SLIPNOTE_COOKIE_SECURE=true|false` overrides.
 
