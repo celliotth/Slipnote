@@ -2,11 +2,16 @@
 
 :root,
 [data-theme="warm"] {
-  --background: #0c0a09;
-  --foreground: #fafaf9;
-  --surface: #1c1917;
-  --accent: #f59e0b;
-  --accent-muted: rgba(245, 158, 11, 0.45);
+  /* Charcoal, Smoke Shade, Molten Amber, Ember Red */
+  --background: #0c0906;
+  --foreground: #fbf3e8;
+  --surface: #231a12;
+  --accent: #ffb23f;
+  --accent-muted: rgba(255, 178, 63, 0.45);
+  --ember: #ff5a36;
+  --line: rgba(255, 224, 178, 0.12);
+  --muted: rgba(251, 243, 232, 0.6);
+  --glow: rgba(255, 150, 40, 0.16);
 }
 
 [data-theme="slate"] {
@@ -15,6 +20,9 @@
   --surface: #1e293b;
   --accent: #38bdf8;
   --accent-muted: rgba(56, 189, 248, 0.45);
+  --line: rgba(255, 255, 255, 0.08);
+  --muted: rgba(241, 245, 249, 0.58);
+  --glow: rgba(56, 189, 248, 0.12);
 }
 
 [data-theme="forest"] {
@@ -23,6 +31,37 @@
   --surface: #14281a;
   --accent: #4ade80;
   --accent-muted: rgba(74, 222, 128, 0.45);
+  --line: rgba(255, 255, 255, 0.08);
+  --muted: rgba(236, 253, 245, 0.58);
+  --glow: rgba(74, 222, 128, 0.12);
+}
+
+@theme {
+  /* stone -> charcoal / smoke (warm neutrals) */
+  --color-stone-50: #fbf7f1;
+  --color-stone-100: #f6efe5;
+  --color-stone-200: #e8dfd2;
+  --color-stone-300: #d3c5b3;
+  --color-stone-400: #b3a18b;
+  --color-stone-500: #8f7b64;
+  --color-stone-600: #6b5843;
+  --color-stone-700: #4a3b2c;
+  --color-stone-800: #33271c;
+  --color-stone-900: #231a12;
+  --color-stone-950: #0c0906;
+  /* amber -> molten amber */
+  --color-amber-100: #fff0d6;
+  --color-amber-200: #ffe1b3;
+  --color-amber-300: #ffd28f;
+  --color-amber-400: #ffc25e;
+  --color-amber-500: #ffb23f;
+  --color-amber-600: #e8982a;
+  --color-amber-700: #c27a17;
+  /* rose / red -> ember red (used for remove, cancel, errors) */
+  --color-rose-300: #ff9b82;
+  --color-rose-400: #ff7a58;
+  --color-rose-500: #ff5a36;
+  --color-rose-600: #e04523;
 }
 
 @theme inline {
@@ -66,10 +105,8 @@ body {
 
 /* ── Slipnote design tokens ───────────────────────────────────────── */
 :root {
-  --line: rgba(255, 255, 255, 0.08);
-  --muted: rgba(250, 250, 249, 0.58);
-  --paper: #ece9e1;
-  --ink: #1c1a17;
+  --paper: #f3eadb;
+  --ink: #1c1209;
   --nav-h: 4.25rem;
 }
 
@@ -133,4 +170,19 @@ body[data-nav="1"] .app-pad {
     position: static;
     max-width: none;
   }
+}
+
+/* A faint glow at the top edge, like the light from a lit screen. */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(90% 45% at 50% -8%, var(--glow, transparent), transparent 70%);
+}
+
+/* Primary actions glow softly. */
+.glow-accent {
+  box-shadow: 0 10px 30px -12px var(--accent-muted);
 }

@@ -111,7 +111,7 @@ export default function HomePage() {
             type="button"
             onClick={() => printSlip()}
             disabled={!pendingReceipt || printing}
-            className="flex-1 rounded-2xl bg-[var(--accent)] py-3.5 text-base font-semibold text-[var(--background)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--background)] active:scale-[0.99] disabled:opacity-40"
+            className="glow-accent flex-1 rounded-2xl bg-[var(--accent)] py-3.5 text-base font-semibold text-[var(--background)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--background)] active:scale-[0.99] disabled:opacity-40"
           >
             {printing ? "Sending…" : "Print today's slip"}
           </button>
@@ -199,7 +199,7 @@ function TodoList({
             <span className={`min-w-0 flex-1 text-[15px] ${item.done ? "text-[var(--muted)] line-through" : ""}`}>
               {item.title}
               {item.streak > 0 ? (
-                <span className="ml-2 text-xs text-[var(--accent)]">{item.streak} day streak</span>
+                <span className="ml-2 text-xs text-[var(--ember)]">{item.streak} day streak</span>
               ) : null}
             </span>
             <QuickPrintButton
