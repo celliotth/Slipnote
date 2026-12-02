@@ -13,6 +13,7 @@ import { PrintJobStatus, type PrinterRole } from "@prisma/client";
 import { incrementPaperUsage } from "./printer-health";
 import { resolvePrinterIdByRole } from "@/lib/printers/resolve-role";
 import { logEvent } from "@/lib/log";
+import { alertSlipHeld } from "./held-alert";
 import { MAX_TRIES, describeDelay, stateAfterFailure } from "./retry-policy";
 
 const PAYLOAD_DIR = process.env.SLIPNOTE_PRINT_PAYLOAD_DIR ?? "/data/print-jobs";
@@ -166,6 +167,7 @@ export async function runDuePrintJobs(limit = 10): Promise<number> {
         logEvent("error", "print", `Failed to print "${job.label}"; trying again in ${describeDelay(next.retryInMs)}`, message);
       } else {
         logEvent("error", "print", `"${job.label}" is on hold after ${MAX_TRIES} tries; restart it once the printer is fixed`, message);
+        await alertSlipHeld(job.householdId, job.label).catch(() => undefined);
       }
     }
   }

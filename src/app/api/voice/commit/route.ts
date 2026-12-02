@@ -1,4 +1,7 @@
 import { z } from "zod";
+import { formatTodoItemReceipt } from "@slipnote/print-engine";
+import { enqueueReceipt } from "@/lib/print/service";
+import { resolvePrintColumns } from "@/lib/calendar/today-bundle";
 import { tidyText, tidyTitle } from "@/lib/text/clean";
 import { prisma } from "@/lib/db";
 import { jsonError, jsonOk } from "@/lib/api";
@@ -156,6 +159,21 @@ export async function POST(req: Request) {
         sent > 0 ? "notification sent" : "no notification sent (they have not turned on notifications on a device)",
       );
       if (who) notified.push(who.name);
+      if (sent === 0 && who) {
+        // They have no device that can be notified, so put it on paper instead.
+        try {
+          const columns = await resolvePrintColumns(householdId);
+          const receipt = formatTodoItemReceipt({
+            subtitle: `For ${who.name} · from ${me?.name ?? "someone"}`,
+            items: titles.map((t) => ({ title: t, done: false })),
+            columns,
+          });
+          await enqueueReceipt(householdId, null, `To-do for ${who.name}`, receipt, { ephemeral: true });
+          logEvent("info", "print", `Printed a to-do slip for ${who.name}`, "they have no notification device");
+        } catch (e) {
+          logEvent("warn", "print", `Could not queue a to-do slip for ${who.name}`, e instanceof Error ? e.message : String(e));
+        }
+      }
     }
   }
 

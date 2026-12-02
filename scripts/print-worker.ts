@@ -8,6 +8,7 @@ import { runDuePrintJobs } from "../src/lib/print/service";
 import { runScheduledDailyPrints } from "../src/lib/print/daily-scheduler";
 import { runScheduledNotes } from "../src/lib/schedule/runner";
 import { syncAllCalendarSources } from "../src/lib/calendar/sync";
+import { tidyOldCompletedTasks } from "../src/lib/todos/tidy";
 import { runPrinterHealthPolls } from "../src/lib/print/printer-health";
 import { runTodoEscalations } from "../src/lib/escalation/runner";
 import { logEvent, writeWorkerHeartbeat } from "../src/lib/log";
@@ -22,6 +23,7 @@ const CALENDAR_SYNC_MS = Number(process.env.SLIPNOTE_CALENDAR_SYNC_INTERVAL_MS ?
 const PRINTER_HEALTH_MS = Number(process.env.SLIPNOTE_PRINTER_HEALTH_INTERVAL_MS ?? "120000");
 let lastCalendarSync = 0;
 let lastPrinterHealth = 0;
+let lastTidy = 0;
 
 async function tick() {
   writeWorkerHeartbeat(appConfig.printDevMode);
@@ -42,6 +44,11 @@ async function tick() {
       lastPrinterHealth = Date.now();
       const nHealth = await runPrinterHealthPolls();
       if (nHealth > 0) console.log(`[print-worker] polled ${nHealth} printer(s)`);
+    }
+    if (Date.now() - lastTidy >= 3_600_000) {
+      lastTidy = Date.now();
+      const gone = await tidyOldCompletedTasks();
+      if (gone > 0) console.log(`[print-worker] tidied ${gone} old finished task(s)`);
     }
     const n = await runDuePrintJobs();
     if (n > 0) console.log(`[print-worker] processed ${n} job(s)`);

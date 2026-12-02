@@ -1,15 +1,19 @@
 import { pickDailyQuote, pickDailyVerse, type VerseBundle } from "./daily-pick";
 import { fetchOpenMeteoWeather } from "./weather";
 import { logEvent } from "@/lib/log";
+import { tonightsDinner } from "@/lib/meals/tonight";
 
 export interface TodaySlipExtras {
   weatherLine: string | null;
+  dinner: string | null;
   quote: string | null;
   verse: { ref: string; text: string } | null;
 }
 
 export async function buildTodaySlipExtras(input: {
   now: Date;
+  householdId: string;
+  timeZone: string;
   weatherEnabled: boolean;
   weatherLat: number | null;
   weatherLon: number | null;
@@ -33,5 +37,6 @@ export async function buildTodaySlipExtras(input: {
   const verse = input.verseEnabled
     ? pickDailyVerse(input.now, (input.verseBundle === "WEB" ? "WEB" : "KJV") as VerseBundle)
   : null;
-  return { weatherLine, quote, verse };
+  const dinner = await tonightsDinner(input.householdId, input.timeZone, input.now).catch(() => null);
+  return { weatherLine, dinner, quote, verse };
 }
