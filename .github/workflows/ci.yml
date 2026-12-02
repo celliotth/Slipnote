@@ -1,0 +1,76 @@
+# CI: type-check, unit tests, schema check and a production build for every pull request and
+# every push to main.
+#
+# Where it runs: the job reads the repository variable CI_RUNS_ON
+# (Settings -> Secrets and variables -> Actions -> Variables).
+#   - Not set (the default): GitHub-hosted `ubuntu-latest`. Nothing changes.
+#   - Home server: set CI_RUNS_ON to ["self-hosted","unraid","build"].
+#   - Fall back at once: delete the variable.
+# Pull requests from forks always run on `ubuntu-latest`, so code from outside never runs on the
+# home server. The self-hosted runners take one job at a time, so everything is ONE job here.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNS_ON || '"ubuntu-latest"') }}
+    timeout-minutes: 25
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check this machine can run the job
+        run: |
+          set -eu
+          if [ "${RUNNER_OS}-${RUNNER_ARCH}" != "Linux-X64" ]; then
+            echo "::error::This job needs a Linux-X64 runner, but this one is ${RUNNER_OS}-${RUNNER_ARCH}."
+            exit 1
+          fi
+          if ! command -v openssl >/dev/null 2>&1; then
+            echo "::error::openssl is not installed on this runner (Prisma needs it). Install it in the runner image."
+            exit 1
+          fi
+          # A reused machine must not leave files in fixed /tmp paths: use the per-job temp folder.
+          echo "TMPDIR=${RUNNER_TEMP}" >> "${GITHUB_ENV}"
+
+      # Do not rely on whatever Node the machine happens to have.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci --legacy-peer-deps
+
+      - name: The SQLite schema matches the Postgres one
+        run: |
+          set -eu
+          sed -e 's/provider *= *"postgresql"/provider      = "sqlite"/' -e '/binaryTargets/d' \
+            prisma/schema.prisma > "${RUNNER_TEMP}/schema.sqlite.prisma"
+          if ! diff -u prisma/schema.sqlite.prisma "${RUNNER_TEMP}/schema.sqlite.prisma"; then
+            echo "::error::prisma/schema.sqlite.prisma is out of date. Regenerate it with the sed command in Dockerfile.single."
+            exit 1
+          fi
+
+      - name: Type-check
+        run: npx tsc --noEmit
+
+      - name: Tests
+        run: npx vitest run
+
+      - name: Production build
+        run: npm run build
