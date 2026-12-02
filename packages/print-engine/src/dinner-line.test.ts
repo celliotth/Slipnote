@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { formatFamilyDailyReceipt, formatTodayCombinedReceipt } from "./templates";
 
-const text = (r: { blocks?: unknown }) => JSON.stringify(r);
+const text = (r: unknown) => JSON.stringify(r);
 
 describe("dinner on the daily slips", () => {
   it("prints tonight's dinner when one is planned", () => {
