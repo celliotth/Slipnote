@@ -1,8 +1,8 @@
 import crypto from "node:crypto";
-import { PrismaClient } from "@prisma/client";
+import { createPrismaClient } from "../src/lib/db-client";
 import bcrypt from "bcryptjs";
 
-const prisma = new PrismaClient();
+const prisma = createPrismaClient();
 
 const ACCOUNTS = [
   { email: "owner@home.local", name: "Owner", role: "Owner", userRole: "ADMIN" },

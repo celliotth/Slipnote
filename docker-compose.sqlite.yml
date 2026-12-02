@@ -1,6 +1,6 @@
 # Lighter Pi profile: no Postgres container — SQLite file on slipnote_data volume.
 # Usage: docker compose -f docker-compose.sqlite.yml up -d --build
-# Note: first boot runs prisma generate with schema.sqlite.prisma inside the entrypoint.
+# Note: first boot runs prisma generate and db push with schema.sqlite.prisma inside the entrypoint.
 
 services:
   app:
