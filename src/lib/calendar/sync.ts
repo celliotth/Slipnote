@@ -7,6 +7,8 @@ import { parseIcsEventsInWindow } from "./ics-parse";
 import type { GoogleTokenSecret, IcsSecret } from "./types";
 import { encryptGoogleSecret, refreshGoogleAccessToken } from "./google-oauth";
 import { zonedDayRange } from "./local-day";
+import { assertSafeIcsUrl } from "./ics-fetch";
+import { analyzeIcsFeed } from "./diagnose";
 
 const SYNC_LOOKBACK_DAYS = 1;
 const SYNC_LOOKAHEAD_DAYS = 21;
@@ -166,3 +168,73 @@ export function encryptIcsSecret(url: string): string {
 }
 
 export { zonedDayRange, syncWindowForHousehold };
+
+export interface CalendarTestResult {
+  ok: boolean;
+  headline: string;
+  lines: string[];
+  hint: string | null;
+  upcoming: { title: string; when: string }[];
+}
+
+const statusHint = (status: number) =>
+  status === 404 || status === 410
+    ? "The link no longer exists. In Google Calendar, copy the secret iCal address again (Settings, the calendar, Integrate calendar)."
+    : status === 401 || status === 403
+      ? "The calendar refused access. A private calendar needs its secret iCal address; the public address only works for public calendars."
+      : "The calendar's server had a problem. Try again in a minute.";
+
+/** Fetch a calendar right now, say exactly what came back, and store what it found. */
+export async function testCalendarSource(sourceId: string, userId: string, now = new Date()): Promise<CalendarTestResult | null> {
+  const source = await prisma.calendarSource.findFirst({
+    where: { id: sourceId, userId },
+    include: { user: { include: { household: true } } },
+  });
+  if (!source) return null;
+  const timeZone = source.user.household.timeZone;
+  const lines: string[] = [];
+  let hint: string | null = null;
+  let upcoming: CalendarTestResult["upcoming"] = [];
+
+  if (source.type === "ICS") {
+    const secret = JSON.parse(decryptAtRest(source.secretCiphertext)) as IcsSecret;
+    try {
+      const safe = await assertSafeIcsUrl(secret.url);
+      lines.push("The link is allowed.");
+      const res = await fetch(safe.toString(), { signal: AbortSignal.timeout(20_000), redirect: "follow", headers: { Accept: "text/calendar,text/plain,*/*" } });
+      lines.push(`The calendar server answered ${res.status}.`);
+      if (!res.ok) return { ok: false, headline: `Could not download the calendar (${res.status}).`, lines, hint: statusHint(res.status), upcoming };
+      const report = analyzeIcsFeed(await res.text(), timeZone, now);
+      lines.push(report.looksLikeCalendar ? `Downloaded a calendar (${Math.max(1, Math.round(report.bytes / 1024))} KB) with ${report.eventsInFile} event${report.eventsInFile === 1 ? "" : "s"} in it.` : "Downloaded something, but it is not a calendar.");
+      if (report.problem) return { ok: false, headline: report.problem, lines, hint: report.hint, upcoming: report.upcoming };
+      upcoming = report.upcoming;
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      return {
+        ok: false,
+        headline: "Could not reach the calendar.",
+        lines: [...lines, message],
+        hint: /resolve|ENOTFOUND|fetch failed/i.test(message) ? "Slipnote needs internet access to download it. Check the server's connection and DNS." : null,
+        upcoming,
+      };
+    }
+  }
+
+  await syncCalendarSource(sourceId, now);
+  const fresh = await prisma.calendarSource.findUnique({ where: { id: sourceId }, select: { syncError: true } });
+  if (fresh?.syncError) return { ok: false, headline: "Downloaded, but saving the events failed.", lines: [...lines, fresh.syncError], hint: null, upcoming };
+  const { startUtc, endUtc } = zonedDayRange(timeZone, now);
+  const [stored, today] = await Promise.all([
+    prisma.calendarEventCache.count({ where: { sourceId, endAt: { gt: now } } }),
+    prisma.calendarEventCache.count({ where: { sourceId, startAt: { lt: endUtc }, endAt: { gt: startUtc } } }),
+  ]);
+  lines.push(`Saved ${stored} upcoming event${stored === 1 ? "" : "s"} (the next three weeks). ${today} ${today === 1 ? "is" : "are"} today.`);
+  if (stored === 0 && upcoming.length > 0) hint = "Events exist but they are more than three weeks away. They will appear as the date gets closer.";
+  return {
+    ok: true,
+    headline: today > 0 ? `Working. ${today} event${today === 1 ? "" : "s"} today.` : "Working. Nothing is on today.",
+    lines,
+    hint,
+    upcoming,
+  };
+}

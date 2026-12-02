@@ -7,7 +7,7 @@ import { logEvent } from "@/lib/log";
 export async function GET() {
   const auth = await requireApiAuth();
   if ("error" in auth && auth.error) return auth.error;
-  return jsonOk(voiceSummary());
+  return jsonOk(await voiceSummary());
 }
 
 /** Try both connections and say what happened. */

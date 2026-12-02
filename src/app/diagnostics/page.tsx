@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { VoiceSetupForm } from "@/components/VoiceSetupForm";
 import { clientApi, setCsrfToken, type DiagnosticsWire, type VoiceCheckWire } from "@/lib/client-api";
 
 type CheckResult = { ok: boolean; ms: number; message: string; hint?: string };
@@ -34,6 +35,10 @@ export default function DiagnosticsPage() {
   const [voice, setVoice] = useState<{ speech: VoiceCheckWire; ai: VoiceCheckWire } | null>(null);
   const [voiceBusy, setVoiceBusy] = useState(false);
   const [secure, setSecure] = useState<boolean | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
+  useEffect(() => {
+    clientApi.me().then((m) => setIsAdmin(m.user.role === "ADMIN")).catch(() => undefined);
+  }, []);
   useEffect(() => setSecure(window.isSecureContext), []);
 
   async function testVoice() {
@@ -57,6 +62,11 @@ export default function DiagnosticsPage() {
     setData(await clientApi.diagnostics());
     clientApi.version().then((v) => setBuild(v.build)).catch(() => undefined);
     setError(null);
+  }, []);
+
+  useEffect(() => {
+    const id = window.location.hash.slice(1);
+    if (id) setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth" }), 400);
   }, []);
 
   useEffect(() => {
@@ -248,25 +258,38 @@ export default function DiagnosticsPage() {
         )}
       </section>
 
-      <section className="mt-8" aria-label="Secure connection">
+      <section id="secure" className="mt-8 scroll-mt-6" aria-label="Secure connection">
         <h2 className="text-[15px] font-medium">Secure connection</h2>
+        <p className="mt-1 text-sm text-[var(--muted)]">
+          Web addresses that start with <strong>https://</strong> are encrypted and show a padlock. Phones only allow the microphone and
+          notifications on those pages, so this matters for two features. Everything else works on plain <strong>http://</strong>.
+        </p>
         {secure === null ? (
-          <p className="mt-1 text-sm text-[var(--muted)]">Checking…</p>
+          <p className="mt-2 text-sm text-[var(--muted)]">Checking…</p>
         ) : secure ? (
-          <p className="mt-1 text-sm text-emerald-400">This page is secure (https). The microphone button and phone notifications can work.</p>
+          <p className="mt-2 text-sm text-emerald-400">✓ This page is secure. The microphone button and phone notifications can work.</p>
         ) : (
-          <p className="mt-1 text-sm text-[var(--ember)]">
-            This page is not secure, so the microphone button and phone notifications are switched off by the browser. Typing and everything
-            else works. To fix it, follow{" "}
-            <a className="underline" href="https://github.com/celliotth/Slipnote/blob/main/docs/https.md" target="_blank" rel="noreferrer">
-              the secure address guide
-            </a>
-            .
-          </p>
+          <div className="mt-2 text-sm">
+            <p className="text-[var(--ember)]">✗ This page is not secure, so the microphone button and phone notifications are switched off by your browser.</p>
+            <p className="mt-2 font-medium">Fix it with Nginx Proxy Manager (a few steps, once):</p>
+            <ol className="mt-1 list-decimal space-y-1 pl-5 text-[var(--muted)]">
+              <li>Get a certificate for a name you own, like slipnote.yourdomain.com, using the DNS challenge.</li>
+              <li>Add a Proxy Host for that name that points to this server on port 43123, with the certificate.</li>
+              <li>In Pi-hole, add a Local DNS record so that name points to Nginx Proxy Manager.</li>
+              <li>Open Slipnote at the new https:// name on each phone. QR codes follow the address you use.</li>
+            </ol>
+            <p className="mt-2">
+              Full steps with screenshots-level detail:{" "}
+              <a className="underline" href="https://github.com/celliotth/Slipnote/blob/main/docs/https.md" target="_blank" rel="noreferrer">
+                the secure address guide
+              </a>
+              .
+            </p>
+          </div>
         )}
       </section>
 
-      <section className="mt-8" aria-label="Voice notes and AI">
+      <section id="voice" className="mt-8 scroll-mt-6" aria-label="Voice notes and AI">
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-[15px] font-medium">Voice notes and AI</h2>
           <button type="button" className={btn} onClick={() => testVoice()} disabled={voiceBusy}>
@@ -276,6 +299,7 @@ export default function DiagnosticsPage() {
         <p className="mt-1 text-sm text-[var(--muted)]">
           Speech to text turns a recording into words. The AI then organizes the words into a note and a to-do list.
         </p>
+        {isAdmin ? <VoiceSetupForm onSaved={() => setVoice(null)} /> : null}
         {voice ? (
           <ul className="mt-2 divide-y divide-[var(--line)] border-y border-[var(--line)]">
             {(
@@ -295,7 +319,7 @@ export default function DiagnosticsPage() {
             ))}
           </ul>
         ) : (
-          <p className="mt-2 text-sm text-[var(--muted)]">Press Test to see whether both are connected.</p>
+          <p className="mt-2 text-sm text-[var(--muted)]">Press Test to see whether both are connected.{isAdmin ? "" : " An admin sets these up here."}</p>
         )}
       </section>
 
