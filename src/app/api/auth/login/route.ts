@@ -5,9 +5,11 @@ import { getSession } from "@/lib/auth/session";
 import { generateCsrfToken } from "@/lib/auth/csrf";
 import { isLoginRateLimited, recordLoginAttempt } from "@/lib/auth/rate-limit";
 import { jsonError, jsonOk } from "@/lib/api";
+import { ensureHouseholdAdmin } from "@/lib/auth/admin";
+import { normalizeLogin } from "@/lib/people";
 
 const bodySchema = z.object({
-  email: z.string().email(),
+  email: z.string().trim().min(1).max(120),
   password: z.string().min(1),
 });
 
@@ -23,14 +25,15 @@ export async function POST(req: Request) {
   }
 
   const user = await prisma.user.findUnique({
-    where: { email: email.toLowerCase() },
+    where: { email: normalizeLogin(email) },
     include: { household: true },
   });
 
   const ok = user && (await verifyPassword(password, user.passwordHash));
   await recordLoginAttempt(email, ip, !!ok);
-  if (!ok) return jsonError("Invalid email or password", 401);
+  if (!ok) return jsonError("Wrong sign-in or password", 401);
 
+  await ensureHouseholdAdmin(user!.householdId);
   const csrfToken = generateCsrfToken();
   const session = await getSession();
   session.userId = user!.id;

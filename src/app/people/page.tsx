@@ -1,0 +1,268 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { clientApi, setCsrfToken, type PersonWire } from "@/lib/client-api";
+
+export default function PeoplePage() {
+  const [state, setState] = useState<"loading" | "denied" | "ready">("loading");
+  const [me, setMe] = useState("");
+  const [people, setPeople] = useState<PersonWire[]>([]);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [secret, setSecret] = useState<{ name: string; password: string; login: string } | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  const [name, setName] = useState("");
+  const [login, setLogin] = useState("");
+  const [makeAdmin, setMakeAdmin] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editLogin, setEditLogin] = useState("");
+
+  const load = useCallback(async () => {
+    const who = await clientApi.me();
+    if (who.csrfToken) setCsrfToken(who.csrfToken);
+    if (who.user.role !== "ADMIN") {
+      setState("denied");
+      return;
+    }
+    const r = await clientApi.people();
+    setMe(r.me);
+    setPeople(r.users);
+    setState("ready");
+  }, []);
+
+  useEffect(() => {
+    load().catch(() => {
+      window.location.href = "/login";
+    });
+  }, [load]);
+
+  const fail = (e: unknown) => setMsg({ ok: false, text: e instanceof Error ? e.message : "Something went wrong" });
+
+  async function add(e: React.FormEvent) {
+    e.preventDefault();
+    setMsg(null);
+    try {
+      const r = await clientApi.addPerson({ name, login, role: makeAdmin ? "ADMIN" : "MEMBER" });
+      setSecret({ name: r.user.name, password: r.temporaryPassword, login: r.user.login });
+      setName("");
+      setLogin("");
+      setMakeAdmin(false);
+      await load();
+    } catch (err) {
+      fail(err);
+    }
+  }
+
+  async function reset(p: PersonWire) {
+    if (!window.confirm(`Give ${p.name} a new password? Their old one stops working.`)) return;
+    try {
+      const r = await clientApi.resetPersonPassword(p.id);
+      setSecret({ name: p.name, password: r.temporaryPassword, login: p.login });
+      setMsg(null);
+    } catch (err) {
+      fail(err);
+    }
+  }
+
+  async function remove(p: PersonWire) {
+    if (
+      !window.confirm(
+        `Remove ${p.name}? This also deletes the notes, sent slips and surprise notes they wrote. This can't be undone.`,
+      )
+    )
+      return;
+    try {
+      await clientApi.removePerson(p.id);
+      setMsg({ ok: true, text: `${p.name} was removed.` });
+      await load();
+    } catch (err) {
+      fail(err);
+    }
+  }
+
+  async function toggleRole(p: PersonWire) {
+    try {
+      await clientApi.updatePerson(p.id, { role: p.role === "ADMIN" ? "MEMBER" : "ADMIN" });
+      await load();
+    } catch (err) {
+      fail(err);
+    }
+  }
+
+  async function saveEdit(p: PersonWire) {
+    try {
+      await clientApi.updatePerson(p.id, { name: editName, login: editLogin });
+      setEditing(null);
+      setMsg({ ok: true, text: "Saved." });
+      await load();
+    } catch (err) {
+      fail(err);
+    }
+  }
+
+  async function copy(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setMsg({ ok: false, text: "Copy is blocked in this browser. Select the password and copy it by hand." });
+    }
+  }
+
+  const btn =
+    "rounded-lg border border-[var(--line)] px-3 py-1.5 text-sm outline-none hover:bg-[var(--surface)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]";
+  const input =
+    "w-full rounded-lg border border-stone-700 bg-stone-900 px-3 py-2.5 text-[15px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]";
+
+  return (
+    <div className="mx-auto min-h-dvh max-w-md px-5 pb-10 pt-10 md:max-w-2xl md:px-10 md:pt-14">
+      <h1 className="text-[26px] font-semibold tracking-tight">People</h1>
+      <p className="mt-1 text-sm text-[var(--muted)]">Who can sign in to Slipnote.</p>
+
+      {state === "loading" ? <p className="mt-8 text-sm text-[var(--muted)]">Loading…</p> : null}
+      {state === "denied" ? (
+        <p className="mt-8 rounded-xl border border-[var(--line)] p-4 text-[15px]">
+          Only an admin can add or remove people. Ask the admin of your household.
+        </p>
+      ) : null}
+
+      {state === "ready" ? (
+        <>
+          {msg ? <p className={`mt-4 text-sm ${msg.ok ? "text-emerald-400" : "text-[var(--ember)]"}`}>{msg.text}</p> : null}
+
+          {secret ? (
+            <section
+              className="mt-6 rounded-2xl border border-[var(--accent)] bg-[var(--surface)] p-4"
+              aria-label="One-time password"
+            >
+              <p className="text-[15px] font-medium">One-time password for {secret.name}</p>
+              <p className="mt-1 text-sm text-[var(--muted)]">
+                Give it to them now. It won&apos;t be shown again, and they will choose their own password the first
+                time they sign in.
+              </p>
+              <p className="mt-3 text-sm text-[var(--muted)]">Sign in with</p>
+              <p className="font-mono text-[15px]">{secret.login}</p>
+              <p className="mt-2 text-sm text-[var(--muted)]">Password</p>
+              <p className="select-all break-all font-mono text-[17px]">{secret.password}</p>
+              <div className="mt-3 flex gap-2">
+                <button type="button" className={btn} onClick={() => copy(secret.password)}>
+                  {copied ? "Copied" : "Copy password"}
+                </button>
+                <button type="button" className={btn} onClick={() => setSecret(null)}>
+                  Done
+                </button>
+              </div>
+            </section>
+          ) : null}
+
+          <ul className="mt-6 divide-y divide-[var(--line)] border-y border-[var(--line)]">
+            {people.map((p) => (
+              <li key={p.id} className="py-3">
+                {editing === p.id ? (
+                  <div className="space-y-2">
+                    <input className={input} value={editName} onChange={(e) => setEditName(e.target.value)} aria-label="Name" />
+                    <input
+                      className={input}
+                      value={editLogin}
+                      onChange={(e) => setEditLogin(e.target.value)}
+                      aria-label="Sign-in name"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                    />
+                    <div className="flex gap-2">
+                      <button type="button" className={btn} onClick={() => saveEdit(p)}>
+                        Save
+                      </button>
+                      <button type="button" className={btn} onClick={() => setEditing(null)}>
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <div className="flex items-baseline justify-between gap-3">
+                      <span className="text-[15px] font-medium">
+                        {p.name}
+                        {p.id === me ? <span className="ml-2 text-xs text-[var(--muted)]">you</span> : null}
+                      </span>
+                      <span className={`text-xs ${p.role === "ADMIN" ? "text-[var(--accent)]" : "text-[var(--muted)]"}`}>
+                        {p.role === "ADMIN" ? "Admin" : "Member"}
+                      </span>
+                    </div>
+                    <p className="text-sm text-[var(--muted)]">
+                      {p.login}
+                      {p.mustChangePassword ? " · hasn't chosen a password yet" : ""}
+                    </p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        className={btn}
+                        onClick={() => {
+                          setEditing(p.id);
+                          setEditName(p.name);
+                          setEditLogin(p.login);
+                        }}
+                      >
+                        Edit
+                      </button>
+                      <button type="button" className={btn} onClick={() => reset(p)}>
+                        Reset password
+                      </button>
+                      {p.id !== me ? (
+                        <button type="button" className={btn} onClick={() => toggleRole(p)}>
+                          {p.role === "ADMIN" ? "Make member" : "Make admin"}
+                        </button>
+                      ) : null}
+                      {p.id !== me ? (
+                        <button type="button" className={`${btn} text-[var(--ember)]`} onClick={() => remove(p)}>
+                          Remove
+                        </button>
+                      ) : null}
+                    </div>
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
+
+          <form onSubmit={add} className="mt-8 space-y-3" aria-label="Add a person">
+            <h2 className="text-[15px] font-medium">Add a person</h2>
+            <label className="block text-sm">
+              Name
+              <input className={`${input} mt-1`} value={name} onChange={(e) => setName(e.target.value)} required maxLength={60} />
+            </label>
+            <label className="block text-sm">
+              Sign-in name
+              <input
+                className={`${input} mt-1`}
+                value={login}
+                onChange={(e) => setLogin(e.target.value)}
+                placeholder="sam, or sam@home.local"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                required
+              />
+              <span className="mt-1 block text-xs text-[var(--muted)]">
+                Any short name works. It doesn&apos;t need to be a real email address.
+              </span>
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={makeAdmin} onChange={(e) => setMakeAdmin(e.target.checked)} />
+              Can manage people (admin)
+            </label>
+            <button
+              type="submit"
+              disabled={!name.trim() || !login.trim()}
+              className="glow-accent w-full rounded-xl bg-[var(--accent)] py-3 text-[15px] font-semibold text-[var(--background)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] disabled:opacity-40"
+            >
+              Add person
+            </button>
+          </form>
+        </>
+      ) : null}
+    </div>
+  );
+}

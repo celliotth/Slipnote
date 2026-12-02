@@ -395,6 +395,12 @@ export default function SettingsPage() {
             Not printing? Troubleshoot
           </Link>
         </div>
+        <p className="mt-1 text-sm text-[var(--muted)]">
+          Don&apos;t know your printer&apos;s address?{" "}
+          <Link href="/setup" className="text-[var(--accent)] outline-none focus-visible:underline">
+            Find printers on my network
+          </Link>
+        </p>
         {printers.length === 0 ? (
           <p className="mt-2 text-sm text-[var(--muted)]">No printers yet. Add one above.</p>
         ) : (

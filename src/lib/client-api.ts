@@ -39,6 +39,7 @@ export const clientApi = {
         name: string;
         email: string;
         mustChangePassword: boolean;
+        role: "ADMIN" | "MEMBER";
         defaultNoteVisibility: "shared" | "private";
       };
     }>("/api/auth/me"),
@@ -65,6 +66,7 @@ export const clientApi = {
         weatherEnabled: boolean;
         weatherLat: number | null;
         weatherLon: number | null;
+        weatherPlace: string | null;
         quoteEnabled: boolean;
         verseEnabled: boolean;
         verseBundle: "KJV" | "WEB";
@@ -82,6 +84,7 @@ export const clientApi = {
     weatherEnabled?: boolean;
     weatherLat?: number | null;
     weatherLon?: number | null;
+    weatherPlace?: string | null;
     quoteEnabled?: boolean;
     verseEnabled?: boolean;
     verseBundle?: "KJV" | "WEB";
@@ -267,6 +270,22 @@ export const clientApi = {
       body: JSON.stringify(body),
     }),
   printJobs: () => api<{ jobs: PrintJobWire[] }>("/api/print/jobs"),
+  people: () => api<{ me: string; users: PersonWire[] }>("/api/admin/users"),
+  addPerson: (body: { name: string; login: string; role: "ADMIN" | "MEMBER" }) =>
+    api<{ user: PersonWire; temporaryPassword: string }>("/api/admin/users", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  updatePerson: (id: string, body: { name?: string; login?: string; role?: "ADMIN" | "MEMBER" }) =>
+    api<{ user: PersonWire }>(`/api/admin/users/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  resetPersonPassword: (id: string) =>
+    api<{ temporaryPassword: string }>(`/api/admin/users/${id}/reset-password`, { method: "POST" }),
+  removePerson: (id: string) => api<{ ok: boolean }>(`/api/admin/users/${id}`, { method: "DELETE" }),
+  findPlace: (query: string) =>
+    api<{ lat: number; lon: number; label: string }>("/api/household/geocode", {
+      method: "POST",
+      body: JSON.stringify({ query }),
+    }),
   diagnostics: () => api<DiagnosticsWire>("/api/diagnostics"),
   checkPrinterConnection: (printerId: string) =>
     api<{ ok: boolean; ms: number; code?: string; message: string; hint?: string }>("/api/diagnostics/check", {
@@ -601,4 +620,13 @@ export interface DiagnosticsWire {
     printer: string | null;
   }[];
   log: { t: string; level: "info" | "warn" | "error"; source: string; message: string; detail?: string }[];
+}
+
+
+export interface PersonWire {
+  id: string;
+  name: string;
+  login: string;
+  role: "ADMIN" | "MEMBER";
+  mustChangePassword?: boolean;
 }

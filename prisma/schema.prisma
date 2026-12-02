@@ -21,6 +21,7 @@ model Household {
   weatherEnabled Boolean @default(false)
   weatherLat     Float?
   weatherLon     Float?
+  weatherPlace   String?
   quoteEnabled   Boolean @default(false)
   verseEnabled   Boolean @default(false)
   verseBundle    String  @default("KJV")
@@ -76,6 +77,7 @@ model User {
   name         String
   passwordHash String
   mustChangePassword Boolean @default(false)
+  role         UserRole  @default(MEMBER)
   defaultNoteVisibility Visibility @default(SHARED)
   deliveryMode DeliveryMode @default(AUTO)
   householdId  String
@@ -442,6 +444,11 @@ model Printer {
   lastHealthCheckAt DateTime?
   createdAt   DateTime  @default(now())
   printJobs   PrintJob[]
+}
+
+enum UserRole {
+  ADMIN
+  MEMBER
 }
 
 enum PrintJobStatus {

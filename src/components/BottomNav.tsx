@@ -69,7 +69,7 @@ function Tab({
   );
 }
 
-const SIDEBAR: { title?: string; links: { href: string; label: string }[] }[] = [
+const SIDEBAR: { title?: string; links: { href: string; label: string; adminOnly?: boolean }[] }[] = [
   {
     links: [
       { href: "/", label: "Home" },
@@ -100,6 +100,7 @@ const SIDEBAR: { title?: string; links: { href: string; label: string }[] }[] = 
     title: "Printer",
     links: [
       { href: "/slips", label: "Printed slips" },
+      { href: "/people", label: "People", adminOnly: true },
       { href: "/diagnostics", label: "Troubleshooting" },
       { href: "/settings", label: "Settings" },
     ],
@@ -108,6 +109,13 @@ const SIDEBAR: { title?: string; links: { href: string; label: string }[] }[] = 
 
 function Sidebar({ is }: { is: (p: string) => boolean }) {
   const [signingOut, setSigningOut] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
+  useEffect(() => {
+    clientApi
+      .me()
+      .then((me) => setIsAdmin(me.user.role === "ADMIN"))
+      .catch(() => undefined);
+  }, []);
   async function signOut() {
     setSigningOut(true);
     try {
@@ -137,7 +145,7 @@ function Sidebar({ is }: { is: (p: string) => boolean }) {
           <div key={i} className={i === 0 ? "" : "mt-4"}>
             {g.title ? <p className="mb-1 px-3 text-xs text-[var(--muted)]">{g.title}</p> : null}
             <ul>
-              {g.links.map((l) => (
+              {g.links.filter((l) => !l.adminOnly || isAdmin).map((l) => (
                 <li key={l.href}>
                   <Link
                     href={l.href}
@@ -177,7 +185,7 @@ export function BottomNav() {
   if (!show) return null;
 
   const is = (p: string) => (p === "/" ? pathname === "/" : pathname === p || pathname.startsWith(`${p}/`));
-  const moreRoutes = ["/more", "/diagnostics", "/kids", "/meals", "/voice", "/feed", "/slips", "/settings", "/scheduled", "/surprise", "/notes", "/shopping", "/today", "/sent"];
+  const moreRoutes = ["/more", "/people", "/diagnostics", "/kids", "/meals", "/voice", "/feed", "/slips", "/settings", "/scheduled", "/surprise", "/notes", "/shopping", "/today", "/sent"];
 
   return (
     <>

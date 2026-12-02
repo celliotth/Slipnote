@@ -5,8 +5,8 @@ import bcrypt from "bcryptjs";
 const prisma = new PrismaClient();
 
 const ACCOUNTS = [
-  { email: "owner@home.local", name: "Owner", role: "Owner" },
-  { email: "partner@home.local", name: "Partner", role: "Partner (wife)" },
+  { email: "owner@home.local", name: "Owner", role: "Owner", userRole: "ADMIN" },
+  { email: "partner@home.local", name: "Partner", role: "Partner (wife)", userRole: "MEMBER" },
 ] as const;
 
 function resolveSeedPassword(): string {
@@ -60,6 +60,7 @@ async function main() {
         name: u.name,
         passwordHash,
         mustChangePassword: true,
+        role: u.userRole,
         householdId: household.id,
       },
     });

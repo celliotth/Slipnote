@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { clientApi, setCsrfToken } from "@/lib/client-api";
 
-const GROUPS: { title: string; links: { href: string; label: string; hint: string }[] }[] = [
+const GROUPS: { title: string; links: { href: string; label: string; hint: string; adminOnly?: boolean }[] }[] = [
   {
     title: "Write and send",
     links: [
@@ -28,6 +28,7 @@ const GROUPS: { title: string; links: { href: string; label: string; hint: strin
     title: "Printer and account",
     links: [
       { href: "/slips", label: "Printed slips", hint: "History and reprints" },
+      { href: "/people", label: "People", hint: "Add or remove who can sign in", adminOnly: true },
       { href: "/diagnostics", label: "Troubleshooting", hint: "Printer status and activity log" },
       { href: "/settings", label: "Settings", hint: "Printer, partner, calendars, access" },
     ],
@@ -36,11 +37,15 @@ const GROUPS: { title: string; links: { href: string; label: string; hint: strin
 
 export default function MorePage() {
   const [signingOut, setSigningOut] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
 
   useEffect(() => {
     clientApi
       .me()
-      .then((me) => me.csrfToken && setCsrfToken(me.csrfToken))
+      .then((me) => {
+        if (me.csrfToken) setCsrfToken(me.csrfToken);
+        setIsAdmin(me.user.role === "ADMIN");
+      })
       .catch(() => {
         window.location.href = "/login";
       });
@@ -62,7 +67,7 @@ export default function MorePage() {
         <section key={g.title} className="mt-8" aria-label={g.title}>
           <h2 className="mb-1 text-sm font-medium text-[var(--muted)]">{g.title}</h2>
           <ul className="divide-y divide-[var(--line)] border-y border-[var(--line)]">
-            {g.links.map((l) => (
+            {g.links.filter((l) => !l.adminOnly || isAdmin).map((l) => (
               <li key={l.href}>
                 <Link
                   href={l.href}
