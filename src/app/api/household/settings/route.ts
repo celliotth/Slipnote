@@ -10,6 +10,7 @@ const patchSchema = z.object({
     .string()
     .regex(/^\d{2}:\d{2}$/)
     .optional(),
+  dailyPrintMode: z.enum(["FAMILY", "PER_PERSON"]).optional(),
   homeCidrs: z.string().max(500).optional(),
   homePublicIps: z.string().max(500).optional(),
   presenceStaleMinutes: z.number().int().min(5).max(120).optional(),
@@ -33,6 +34,7 @@ export async function GET() {
       timeZone: true,
       dailyPrintEnabled: true,
       dailyPrintTime: true,
+      dailyPrintMode: true,
       homeCidrs: true,
       homePublicIps: true,
       presenceStaleMinutes: true,
@@ -65,6 +67,7 @@ export async function PATCH(req: Request) {
       timeZone: true,
       dailyPrintEnabled: true,
       dailyPrintTime: true,
+      dailyPrintMode: true,
       homeCidrs: true,
       homePublicIps: true,
       presenceStaleMinutes: true,

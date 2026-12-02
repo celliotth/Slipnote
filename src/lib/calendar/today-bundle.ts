@@ -8,6 +8,7 @@ import {
   todayEventsForReceipt,
 } from "./today-query";
 import { householdLocalClock } from "@/lib/print/household-time";
+import { choreDueToday } from "@/lib/kids/schedule";
 import { zonedDayRange } from "./local-day";
 import { childProfileForUser, choresForToday } from "@/lib/kids/profile-for-user";
 import { countCompletedYesterday } from "@/lib/print/yesterday";
@@ -112,7 +113,7 @@ export async function buildTodaySlipForHousehold(
     everyone: todayRowsForReceipt(items.filter((i) => !i.assigneeId || !users.some((u) => u.id === i.assigneeId))),
     kids: kids.map((k) => ({
       name: k.name,
-      chores: k.chores.map((c) => ({ title: c.title, points: c.points, done: doneToday.has(c.id) })),
+      chores: k.chores.filter((c) => choreDueToday(c.days, household.timeZone, now)).map((c) => ({ title: c.title, points: c.points, done: doneToday.has(c.id) })),
     })),
     extras,
   });

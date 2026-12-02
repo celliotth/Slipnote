@@ -2,11 +2,14 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { jsonError, jsonOk } from "@/lib/api";
 import { requireApiAuth } from "@/lib/auth/guard";
+import { normalizeDays } from "@/lib/kids/schedule";
 
 const createSchema = z.object({
   childId: z.string().min(1),
   title: z.string().min(1).max(120),
   points: z.number().int().min(0).max(100).default(5),
+  /** ISO weekdays, 1 = Monday. Leave out for every day. */
+  days: z.array(z.number().int().min(1).max(7)).optional(),
 });
 
 export async function POST(req: Request) {
@@ -24,6 +27,7 @@ export async function POST(req: Request) {
       childId: child.id,
       title: parsed.data.title,
       points: parsed.data.points,
+      ...(parsed.data.days ? { days: normalizeDays(parsed.data.days) } : {}),
     },
   });
   return jsonOk({ chore });

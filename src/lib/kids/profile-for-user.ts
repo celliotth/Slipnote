@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { zonedDayRange } from "@/lib/calendar/local-day";
+import { choreDueToday } from "./schedule";
 
 /**
  * The child profile (chores, points) that belongs to a signed-in person.
@@ -37,5 +38,8 @@ export async function choresForToday(childId: string, householdId: string, now =
     }),
   ]);
   const doneIds = new Set(done.map((d) => d.choreId));
-  return chores.map((c) => ({ id: c.id, title: c.title, points: c.points, done: doneIds.has(c.id) }));
+  const zone = household?.timeZone ?? "America/Chicago";
+  return chores
+    .filter((c) => choreDueToday(c.days, zone, now))
+    .map((c) => ({ id: c.id, title: c.title, points: c.points, done: doneIds.has(c.id) }));
 }

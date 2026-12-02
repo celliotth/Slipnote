@@ -2,6 +2,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { jsonError, jsonOk } from "@/lib/api";
 import { requireApiAuth } from "@/lib/auth/guard";
+import { parseDays } from "@/lib/kids/schedule";
 import { hashPassword } from "@/lib/auth/password";
 
 export async function GET() {
@@ -25,6 +26,7 @@ export async function GET() {
         id: ch.id,
         title: ch.title,
         points: ch.points,
+        days: parseDays(ch.days),
       })),
     })),
   });

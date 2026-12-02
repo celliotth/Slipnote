@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { clientApi, setCsrfToken } from "@/lib/client-api";
+import { WEEKDAYS } from "@/lib/kids/schedule";
 
 type ChildWire = {
   id: string;
@@ -10,8 +11,10 @@ type ChildWire = {
   points: number;
   streak: number;
   hasPin: boolean;
-  chores: { id: string; title: string; points: number }[];
+  chores: { id: string; title: string; points: number; days: number[] }[];
 };
+
+type RewardsWire = Awaited<ReturnType<typeof clientApi.rewards>>;
 
 export default function KidsPage() {
   const [isChild, setIsChild] = useState(false);
@@ -21,6 +24,10 @@ export default function KidsPage() {
   const [childPin, setChildPin] = useState("");
   const [selectedChild, setSelectedChild] = useState("");
   const [choreTitle, setChoreTitle] = useState("");
+  const [choreDays, setChoreDays] = useState<number[]>([1, 2, 3, 4, 5, 6, 7]);
+  const [rewards, setRewards] = useState<RewardsWire>({ rewards: [], recent: [] });
+  const [rewardTitle, setRewardTitle] = useState("");
+  const [rewardCost, setRewardCost] = useState("");
   const [donePins, setDonePins] = useState<Record<string, string>>({});
   const [pinEditor, setPinEditor] = useState<string | null>(null);
   const [newPin, setNewPin] = useState("");
@@ -38,6 +45,7 @@ export default function KidsPage() {
     }
     const data = await clientApi.kidsChildren();
     setChildren(data.children);
+    setRewards(await clientApi.rewards());
     setSelectedChild((cur) => cur || data.children[0]?.id || "");
   }, []);
 
@@ -59,11 +67,53 @@ export default function KidsPage() {
 
   async function addChore() {
     if (!selectedChild || !choreTitle.trim()) return;
-    await clientApi.createChore({ childId: selectedChild, title: choreTitle.trim() });
+    await clientApi.createChore({ childId: selectedChild, title: choreTitle.trim(), days: choreDays });
     setChoreTitle("");
+    setChoreDays([1, 2, 3, 4, 5, 6, 7]);
     ok("Chore assigned");
     await load();
   }
+
+  async function toggleChoreDay(choreId: string, days: number[], day: number) {
+    const next = days.includes(day) ? days.filter((d) => d !== day) : [...days, day];
+    if (next.length === 0) return;
+    await clientApi.updateChore(choreId, { days: next });
+    await load();
+  }
+
+  async function addReward() {
+    const cost = Number(rewardCost);
+    if (!rewardTitle.trim() || !Number.isInteger(cost) || cost < 1) return;
+    await clientApi.createReward({ title: rewardTitle.trim(), cost });
+    setRewardTitle("");
+    setRewardCost("");
+    ok("Reward added");
+    await load();
+  }
+
+  async function redeem(rewardId: string, child: ChildWire, title: string) {
+    await clientApi.redeemReward(rewardId, child.id);
+    ok(`${child.name} spent points on ${title}.`);
+    await load();
+  }
+
+  const dayChips = (days: number[], onToggle: (d: number) => void) => (
+    <span className="flex flex-wrap gap-1" role="group" aria-label="Days">
+      {WEEKDAYS.map((d) => (
+        <button
+          key={d.n}
+          type="button"
+          aria-pressed={days.includes(d.n)}
+          onClick={() => onToggle(d.n)}
+          className={`rounded-md border px-2 py-1 text-xs outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+            days.includes(d.n) ? "border-[var(--accent)] bg-[var(--surface)] text-[var(--accent)]" : "border-[var(--line)] text-[var(--muted)]"
+          }`}
+        >
+          {d.short}
+        </button>
+      ))}
+    </span>
+  );
 
   async function savePin(child: ChildWire, pin: string | null) {
     await clientApi.setChildPin(child.id, pin);
@@ -144,11 +194,54 @@ export default function KidsPage() {
             ))}
           </select>
           <input className={input} placeholder="Chore, like Make your bed" value={choreTitle} onChange={(e) => setChoreTitle(e.target.value)} />
+          <div>
+            <p className="mb-1 text-xs text-[var(--muted)]">Which days</p>
+            {dayChips(choreDays, (d) => setChoreDays((cur) => (cur.includes(d) ? (cur.length > 1 ? cur.filter((x) => x !== d) : cur) : [...cur, d])))}
+          </div>
           <button type="button" className={`${btn} w-full py-2.5`} onClick={() => addChore().catch(fail)}>
             Add chore
           </button>
         </section>
       ) : null}
+
+      <section className="mt-6 space-y-3 rounded-2xl border border-[var(--line)] p-4" aria-label="Rewards">
+        <h2 className="text-[15px] font-medium">Rewards</h2>
+        <p className="text-sm text-[var(--muted)]">Kids earn points for chores. Add things they can spend points on, then tap a name to redeem.</p>
+        {rewards.rewards.length === 0 ? <p className="text-sm text-[var(--muted)]">No rewards yet.</p> : null}
+        <ul className="divide-y divide-[var(--line)]">
+          {rewards.rewards.map((r) => (
+            <li key={r.id} className="py-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[15px]">
+                  {r.title} <span className="text-[var(--accent)]">{r.cost} pts</span>
+                </span>
+                <button type="button" className="text-xs text-[var(--muted)]" onClick={() => clientApi.deleteReward(r.id).then(load).catch(fail)}>
+                  Remove
+                </button>
+              </div>
+              <div className="mt-1.5 flex flex-wrap gap-2">
+                {children.map((c) => (
+                  <button key={c.id} type="button" disabled={c.points < r.cost} className={`${btn} disabled:opacity-40`} onClick={() => redeem(r.id, c, r.title).catch(fail)}>
+                    {c.name} spends {r.cost}
+                  </button>
+                ))}
+              </div>
+            </li>
+          ))}
+        </ul>
+        <div className="flex gap-2">
+          <input className={input} placeholder="Reward, like Movie night" value={rewardTitle} onChange={(e) => setRewardTitle(e.target.value)} />
+          <input className={`${input} w-24`} inputMode="numeric" placeholder="Points" value={rewardCost} onChange={(e) => setRewardCost(e.target.value.replace(/\D/g, ""))} />
+        </div>
+        <button type="button" className={`${btn} w-full py-2.5`} onClick={() => addReward().catch(fail)}>
+          Add reward
+        </button>
+        {rewards.recent.length > 0 ? (
+          <p className="text-xs text-[var(--muted)]">
+            Recently: {rewards.recent.slice(0, 3).map((r) => `${r.childName} got ${r.title}`).join(" · ")}
+          </p>
+        ) : null}
+      </section>
 
       {children.map((child) => (
         <section key={child.id} className="mt-6 rounded-2xl border border-[var(--line)] p-4" aria-label={child.name}>
@@ -174,6 +267,7 @@ export default function KidsPage() {
                 <li key={ch.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
                   <span className="text-[15px]">
                     {ch.title} <span className="text-[var(--accent)]">+{ch.points}</span>
+                    <span className="mt-1.5 block">{dayChips(ch.days, (d) => toggleChoreDay(ch.id, ch.days, d).catch(fail))}</span>
                   </span>
                   <span className="flex items-center gap-2">
                     {child.hasPin ? (

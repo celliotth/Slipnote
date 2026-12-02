@@ -44,6 +44,7 @@ export default function SettingsPage() {
   const [timeZone, setTimeZone] = useState("America/Chicago");
   const [dailyPrintEnabled, setDailyPrintEnabled] = useState(false);
   const [dailyPrintTime, setDailyPrintTime] = useState("07:00");
+  const [dailyPrintMode, setDailyPrintMode] = useState<"FAMILY" | "PER_PERSON">("FAMILY");
   const [homeCidrs, setHomeCidrs] = useState("192.168.0.0/16,10.0.0.0/8,172.16.0.0/12");
   const [homePublicIps, setHomePublicIps] = useState("");
   const [presenceStaleMinutes, setPresenceStaleMinutes] = useState(15);
@@ -76,6 +77,7 @@ export default function SettingsPage() {
     setTimeZone(h.household.timeZone);
     setDailyPrintEnabled(h.household.dailyPrintEnabled);
     setDailyPrintTime(h.household.dailyPrintTime);
+    setDailyPrintMode(h.household.dailyPrintMode ?? "FAMILY");
     setHomeCidrs(h.household.homeCidrs);
     setHomePublicIps(h.household.homePublicIps);
     setPresenceStaleMinutes(h.household.presenceStaleMinutes);
@@ -125,6 +127,7 @@ export default function SettingsPage() {
       timeZone,
       dailyPrintEnabled,
       dailyPrintTime,
+      dailyPrintMode,
     });
     setMsg("Daily today slip schedule saved");
   }
@@ -355,6 +358,17 @@ export default function SettingsPage() {
           />
           Enable scheduled print
         </label>
+        <fieldset className="mb-3 text-sm">
+          <legend className="mb-1 text-xs text-stone-500">What to print</legend>
+          <label className="mb-1 flex items-start gap-2">
+            <input type="radio" name="dailyMode" className="mt-1" checked={dailyPrintMode === "FAMILY"} onChange={() => setDailyPrintMode("FAMILY")} />
+            <span>One family sheet <span className="block text-xs text-stone-500">Everyone&apos;s tasks and the kids&apos; chores on a single slip.</span></span>
+          </label>
+          <label className="flex items-start gap-2">
+            <input type="radio" name="dailyMode" className="mt-1" checked={dailyPrintMode === "PER_PERSON"} onChange={() => setDailyPrintMode("PER_PERSON")} />
+            <span>A slip for each person <span className="block text-xs text-stone-500">Each person gets their own slip to carry around.</span></span>
+          </label>
+        </fieldset>
         <input
           className="mb-2 w-full rounded-lg border border-stone-700 bg-stone-900 px-3 py-2 text-sm"
           value={timeZone}
