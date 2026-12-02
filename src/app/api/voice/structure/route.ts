@@ -7,6 +7,7 @@ import { structureTranscript } from "@/lib/voice/structure";
 
 const schema = z.object({
   transcript: z.string().min(1).max(20_000),
+  spoken: z.boolean().optional(),
 });
 
 export async function POST(req: Request) {
@@ -34,7 +35,7 @@ export async function POST(req: Request) {
   const structured = await structureTranscript(
     parsed.data.transcript,
     lists.map((l) => l.title),
-    { people, meId: userId },
+    { people, meId: userId, spoken: parsed.data.spoken ?? false },
   );
   await recordVoiceRequest(userId, "structure");
 

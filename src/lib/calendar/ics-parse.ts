@@ -24,6 +24,8 @@ type IcalEvent = {
   summary?: string;
   location?: string;
   type?: string;
+  datetype?: string;
+  exdate?: Record<string, Date | undefined>;
   recurrences?: Record<string, Date>;
   rrule?: { between: (after: Date, before: Date, inc?: boolean) => Date[] };
 };
@@ -43,9 +45,16 @@ function collectOccurrences(
   const baseEnd = (event.end as Date | undefined) ?? new Date(baseStart.getTime() + 3_600_000);
   const duration = baseEnd.getTime() - baseStart.getTime();
 
+  // Dates the calendar skipped ("this one doesn't repeat"). rrule does not apply these itself.
+  const skipped = new Set<number>();
+  for (const d of Object.values(event.exdate ?? {})) {
+    if (d instanceof Date) skipped.add(d.getTime());
+  }
+
   if (event.rrule) {
     const dates = event.rrule.between(windowStart, windowEnd, true) as Date[];
     for (const start of dates) {
+      if (skipped.has(start.getTime())) continue;
       push(start, new Date(start.getTime() + duration));
     }
   } else {
@@ -70,6 +79,7 @@ export function parseIcsEventsInWindow(
   icsText: string,
   windowStart: Date,
   windowEnd: Date,
+  timeZone?: string,
 ): ParsedIcsEvent[] {
   const parsed = ical.sync.parseICS(icsText);
   const results: ParsedIcsEvent[] = [];
@@ -81,14 +91,30 @@ export function parseIcsEventsInWindow(
     const location = comp.location ? String(comp.location) : null;
     const occurrences = collectOccurrences(comp as IcalEvent, windowStart, windowEnd);
     for (const occ of occurrences) {
-      const allDay = isAllDayEvent(occ.start, occ.end);
+      const allDay = (comp as IcalEvent).datetype === "date" || isAllDayEvent(occ.start, occ.end);
+      let startAt = occ.start;
+      let endAt = occ.end;
+      if (allDay && timeZone) {
+        // An all-day event belongs to a calendar date, not to a moment in UTC.
+        const at = (d: Date) =>
+          DateTime.fromObject(
+            { year: d.getFullYear(), month: d.getMonth() + 1, day: d.getDate() },
+            { zone: timeZone },
+          )
+            .startOf("day")
+            .toUTC()
+            .toJSDate();
+        startAt = at(occ.start);
+        endAt = at(occ.end);
+        if (endAt <= startAt) endAt = DateTime.fromJSDate(startAt).plus({ days: 1 }).toJSDate();
+      }
       results.push({
         uid: `${uid}#${occ.start.toISOString()}`,
         baseUid: uid,
         title,
         location,
-        startAt: occ.start,
-        endAt: occ.end,
+        startAt,
+        endAt,
         allDay,
       });
     }

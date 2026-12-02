@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { tidyText, tidyTitle } from "@/lib/text/clean";
 import { prisma } from "@/lib/db";
 import { jsonError, jsonOk } from "@/lib/api";
 import { requireApiAuth } from "@/lib/auth/guard";
@@ -69,8 +70,8 @@ export async function POST(req: Request) {
       householdId: auth.session!.householdId,
       authorId: auth.session!.userId,
       template: parsed.data.template,
-      title: parsed.data.title ?? null,
-      body: parsed.data.body,
+      title: parsed.data.title ? tidyTitle(parsed.data.title) : null,
+      body: tidyText(parsed.data.body),
       visibility,
     },
     include: { author: { select: { id: true, name: true } } },

@@ -2,7 +2,7 @@ import { prisma } from "@/lib/db";
 import { jsonOk } from "@/lib/api";
 import { requireApiAuth } from "@/lib/auth/guard";
 import { googleCalendarConfig } from "@/config/google-calendar";
-import { fetchTodayCalendarEventsForUser } from "@/lib/calendar/today-query";
+import { countUpcomingBySource, fetchTodayCalendarEventsForUser } from "@/lib/calendar/today-query";
 import { fetchTodayOpenItems } from "@/lib/todos/today-items";
 import { householdLocalClock } from "@/lib/print/household-time";
 import { isItemComplete } from "@/lib/todos/status";
@@ -40,11 +40,13 @@ export async function GET() {
     }),
   ]);
 
+  const counts = await countUpcomingBySource(sources.map((x) => x.id));
+
   return jsonOk({
     localDate,
     timeZone: household.timeZone,
     googleCalendarEnabled: googleCalendarConfig.enabled,
-    sources,
+    sources: sources.map((x) => ({ ...x, eventCount: counts[x.id] ?? 0 })),
     events,
     todos: todos.map((t) => ({
       ...t,

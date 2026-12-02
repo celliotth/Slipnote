@@ -66,7 +66,7 @@ async function syncIcsSource(source: CalendarSource, timeZone: string, now: Date
   const secret = JSON.parse(decryptAtRest(source.secretCiphertext)) as IcsSecret;
   const body = await fetchIcsBody(secret.url);
   const { start, end } = syncWindowForHousehold(timeZone, now);
-  const events = parseIcsEventsInWindow(body, start, end);
+  const events = parseIcsEventsInWindow(body, start, end, timeZone);
   await upsertParsedEvents(source.id, events, start, end);
 }
 

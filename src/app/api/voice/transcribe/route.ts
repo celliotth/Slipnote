@@ -50,7 +50,7 @@ export async function POST(req: Request) {
   const structured = await structureTranscript(
     transcript,
     lists.map((l) => l.title),
-    { people, meId: userId },
+    { people, meId: userId, spoken: true },
   );
 
   return jsonOk({ transcript, structured });

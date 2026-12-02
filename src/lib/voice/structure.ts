@@ -5,6 +5,7 @@ import { logEvent } from "@/lib/log";
 import { structureTranscriptHeuristic } from "./heuristic";
 import { parseLlmStructuredJson } from "./parse-llm";
 import type { StructuredVoiceNote } from "./types";
+import { tidyText, tidyTitle } from "@/lib/text/clean";
 
 const SYSTEM_PROMPT = `You structure household voice notes into JSON only.
 Schema:
@@ -17,12 +18,35 @@ Rules:
 - assignee is the first name of the household member the task is for. Use "me" for the speaker's own tasks and whenever it is unclear.
   "tell Rhonda to feed the dogs" is an item "Feed the dogs" with assignee "Rhonda". "I need to do laundry" is assignee "me".
   Only use names from the household list.
+- Correct spelling, grammar and wording in every title, summary and body, as if a careful person wrote it, keeping the meaning.
+  Fix typing slips ("tha ti need" is "that I need", "laudry" is "laundry").
+- Remove spoken filler words such as "um", "uh", "okay so", "you know", "like" and repeated words. Never keep them in titles.
+- Do not invent tasks that were not said. Keep names exactly as given in the household list.
 - Output JSON only, no markdown.`;
 
 export async function structureTranscript(
+  rawTranscript: string,
+  listNames: string[],
+  opts: { people?: Person[]; meId?: string | null; spoken?: boolean } = {},
+): Promise<StructuredVoiceNote> {
+  const cleaned = tidyText(rawTranscript, { spoken: opts.spoken });
+  return polish(await structureCleaned(cleaned, listNames, opts));
+}
+
+function polish(note: StructuredVoiceNote): StructuredVoiceNote {
+  return {
+    ...note,
+    title: tidyTitle(note.title),
+    summary: tidyText(note.summary),
+    body: tidyText(note.body),
+    items: note.items.map((i) => ({ ...i, title: tidyTitle(i.title) })).filter((i) => i.title.length > 0),
+  };
+}
+
+async function structureCleaned(
   transcript: string,
   listNames: string[],
-  opts: { people?: Person[]; meId?: string | null } = {},
+  opts: { people?: Person[]; meId?: string | null },
 ): Promise<StructuredVoiceNote> {
   const base = structureTranscriptHeuristic(transcript, listNames, new Date(), opts);
   if (!voiceConfig.llm.enabled) return base;

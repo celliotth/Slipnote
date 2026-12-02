@@ -86,7 +86,8 @@ export default function TodayPage() {
                   <span className="block text-xs text-rose-400">{s.syncError}</span>
                 ) : s.lastSyncAt ? (
                   <span className="block text-xs text-stone-500">
-                    Synced {new Date(s.lastSyncAt).toLocaleString()}
+                    Synced {new Date(s.lastSyncAt).toLocaleString()} · {s.eventCount ?? 0} upcoming{" "}
+                    {s.eventCount === 1 ? "event" : "events"}
                   </span>
                 ) : null}
               </span>

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { tidyTitle } from "@/lib/text/clean";
 import { prisma } from "@/lib/db";
 import { jsonError, jsonOk } from "@/lib/api";
 import { requireApiAuth } from "@/lib/auth/guard";
@@ -45,7 +46,7 @@ export async function POST(req: Request) {
   const item = await prisma.todoItem.create({
     data: {
       listId: list.id,
-      title: parsed.data.title,
+      title: tidyTitle(parsed.data.title),
       dueAt: parsed.data.dueAt ? new Date(parsed.data.dueAt) : null,
       recurring: parsed.data.recurring ?? null,
       assigneeId: parsed.data.assigneeId ?? null,

@@ -339,6 +339,12 @@ export const clientApi = {
       events: TodayEventWire[];
       todos: { id: string; title: string; status: TodoStatusWire; done: boolean; dueAt: string | null }[];
     }>("/api/today"),
+  upcomingEvents: () =>
+    api<{
+      timeZone: string;
+      hasCalendars: boolean;
+      days: { date: string; events: { id: string; title: string; timeLabel: string; allDay: boolean; location: string | null }[] }[];
+    }>("/api/calendar/upcoming"),
   calendarSources: () => api<{ sources: CalendarSourceWire[] }>("/api/calendar/sources"),
   addIcsCalendar: (body: { label: string; url: string; visibility?: "SHARED" | "PRIVATE" }) =>
     api<{ source: CalendarSourceWire }>("/api/calendar/sources", {
@@ -619,6 +625,7 @@ export interface CalendarSourceWire {
   visibility: "SHARED" | "PRIVATE";
   lastSyncAt: string | null;
   syncError: string | null;
+  eventCount?: number;
 }
 
 export interface TodayEventWire {

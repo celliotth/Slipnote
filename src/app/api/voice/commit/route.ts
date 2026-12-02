@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { tidyText, tidyTitle } from "@/lib/text/clean";
 import { prisma } from "@/lib/db";
 import { jsonError, jsonOk } from "@/lib/api";
 import { requireApiAuth } from "@/lib/auth/guard";
@@ -104,8 +105,8 @@ export async function POST(req: Request) {
               householdId,
               authorId: meId,
               template: "reminder",
-              title: data.title,
-              body: `${data.summary}\n\n${data.body}`,
+              title: tidyTitle(data.title),
+              body: `${tidyText(data.summary)}\n\n${tidyText(data.body)}`,
               visibility: noteVisibility,
             },
           });
@@ -117,7 +118,7 @@ export async function POST(req: Request) {
       const row = await tx.todoItem.create({
         data: {
           listId: target.id,
-          title: item.title,
+          title: tidyTitle(item.title),
           dueAt: item.dueAt ? new Date(item.dueAt) : null,
           assigneeId,
           shoppingAisle:
