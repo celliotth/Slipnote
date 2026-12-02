@@ -267,6 +267,12 @@ export const clientApi = {
       body: JSON.stringify(body),
     }),
   printJobs: () => api<{ jobs: PrintJobWire[] }>("/api/print/jobs"),
+  deletePrinter: (id: string) =>
+    api<{ ok: boolean; cancelledJobs: number }>(`/api/printers/${id}`, { method: "DELETE" }),
+  cancelPrintJob: (id: string) =>
+    api<{ ok: boolean }>(`/api/print/jobs/${id}/cancel`, { method: "POST" }),
+  cancelAllPrintJobs: () =>
+    api<{ cancelled: number }>("/api/print/jobs/cancel-all", { method: "POST" }),
   today: () =>
     api<{
       localDate: string;
@@ -569,6 +575,7 @@ export interface PrintJobWire {
   label: string;
   status: string;
   error: string | null;
+  attempts?: number;
   createdAt: string;
   ephemeral?: boolean;
   reprintable?: boolean;

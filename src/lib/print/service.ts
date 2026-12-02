@@ -92,10 +92,12 @@ export async function runDuePrintJobs(limit = 10): Promise<number> {
       continue;
     }
 
-    await prisma.printJob.update({
-      where: { id: job.id },
+    // Claim the job; skip it if it was cancelled since we loaded it.
+    const claimed = await prisma.printJob.updateMany({
+      where: { id: job.id, status: { in: [PrintJobStatus.QUEUED, PrintJobStatus.FAILED] } },
       data: { status: PrintJobStatus.PRINTING, attempts: { increment: 1 } },
     });
+    if (claimed.count === 0) continue;
 
     try {
       const buf = await fs.readFile(job.payloadPath!);
@@ -115,8 +117,8 @@ export async function runDuePrintJobs(limit = 10): Promise<number> {
         payload: buf,
       });
 
-      await prisma.printJob.update({
-        where: { id: job.id },
+      await prisma.printJob.updateMany({
+        where: { id: job.id, status: PrintJobStatus.PRINTING },
         data: { status: PrintJobStatus.DONE, error: null },
       });
       if (printer?.id) {
@@ -128,8 +130,8 @@ export async function runDuePrintJobs(limit = 10): Promise<number> {
       processed++;
     } catch (err) {
       const message = err instanceof Error ? err.message : "Print failed";
-      await prisma.printJob.update({
-        where: { id: job.id },
+      await prisma.printJob.updateMany({
+        where: { id: job.id, status: PrintJobStatus.PRINTING },
         data: {
           status: PrintJobStatus.FAILED,
           error: message,

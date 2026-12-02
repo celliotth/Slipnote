@@ -448,6 +448,7 @@ enum PrintJobStatus {
   PRINTING
   DONE
   FAILED
+  CANCELLED
 }
 
 enum ScheduleRecurrence {

@@ -10,6 +10,15 @@ import type { PreviewItemWire } from "@/lib/client-api";
 import { JobReprintButton } from "@/components/JobReprintButton";
 import { SettingsHouseholdPanels } from "@/components/settings/SettingsHouseholdPanels";
 
+const CANCELLABLE = new Set(["QUEUED", "PRINTING", "FAILED"]);
+const JOB_STATUS_LABEL: Record<string, string> = {
+  QUEUED: "Waiting to print",
+  PRINTING: "Printing",
+  DONE: "Printed",
+  FAILED: "Failed",
+  CANCELLED: "Cancelled",
+};
+
 export default function SettingsPage() {
   const [printers, setPrinters] = useState<PrinterWire[]>([]);
   const [jobs, setJobs] = useState<PrintJobWire[]>([]);
@@ -55,6 +64,29 @@ export default function SettingsPage() {
     setDeliveryMode(d.deliveryMode);
     setPresenceHomeAway(d.presence?.homeAway ?? null);
     setManualHomeAway(d.presence?.manualHomeAway ?? null);
+  }
+
+  async function removePrinter(id: string, name: string) {
+    if (!window.confirm(`Remove "${name}"? Anything still waiting for it will be cancelled.`)) return;
+    const res = await clientApi.deletePrinter(id);
+    setMsg(
+      res.cancelledJobs > 0
+        ? `Printer removed. ${res.cancelledJobs} waiting job${res.cancelledJobs === 1 ? "" : "s"} cancelled.`
+        : "Printer removed",
+    );
+    await refresh();
+  }
+
+  async function cancelJob(id: string) {
+    await clientApi.cancelPrintJob(id);
+    setMsg("Print job cancelled");
+    await refresh();
+  }
+
+  async function cancelAllJobs() {
+    const res = await clientApi.cancelAllPrintJobs();
+    setMsg(res.cancelled > 0 ? `${res.cancelled} job${res.cancelled === 1 ? "" : "s"} cancelled` : "Nothing was waiting");
+    await refresh();
   }
 
   async function saveDailyPrint() {
@@ -356,37 +388,80 @@ export default function SettingsPage() {
         </div>
       ) : null}
 
-      <section className="mt-8">
-        <h2 className="text-sm text-stone-400">Saved printers</h2>
-        <ul className="mt-2 space-y-2 text-sm">
-          {printers.map((p) => (
-            <li key={p.id} className="rounded-lg bg-stone-900 px-3 py-2">
-              {p.name} — {p.host}:{p.port} ({p.paperWidthMm}mm / {p.columns} cols)
-            </li>
-          ))}
-        </ul>
+      <section className="mt-10" aria-label="Saved printers">
+        <h2 className="text-[15px] font-medium">Saved printers</h2>
+        {printers.length === 0 ? (
+          <p className="mt-2 text-sm text-[var(--muted)]">No printers yet. Add one above.</p>
+        ) : (
+          <ul className="mt-2 divide-y divide-[var(--line)] border-y border-[var(--line)]">
+            {printers.map((p) => (
+              <li key={p.id} className="flex items-center justify-between gap-3 py-3">
+                <span className="min-w-0">
+                  <span className="block truncate text-[15px]">{p.name}</span>
+                  <span className="block text-sm text-[var(--muted)]">
+                    {p.host}:{p.port} · {p.paperWidthMm} mm · {p.columns} columns
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => removePrinter(p.id, p.name).catch((e) => setMsg(e.message))}
+                  className="shrink-0 rounded-lg border border-[var(--line)] px-3 py-1.5 text-sm text-rose-400 outline-none hover:bg-[var(--surface)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                  aria-label={`Remove ${p.name}`}
+                >
+                  Remove
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
 
-      <section className="mt-6">
-        <h2 className="text-sm text-stone-400">Recent print jobs</h2>
-        <ul className="mt-2 space-y-2 text-sm">
-          {jobs.map((j) => (
-            <li
-              key={j.id}
-              className="flex items-center justify-between gap-2 rounded-lg bg-stone-900 px-3 py-2"
+      <section className="mt-10" aria-label="Recent print jobs">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-[15px] font-medium">Recent print jobs</h2>
+          {jobs.some((j) => CANCELLABLE.has(j.status)) ? (
+            <button
+              type="button"
+              onClick={() => cancelAllJobs().catch((e) => setMsg(e.message))}
+              className="rounded-lg border border-[var(--line)] px-3 py-1.5 text-sm text-rose-400 outline-none hover:bg-[var(--surface)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
             >
-              <span>
-                <span className="font-medium">{j.label}</span> — {j.status}
-                {j.error ? <span className="block text-rose-400">{j.error}</span> : null}
-              </span>
-              {j.reprintable !== false ? (
-                <JobReprintButton jobId={j.id} onDone={() => refresh().catch(() => undefined)} />
-              ) : (
-                <span className="text-xs text-stone-600">Purged</span>
-              )}
-            </li>
-          ))}
-        </ul>
+              Cancel all waiting
+            </button>
+          ) : null}
+        </div>
+        {jobs.length === 0 ? (
+          <p className="mt-2 text-sm text-[var(--muted)]">Nothing has been printed yet.</p>
+        ) : (
+          <ul className="mt-2 divide-y divide-[var(--line)] border-y border-[var(--line)]">
+            {jobs.map((j) => (
+              <li key={j.id} className="flex items-center justify-between gap-3 py-3">
+                <span className="min-w-0">
+                  <span className="block truncate text-[15px]">{j.label}</span>
+                  <span className={`block text-sm ${j.status === "FAILED" ? "text-rose-400" : "text-[var(--muted)]"}`}>
+                    {JOB_STATUS_LABEL[j.status] ?? j.status}
+                    {j.status === "FAILED" && (j.attempts ?? 5) < 5 ? " — retrying" : ""}
+                    {j.status === "FAILED" && j.error ? ` — ${j.error}` : ""}
+                  </span>
+                </span>
+                <span className="flex shrink-0 items-center gap-2">
+                  {CANCELLABLE.has(j.status) ? (
+                    <button
+                      type="button"
+                      onClick={() => cancelJob(j.id).catch((e) => setMsg(e.message))}
+                      className="rounded-lg border border-[var(--line)] px-3 py-1.5 text-sm text-rose-400 outline-none hover:bg-[var(--surface)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                      aria-label={`Cancel ${j.label}`}
+                    >
+                      Cancel
+                    </button>
+                  ) : null}
+                  {j.reprintable !== false && !CANCELLABLE.has(j.status) ? (
+                    <JobReprintButton jobId={j.id} onDone={() => refresh().catch(() => undefined)} />
+                  ) : null}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
     </div>
   );

@@ -32,9 +32,27 @@ export async function POST(req: Request) {
   const columns =
     parsed.data.columns ?? defaultColumnsForWidth(parsed.data.paperWidthMm);
 
+  // Saving the same address again updates that printer instead of adding a duplicate.
+  const householdId = auth.session!.householdId;
+  const same = await prisma.printer.findFirst({
+    where: { householdId, host: parsed.data.host, port: parsed.data.port },
+  });
+  if (same) {
+    const printer = await prisma.printer.update({
+      where: { id: same.id },
+      data: {
+        name: parsed.data.name,
+        paperWidthMm: parsed.data.paperWidthMm,
+        columns,
+        ...(parsed.data.role ? { role: parsed.data.role } : {}),
+      },
+    });
+    return jsonOk({ printer });
+  }
+
   const printer = await prisma.printer.create({
     data: {
-      householdId: auth.session!.householdId,
+      householdId,
       name: parsed.data.name,
       host: parsed.data.host,
       port: parsed.data.port,
