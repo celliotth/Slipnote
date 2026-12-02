@@ -40,6 +40,7 @@ export const clientApi = {
         email: string;
         mustChangePassword: boolean;
         role: "ADMIN" | "MEMBER";
+        credentialType: "PASSWORD" | "PIN";
         defaultNoteVisibility: "shared" | "private";
       };
     }>("/api/auth/me"),
@@ -272,15 +273,24 @@ export const clientApi = {
   printJobs: () => api<{ jobs: PrintJobWire[] }>("/api/print/jobs"),
   version: () => api<{ build: string }>("/api/version"),
   people: () => api<{ me: string; users: PersonWire[] }>("/api/admin/users"),
-  addPerson: (body: { name: string; login: string; role: "ADMIN" | "MEMBER" }) =>
-    api<{ user: PersonWire; temporaryPassword: string }>("/api/admin/users", {
+  addPerson: (body: {
+    name: string;
+    login: string;
+    role: "ADMIN" | "MEMBER";
+    credential: "PASSWORD" | "PIN";
+    pin?: string;
+  }) =>
+    api<{ user: PersonWire; temporaryPassword?: string; pin?: string }>("/api/admin/users", {
       method: "POST",
       body: JSON.stringify(body),
     }),
   updatePerson: (id: string, body: { name?: string; login?: string; role?: "ADMIN" | "MEMBER" }) =>
     api<{ user: PersonWire }>(`/api/admin/users/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
-  resetPersonPassword: (id: string) =>
-    api<{ temporaryPassword: string }>(`/api/admin/users/${id}/reset-password`, { method: "POST" }),
+  resetPersonPassword: (id: string, pin?: string) =>
+    api<{ temporaryPassword?: string; pin?: string }>(`/api/admin/users/${id}/reset-password`, {
+      method: "POST",
+      body: JSON.stringify(pin ? { pin } : {}),
+    }),
   removePerson: (id: string) => api<{ ok: boolean }>(`/api/admin/users/${id}`, { method: "DELETE" }),
   findPlace: (query: string) =>
     api<{ lat: number; lon: number; label: string }>("/api/household/geocode", {
@@ -629,5 +639,6 @@ export interface PersonWire {
   name: string;
   login: string;
   role: "ADMIN" | "MEMBER";
+  credentialType?: "PASSWORD" | "PIN";
   mustChangePassword?: boolean;
 }

@@ -8,12 +8,16 @@ export default function PeoplePage() {
   const [me, setMe] = useState("");
   const [people, setPeople] = useState<PersonWire[]>([]);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [secret, setSecret] = useState<{ name: string; password: string; login: string } | null>(null);
+  const [secret, setSecret] = useState<{ name: string; kind: "PIN" | "PASSWORD"; value: string; login: string } | null>(null);
   const [copied, setCopied] = useState(false);
 
   const [name, setName] = useState("");
   const [login, setLogin] = useState("");
   const [makeAdmin, setMakeAdmin] = useState(false);
+  const [credential, setCredential] = useState<"PIN" | "PASSWORD">("PIN");
+  const [pin, setPin] = useState("");
+  const [resetting, setResetting] = useState<string | null>(null);
+  const [resetPin, setResetPin] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
   const [editName, setEditName] = useState("");
   const [editLogin, setEditLogin] = useState("");
@@ -43,23 +47,42 @@ export default function PeoplePage() {
     e.preventDefault();
     setMsg(null);
     try {
-      const r = await clientApi.addPerson({ name, login, role: makeAdmin ? "ADMIN" : "MEMBER" });
-      setSecret({ name: r.user.name, password: r.temporaryPassword, login: r.user.login });
+      const r = await clientApi.addPerson({
+        name,
+        login,
+        role: makeAdmin ? "ADMIN" : "MEMBER",
+        credential,
+        ...(credential === "PIN" && pin.trim() ? { pin: pin.trim() } : {}),
+      });
+      const value = r.pin ?? r.temporaryPassword;
+      if (value) {
+        setSecret({ name: r.user.name, kind: r.pin ? "PIN" : "PASSWORD", value, login: r.user.login });
+      } else {
+        setSecret(null);
+        setMsg({ ok: true, text: `${r.user.name} was added. They sign in as "${r.user.login}" with the PIN you chose.` });
+      }
       setName("");
       setLogin("");
+      setPin("");
       setMakeAdmin(false);
+      setCredential("PIN");
       await load();
     } catch (err) {
       fail(err);
     }
   }
 
-  async function reset(p: PersonWire) {
-    if (!window.confirm(`Give ${p.name} a new password? Their old one stops working.`)) return;
+  async function reset(p: PersonWire, typedPin?: string) {
+    if (p.credentialType !== "PIN" && !window.confirm(`Give ${p.name} a new password? Their old one stops working.`)) return;
     try {
-      const r = await clientApi.resetPersonPassword(p.id);
-      setSecret({ name: p.name, password: r.temporaryPassword, login: p.login });
-      setMsg(null);
+      const r = await clientApi.resetPersonPassword(p.id, typedPin?.trim() || undefined);
+      const value = r.pin ?? r.temporaryPassword;
+      if (value) setSecret({ name: p.name, kind: r.pin ? "PIN" : "PASSWORD", value, login: p.login });
+      else setMsg({ ok: true, text: `${p.name}'s PIN was changed.` });
+      if (value) setMsg(null);
+      setResetting(null);
+      setResetPin("");
+      await load();
     } catch (err) {
       fail(err);
     }
@@ -135,20 +158,20 @@ export default function PeoplePage() {
           {secret ? (
             <section
               className="mt-6 rounded-2xl border border-[var(--accent)] bg-[var(--surface)] p-4"
-              aria-label="One-time password"
+              aria-label="One-time sign-in"
             >
-              <p className="text-[15px] font-medium">One-time password for {secret.name}</p>
+              <p className="text-[15px] font-medium">{secret.kind === "PIN" ? "PIN" : "One-time password"} for {secret.name}</p>
               <p className="mt-1 text-sm text-[var(--muted)]">
-                Give it to them now. It won&apos;t be shown again, and they will choose their own password the first
-                time they sign in.
+                Give it to them now. It won&apos;t be shown again, and they will choose their own{" "}
+                {secret.kind === "PIN" ? "PIN" : "password"} the first time they sign in.
               </p>
               <p className="mt-3 text-sm text-[var(--muted)]">Sign in with</p>
               <p className="font-mono text-[15px]">{secret.login}</p>
-              <p className="mt-2 text-sm text-[var(--muted)]">Password</p>
-              <p className="select-all break-all font-mono text-[17px]">{secret.password}</p>
+              <p className="mt-2 text-sm text-[var(--muted)]">{secret.kind === "PIN" ? "PIN" : "Password"}</p>
+              <p className="select-all break-all font-mono text-[17px]">{secret.value}</p>
               <div className="mt-3 flex gap-2">
-                <button type="button" className={btn} onClick={() => copy(secret.password)}>
-                  {copied ? "Copied" : "Copy password"}
+                <button type="button" className={btn} onClick={() => copy(secret.value)}>
+                  {copied ? "Copied" : secret.kind === "PIN" ? "Copy PIN" : "Copy password"}
                 </button>
                 <button type="button" className={btn} onClick={() => setSecret(null)}>
                   Done
@@ -192,8 +215,8 @@ export default function PeoplePage() {
                       </span>
                     </div>
                     <p className="text-sm text-[var(--muted)]">
-                      {p.login}
-                      {p.mustChangePassword ? " · hasn't chosen a password yet" : ""}
+                      {p.login} · {p.credentialType === "PIN" ? "PIN sign-in" : "Password sign-in"}
+                      {p.mustChangePassword ? ` · hasn't chosen a ${p.credentialType === "PIN" ? "PIN" : "password"} yet` : ""}
                     </p>
                     <div className="mt-2 flex flex-wrap gap-2">
                       <button
@@ -207,8 +230,12 @@ export default function PeoplePage() {
                       >
                         Edit
                       </button>
-                      <button type="button" className={btn} onClick={() => reset(p)}>
-                        Reset password
+                      <button
+                        type="button"
+                        className={btn}
+                        onClick={() => (p.credentialType === "PIN" ? setResetting(resetting === p.id ? null : p.id) : reset(p))}
+                      >
+                        {p.credentialType === "PIN" ? "Reset PIN" : "Reset password"}
                       </button>
                       {p.id !== me ? (
                         <button type="button" className={btn} onClick={() => toggleRole(p)}>
@@ -221,6 +248,33 @@ export default function PeoplePage() {
                         </button>
                       ) : null}
                     </div>
+                    {resetting === p.id ? (
+                      <div className="mt-3 rounded-xl border border-[var(--line)] p-3">
+                        <label className="block text-sm">
+                          New PIN for {p.name}
+                          <input
+                            className={`${input} mt-1`}
+                            inputMode="numeric"
+                            pattern="[0-9]*"
+                            maxLength={8}
+                            placeholder="4 to 8 numbers"
+                            value={resetPin}
+                            onChange={(e) => setResetPin(e.target.value.replace(/\D/g, ""))}
+                          />
+                        </label>
+                        <div className="mt-2 flex flex-wrap gap-2">
+                          <button type="button" className={btn} disabled={resetPin.length < 4} onClick={() => reset(p, resetPin)}>
+                            Save PIN
+                          </button>
+                          <button type="button" className={btn} onClick={() => reset(p)}>
+                            Make one for me
+                          </button>
+                          <button type="button" className={btn} onClick={() => setResetting(null)}>
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    ) : null}
                   </>
                 )}
               </li>
@@ -252,19 +306,66 @@ export default function PeoplePage() {
             <fieldset className="space-y-2">
               <legend className="text-sm">Who are they?</legend>
               <label className="flex items-start gap-2 rounded-xl border border-[var(--line)] p-3 text-sm">
-                <input type="radio" name="who" className="mt-1" checked={!makeAdmin} onChange={() => setMakeAdmin(false)} />
+                <input type="radio" name="who" className="mt-1" checked={!makeAdmin} onChange={() => { setMakeAdmin(false); setCredential("PIN"); }} />
                 <span>
                   <span className="block text-[15px] font-medium">Family member</span>
                   <span className="block text-[var(--muted)]">Can sign in and use Slipnote. Good for kids.</span>
                 </span>
               </label>
               <label className="flex items-start gap-2 rounded-xl border border-[var(--line)] p-3 text-sm">
-                <input type="radio" name="who" className="mt-1" checked={makeAdmin} onChange={() => setMakeAdmin(true)} />
+                <input type="radio" name="who" className="mt-1" checked={makeAdmin} onChange={() => { setMakeAdmin(true); setCredential("PASSWORD"); }} />
                 <span>
                   <span className="block text-[15px] font-medium">Parent (admin)</span>
                   <span className="block text-[var(--muted)]">Can also add and remove people and reset passwords.</span>
                 </span>
               </label>
+            </fieldset>
+            <fieldset className="space-y-2">
+              <legend className="text-sm">How do they sign in?</legend>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  aria-pressed={credential === "PIN"}
+                  onClick={() => setCredential("PIN")}
+                  className={`flex-1 rounded-xl border py-2.5 text-[15px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                    credential === "PIN" ? "border-[var(--accent)] bg-[var(--surface)] text-[var(--accent)]" : "border-[var(--line)]"
+                  }`}
+                >
+                  PIN (4 to 8 numbers)
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={credential === "PASSWORD"}
+                  onClick={() => setCredential("PASSWORD")}
+                  className={`flex-1 rounded-xl border py-2.5 text-[15px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                    credential === "PASSWORD" ? "border-[var(--accent)] bg-[var(--surface)] text-[var(--accent)]" : "border-[var(--line)]"
+                  }`}
+                >
+                  Password
+                </button>
+              </div>
+              {credential === "PIN" ? (
+                <label className="block text-sm">
+                  PIN
+                  <input
+                    className={`${input} mt-1`}
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    maxLength={8}
+                    placeholder="Leave blank and we'll make one"
+                    value={pin}
+                    onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
+                  />
+                  <span className="mt-1 block text-xs text-[var(--muted)]">
+                    If you type one, they can use it right away. If you leave it blank, they get a made-up PIN and choose
+                    their own at first sign-in. Easy ones like 1234 aren&apos;t allowed.
+                  </span>
+                </label>
+              ) : (
+                <p className="text-xs text-[var(--muted)]">
+                  They get a one-time password and choose their own (12 or more characters) at first sign-in.
+                </p>
+              )}
             </fieldset>
             <button
               type="submit"

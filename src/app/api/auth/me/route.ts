@@ -17,6 +17,7 @@ export async function GET() {
       householdId: true,
       mustChangePassword: true,
       role: true,
+      credentialType: true,
       defaultNoteVisibility: true,
     },
   });

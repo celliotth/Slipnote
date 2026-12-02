@@ -77,6 +77,7 @@ model User {
   passwordHash String
   mustChangePassword Boolean @default(false)
   role         UserRole  @default(MEMBER)
+  credentialType CredentialType @default(PASSWORD)
   defaultNoteVisibility Visibility @default(SHARED)
   deliveryMode DeliveryMode @default(AUTO)
   householdId  String
@@ -443,6 +444,11 @@ model Printer {
   lastHealthCheckAt DateTime?
   createdAt   DateTime  @default(now())
   printJobs   PrintJob[]
+}
+
+enum CredentialType {
+  PASSWORD
+  PIN
 }
 
 enum UserRole {

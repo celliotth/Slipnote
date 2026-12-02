@@ -53,7 +53,7 @@ export default function LoginPage() {
           />
         </label>
         <label className="block text-sm">
-          Password
+          Password or PIN
           <input
             type="password"
             autoComplete="current-password"

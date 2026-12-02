@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { generateTempPassword, normalizeLogin, validateLogin, wouldLeaveNoAdmin } from "./people";
+import { generatePin, generateTempPassword, normalizeLogin, validateLogin, validatePin, validateSecret, wouldLeaveNoAdmin } from "./people";
 
 const people = [
   { id: "a", role: "ADMIN" as const },
@@ -37,5 +37,32 @@ describe("people helpers", () => {
     expect(wouldLeaveNoAdmin(people, "b", { remove: true })).toBe(false);
     expect(wouldLeaveNoAdmin(people, "b", { role: "ADMIN" })).toBe(false);
     expect(wouldLeaveNoAdmin([...people, { id: "c", role: "ADMIN" as const }], "a", { remove: true })).toBe(false);
+  });
+
+  describe("PINs", () => {
+    it("accepts 4 to 8 digits", () => {
+      for (const ok of ["4829", "73915", "602841", "9047251", "37150826"]) expect(validatePin(ok)).toBeNull();
+    });
+    it("rejects wrong lengths and non-digits", () => {
+      for (const bad of ["123", "123456789", "48a9", "48 29", "", "4829.1"]) expect(validatePin(bad)).not.toBeNull();
+    });
+    it("rejects obvious PINs", () => {
+      for (const bad of ["0000", "1111", "999999", "1234", "4321", "123456", "98765432", "2345"]) {
+        expect(validatePin(bad)).not.toBeNull();
+      }
+    });
+    it("generated PINs are 6 digits and pass the rules", () => {
+      for (let i = 0; i < 300; i++) {
+        const p = generatePin();
+        expect(p).toMatch(/^\d{6}$/);
+        expect(validatePin(p)).toBeNull();
+      }
+    });
+    it("passwords still need 12+ characters; PINs do not", () => {
+      expect(validateSecret("PASSWORD", "short")).not.toBeNull();
+      expect(validateSecret("PASSWORD", "a-long-enough-password")).toBeNull();
+      expect(validateSecret("PIN", "4829")).toBeNull();
+      expect(validateSecret("PIN", "a-long-enough-password")).not.toBeNull();
+    });
   });
 });

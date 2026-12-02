@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { clientApi, setCsrfToken } from "@/lib/client-api";
 
@@ -10,6 +10,14 @@ export default function ChangePasswordPage() {
   const [next, setNext] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [isPin, setIsPin] = useState(false);
+
+  useEffect(() => {
+    clientApi
+      .me()
+      .then((me) => setIsPin(me.user.credentialType === "PIN"))
+      .catch(() => undefined);
+  }, []);
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -30,24 +38,27 @@ export default function ChangePasswordPage() {
 
   return (
     <div className="flex min-h-dvh flex-col justify-center bg-stone-950 px-5 py-10 text-stone-100">
-      <h1 className="text-center text-2xl font-semibold">Choose a new password</h1>
+      <h1 className="text-center text-2xl font-semibold">{isPin ? "Choose your own PIN" : "Choose a new password"}</h1>
       <p className="mt-2 text-center text-sm text-stone-400">
-        Required before you can use Slipnote over the internet.
+        {isPin ? "Pick 4 to 8 numbers you will remember." : "Required before you can use Slipnote over the internet."}
       </p>
       <form onSubmit={onSubmit} className="mx-auto mt-8 w-full max-w-sm space-y-4">
         <input
           type="password"
+          inputMode={isPin ? "numeric" : "text"}
           className="w-full rounded-lg border border-stone-700 bg-stone-900 px-3 py-3"
-          placeholder="Current password"
+          placeholder={isPin ? "Current PIN" : "Current password"}
           value={current}
           onChange={(e) => setCurrent(e.target.value)}
           required
         />
         <input
           type="password"
+          inputMode={isPin ? "numeric" : "text"}
           className="w-full rounded-lg border border-stone-700 bg-stone-900 px-3 py-3"
-          placeholder="New password (12+ chars)"
-          minLength={12}
+          placeholder={isPin ? "New PIN (4 to 8 numbers)" : "New password (12+ chars)"}
+          minLength={isPin ? 4 : 12}
+          maxLength={isPin ? 8 : 128}
           value={next}
           onChange={(e) => setNext(e.target.value)}
           required
@@ -58,7 +69,7 @@ export default function ChangePasswordPage() {
           disabled={loading}
           className="w-full rounded-xl bg-amber-500 py-3 font-medium text-stone-950"
         >
-          Save password
+          {isPin ? "Save PIN" : "Save password"}
         </button>
       </form>
     </div>
