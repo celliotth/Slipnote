@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { cut, feed, encodePrinterText, text, FEED_BEFORE_CUT } from "./escpos";
+import { afterEach, describe, expect, it } from "vitest";
+import { cut, feed, encodePrinterText, text, feedBeforeCut, DEFAULT_FEED_BEFORE_CUT } from "./escpos";
 import { escPosHasCutCommand, receiptToEscPos } from "./preview";
 import { formatTestReceipt } from "./templates";
 
@@ -8,9 +8,33 @@ describe("ESC/POS", () => {
     const r = formatTestReceipt(48);
     const buf = receiptToEscPos(r);
     expect(escPosHasCutCommand(buf)).toBe(true);
-    // partial cut (GS V 1), preceded by a 5-line feed so text clears the blade
+    // partial cut (GS V 1), preceded by a feed that carries the text past the blade plus a margin
     expect(buf.subarray(buf.length - 3).equals(cut(true))).toBe(true);
-    expect(buf.subarray(buf.length - 3 - 3, buf.length - 3).equals(feed(FEED_BEFORE_CUT))).toBe(true);
+    expect(buf.subarray(buf.length - 3 - 3, buf.length - 3).equals(feed(DEFAULT_FEED_BEFORE_CUT))).toBe(true);
+  });
+
+  describe("bottom margin (feed before cut)", () => {
+    const original = process.env.SLIPNOTE_FEED_LINES;
+    afterEach(() => {
+      if (original === undefined) delete process.env.SLIPNOTE_FEED_LINES;
+      else process.env.SLIPNOTE_FEED_LINES = original;
+    });
+    it("defaults to 12 lines (about 2 inches: the cutter gap plus an inch of margin)", () => {
+      delete process.env.SLIPNOTE_FEED_LINES;
+      expect(feedBeforeCut()).toBe(12);
+    });
+    it("can be changed with SLIPNOTE_FEED_LINES", () => {
+      process.env.SLIPNOTE_FEED_LINES = "15";
+      expect(feedBeforeCut()).toBe(15);
+      const buf = receiptToEscPos(formatTestReceipt(48));
+      expect([...buf.subarray(buf.length - 6, buf.length - 3)]).toEqual([0x1b, 0x64, 15]);
+    });
+    it("ignores nonsense and out-of-range values", () => {
+      for (const bad of ["abc", "-3", "500", ""]) {
+        process.env.SLIPNOTE_FEED_LINES = bad;
+        expect(feedBeforeCut()).toBe(12);
+      }
+    });
   });
 
   it("starts every job with ESC @ (initialize)", () => {

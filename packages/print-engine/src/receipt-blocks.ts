@@ -1,4 +1,4 @@
-import { init, align, bold, doubleSize, text, feed, cut, concat, encodeReceipt, codePage, CODE_PAGE_WPC1252, FEED_BEFORE_CUT } from "./escpos";
+import { init, align, bold, doubleSize, text, feed, cut, concat, encodeReceipt, codePage, CODE_PAGE_WPC1252, feedBeforeCut } from "./escpos";
 import type { BitonalImage } from "./raster";
 import { encodeRasterBitImage } from "./raster";
 
@@ -67,7 +67,7 @@ export function encodeReceiptDocument(doc: ReceiptDocument, options?: { cut?: bo
       chunks.push(align("left"));
     }
   }
-  chunks.push(feed(FEED_BEFORE_CUT));
+  chunks.push(feed(feedBeforeCut()));
   if (options?.cut !== false) chunks.push(cut(true));
   return concat(...chunks);
 }

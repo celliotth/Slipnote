@@ -77,6 +77,10 @@ the connection to each printer from the server (with a plain-English reason if i
 slips, and has an activity log you can copy or download. The log files live in `/data/logs`, and the same lines appear in
 `docker logs slipnote`.
 
+**Space below each slip.** The cutter sits about an inch below the print head, so each slip is fed that far plus a margin
+before the cut. The default of 12 lines (about 6 per inch) leaves roughly an inch under the last line. Set
+`SLIPNOTE_FEED_LINES` (0 to 60) to change it; in Unraid it is the "Space below each slip" field.
+
 Over plain `http://` on your LAN, session cookies are non-Secure. Behind HTTPS (e.g. Cloudflare Tunnel) set
 `SLIPNOTE_PUBLIC_URL=https://…` and they become Secure; `SLIPNOTE_COOKIE_SECURE=true|false` overrides.
 

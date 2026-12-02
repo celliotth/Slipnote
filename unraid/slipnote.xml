@@ -26,6 +26,7 @@
   <Config Name="Printer IP" Target="SLIPNOTE_SEED_PRINTER_HOST" Default="192.168.1.50" Mode="" Description="Receipt printer address used on first start. Can be changed later in Settings." Type="Variable" Display="always" Required="false" Mask="false">192.168.1.50</Config>
   <Config Name="Public URL" Target="SLIPNOTE_PUBLIC_URL" Default="" Mode="" Description="Optional. Only if you reach Slipnote over HTTPS (for example a Cloudflare Tunnel), such as https://slipnote.example.com" Type="Variable" Display="advanced" Required="false" Mask="false"/>
   <Config Name="First sign-in password" Target="SLIPNOTE_SEED_PASSWORD" Default="" Mode="" Description="Optional. Leave empty to get a random one printed in the log." Type="Variable" Display="advanced" Required="false" Mask="true"/>
+  <Config Name="Space below each slip" Target="SLIPNOTE_FEED_LINES" Default="12" Mode="" Description="Lines of blank paper fed before the cut (about 6 lines per inch). 12 leaves roughly an inch under the last line. Raise it if the cut is still too close, lower it to save paper." Type="Variable" Display="advanced" Required="false" Mask="false">12</Config>
   <Config Name="User ID" Target="PUID" Default="99" Mode="" Description="Owner of files in the Data folder (Unraid: nobody)." Type="Variable" Display="advanced" Required="false" Mask="false">99</Config>
   <Config Name="Group ID" Target="PGID" Default="100" Mode="" Description="Group of files in the Data folder (Unraid: users)." Type="Variable" Display="advanced" Required="false" Mask="false">100</Config>
 </Container>

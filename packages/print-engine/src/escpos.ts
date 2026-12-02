@@ -66,8 +66,19 @@ export function feed(lines = 1): Buffer {
   return Buffer.from([ESC, 0x64, Math.min(lines, 255)]);
 }
 
-/** Lines fed after the last line so the text clears the cutter blade. */
-export const FEED_BEFORE_CUT = 5;
+/**
+ * Lines fed after the last line before the cut. The cutter sits about an inch below the print
+ * head (the same gap that leaves a blank inch at the top of each slip), so the feed must cover
+ * that gap PLUS the blank margin wanted under the last line. A line is about 1/6 inch, so 12 lines
+ * is roughly 2 inches: an inch to reach the blade and an inch of margin. Change it with
+ * SLIPNOTE_FEED_LINES (0-60) if the bottom margin is too small or too large.
+ */
+export const DEFAULT_FEED_BEFORE_CUT = 12;
+export function feedBeforeCut(): number {
+  const raw = typeof process !== "undefined" ? process.env.SLIPNOTE_FEED_LINES : undefined;
+  const n = raw === undefined || raw.trim() === "" ? NaN : Number(raw);
+  return Number.isFinite(n) && n >= 0 && n <= 60 ? Math.round(n) : DEFAULT_FEED_BEFORE_CUT;
+}
 
 /** GS V 1 = partial cut: leaves a small tab so the slip stays attached until torn off. */
 export function cut(partial = false): Buffer {
@@ -97,7 +108,7 @@ export function encodeReceipt(lines: string[], options?: { cut?: boolean }): Buf
       chunks.push(text(line));
     }
   }
-  chunks.push(feed(FEED_BEFORE_CUT));
+  chunks.push(feed(feedBeforeCut()));
   if (options?.cut !== false) {
     chunks.push(cut(true));
   }
