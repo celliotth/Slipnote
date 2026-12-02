@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
-import { voiceConfig } from "@/config/voice";
+import { resolveVoice } from "./settings";
 import { openAiUrl } from "./openai-url";
 
 export async function transcribeAudioBuffer(
@@ -9,16 +9,15 @@ export async function transcribeAudioBuffer(
   filename: string,
   mime: string,
 ): Promise<string> {
-  if (!voiceConfig.transcribe.enabled) {
-    throw new Error(
-      "Transcription is not configured. Start the whisper profile or set SLIPNOTE_TRANSCRIBE_URL.",
-    );
+  const voice = await resolveVoice();
+  if (!voice.transcribe.enabled) {
+    throw new Error("Speech to text is not set up. An admin can set it up under More, Troubleshooting, Voice notes and AI.");
   }
 
   const tmp = path.join(os.tmpdir(), `slipnote-${Date.now()}-${filename}`);
   await fs.writeFile(tmp, buffer);
   try {
-    const url = openAiUrl(voiceConfig.transcribe.baseUrl, "/audio/transcriptions");
+    const url = openAiUrl(voice.transcribe.baseUrl, "/audio/transcriptions");
 
     const form = new FormData();
     form.append(
@@ -26,13 +25,13 @@ export async function transcribeAudioBuffer(
       new Blob([new Uint8Array(buffer)], { type: mime }),
       filename,
     );
-    form.append("model", voiceConfig.transcribe.model);
+    form.append("model", voice.transcribe.model);
     form.append("response_format", "json");
 
     const res = await fetch(url, {
       method: "POST",
-      headers: voiceConfig.transcribe.apiKey
-        ? { Authorization: `Bearer ${voiceConfig.transcribe.apiKey}` }
+      headers: voice.transcribe.apiKey
+        ? { Authorization: `Bearer ${voice.transcribe.apiKey}` }
         : undefined,
       body: form,
       signal: AbortSignal.timeout(120_000),
@@ -46,7 +45,7 @@ export async function transcribeAudioBuffer(
     if (!text) throw new Error("Empty transcription result");
     return text;
   } finally {
-    if (voiceConfig.deleteAudioAfterTranscribe) {
+    if (voice.deleteAudioAfterTranscribe) {
       await fs.unlink(tmp).catch(() => undefined);
     }
   }

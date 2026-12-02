@@ -3,7 +3,7 @@ import { jsonOk } from "@/lib/api";
 import { requireApiAuth } from "@/lib/auth/guard";
 import { getPublicAppUrl } from "@/lib/public-url";
 import { pushConfig } from "@/config/push";
-import { voiceConfig } from "@/config/voice";
+import { resolveVoice } from "@/lib/voice/settings";
 
 /** What an admin still has to set up. The "secure connection" item is finished by the browser, which knows if it is on https. */
 export async function GET() {
@@ -21,6 +21,7 @@ export async function GET() {
     prisma.pushSubscription.count({ where: { userId: auth.session!.userId } }),
   ]);
   const publicUrl = getPublicAppUrl();
+  const voice = await resolveVoice(householdId);
   return jsonOk({
     items: [
       { id: "printer", done: printers > 0, title: "Add your receipt printer", href: "/settings", hint: "Settings, then Printers" },
@@ -33,7 +34,7 @@ export async function GET() {
         done: Boolean(publicUrl?.startsWith("https://")),
         clientCheck: true,
         title: "Use a secure address (https)",
-        href: "/diagnostics",
+        href: "/diagnostics#secure",
         hint: "Needed for the microphone button and phone notifications",
       },
       ...(pushConfig.enabled
@@ -41,10 +42,10 @@ export async function GET() {
         : []),
       {
         id: "voice",
-        done: voiceConfig.transcribe.enabled,
+        done: voice.transcribe.enabled,
         title: "Set up voice notes (optional)",
-        href: "/diagnostics",
-        hint: "Needs a speech-to-text service",
+        href: "/diagnostics#voice",
+        hint: "Add a speech-to-text and AI key, right in the app",
         optional: true,
       },
     ],

@@ -13,6 +13,7 @@ export default function TodayPage() {
     { id: string; title: string; done: boolean; dueAt: string | null }[]
   >([]);
   const [sources, setSources] = useState<CalendarSourceWire[]>([]);
+  const [tests, setTests] = useState<Record<string, Awaited<ReturnType<typeof clientApi.testCalendar>> | "busy">>({});
   const [googleEnabled, setGoogleEnabled] = useState(false);
   const [icsLabel, setIcsLabel] = useState("Family calendar");
   const [icsUrl, setIcsUrl] = useState("");
@@ -95,6 +96,30 @@ export default function TodayPage() {
                 <button
                   type="button"
                   className="text-xs text-amber-400"
+                  disabled={tests[s.id] === "busy"}
+                  onClick={() => {
+                    setTests((cur) => ({ ...cur, [s.id]: "busy" }));
+                    clientApi
+                      .testCalendar(s.id)
+                      .then(async (r) => {
+                        setTests((cur) => ({ ...cur, [s.id]: r }));
+                        await load();
+                      })
+                      .catch((e) => {
+                        setTests((cur) => {
+                          const { [s.id]: _drop, ...rest } = cur;
+                          void _drop;
+                          return rest;
+                        });
+                        setMsg(e.message);
+                      });
+                  }}
+                >
+                  {tests[s.id] === "busy" ? "Testing…" : "Test"}
+                </button>
+                <button
+                  type="button"
+                  className="text-xs text-amber-400"
                   onClick={() => toggleSourceVisibility(s).catch((e) => setMsg(e.message))}
                 >
                   {s.visibility === "SHARED" ? "Make private" : "Share"}
@@ -107,6 +132,37 @@ export default function TodayPage() {
                   Remove
                 </button>
               </span>
+              {tests[s.id] && tests[s.id] !== "busy" ? (
+                (() => {
+                  const r = tests[s.id] as Awaited<ReturnType<typeof clientApi.testCalendar>>;
+                  return (
+                    <div className="mt-2 w-full rounded-lg border border-stone-800 p-3 text-xs">
+                      <p className={r.ok ? "font-medium text-emerald-400" : "font-medium text-rose-400"}>
+                        {r.ok ? "✓ " : "✗ "}
+                        {r.headline}
+                      </p>
+                      <ul className="mt-1 space-y-0.5 text-stone-400">
+                        {r.lines.map((l, i) => (
+                          <li key={i}>{l}</li>
+                        ))}
+                      </ul>
+                      {r.hint ? <p className="mt-1 text-amber-300">{r.hint}</p> : null}
+                      {r.upcoming.length > 0 ? (
+                        <div className="mt-2">
+                          <p className="text-stone-400">Next up in this calendar:</p>
+                          <ul className="mt-0.5 text-stone-200">
+                            {r.upcoming.map((u, i) => (
+                              <li key={i}>
+                                {u.when} · {u.title}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })()
+              ) : null}
             </li>
           ))}
         </ul>

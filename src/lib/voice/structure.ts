@@ -1,4 +1,4 @@
-import { voiceConfig } from "@/config/voice";
+import { resolveVoice } from "./settings";
 import { openAiUrl } from "./openai-url";
 import type { Person } from "./people";
 import { logEvent } from "@/lib/log";
@@ -49,7 +49,8 @@ async function structureCleaned(
   opts: { people?: Person[]; meId?: string | null },
 ): Promise<StructuredVoiceNote> {
   const base = structureTranscriptHeuristic(transcript, listNames, new Date(), opts);
-  if (!voiceConfig.llm.enabled) return base;
+  const voice = await resolveVoice();
+  if (!voice.llm.enabled) return base;
 
   try {
     const me = opts.people?.find((p) => p.id === opts.meId);
@@ -60,17 +61,17 @@ async function structureCleaned(
     ]
       .filter(Boolean)
       .join("\n");
-    const res = await fetch(openAiUrl(voiceConfig.llm.baseUrl, "/chat/completions"), {
+    const res = await fetch(openAiUrl(voice.llm.baseUrl, "/chat/completions"), {
       signal: AbortSignal.timeout(60_000),
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        ...(voiceConfig.llm.apiKey
-          ? { Authorization: `Bearer ${voiceConfig.llm.apiKey}` }
+        ...(voice.llm.apiKey
+          ? { Authorization: `Bearer ${voice.llm.apiKey}` }
           : {}),
       },
       body: JSON.stringify({
-        model: voiceConfig.llm.model,
+        model: voice.llm.model,
         temperature: 0.2,
         messages: [
           { role: "system", content: SYSTEM_PROMPT },

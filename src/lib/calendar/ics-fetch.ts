@@ -62,6 +62,9 @@ export async function fetchIcsBody(url: string, timeoutMs = 20_000): Promise<str
     if (!res.ok) throw new Error(`Calendar feed returned ${res.status}`);
     const text = await res.text();
     if (text.length > 2_000_000) throw new Error("Calendar feed too large");
+    if (!/BEGIN:VCALENDAR/i.test(text)) {
+      throw new Error("That link did not return a calendar (it looks like a web page). Use the calendar's secret iCal address.");
+    }
     return text;
   } finally {
     clearTimeout(timer);

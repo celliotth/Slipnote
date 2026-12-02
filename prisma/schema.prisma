@@ -38,6 +38,7 @@ model Household {
   children      ChildProfile[]
   chores        ChoreAssignment[]
   rewards       Reward[]
+  voiceSettings VoiceSettings?
   mealWeeks     MealPlanWeek[]
   escalationRules TodoEscalationRule[]
   inboundEmail  InboundEmailConfig?
@@ -138,6 +139,19 @@ model ChoreAssignment {
   completions ChoreCompletion[]
 
   @@index([householdId, childId])
+}
+
+/// Speech-to-text and AI connection details entered in the app. Keys are stored encrypted.
+model VoiceSettings {
+  householdId    String   @id
+  household      Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  transcribeUrl  String   @default("")
+  transcribeKey  String   @default("")
+  transcribeModel String  @default("")
+  llmUrl         String   @default("")
+  llmKey         String   @default("")
+  llmModel       String   @default("")
+  updatedAt      DateTime @updatedAt
 }
 
 model Reward {

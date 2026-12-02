@@ -110,6 +110,9 @@ laundry and Rhonda the dogs). It works without an AI; an AI makes it better at m
 remove or add to-dos, then press **Process**. Each person who was given something gets a notification. Notifications need HTTPS and
 the app added to their phone's home screen with notifications allowed; otherwise the to-dos still appear on their list.
 
+**Voice and AI keys.** An admin can paste the speech-to-text and AI keys right in the app (**More, Troubleshooting, Voice notes and AI, Set up**).
+They are stored encrypted in the database. Nothing needs to be set in the container. Values set in the container are still used when nothing is saved in the app.
+
 **HTTPS.** The microphone button and push notifications need a secure address. See [docs/https.md](docs/https.md) for three ways to get one.
 
 **Backups.** The single-container install saves an encrypted copy of the database every 6 hours and keeps the last 20, in the `backups`

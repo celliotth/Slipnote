@@ -313,6 +313,16 @@ export const clientApi = {
     }),
   voiceCheck: () =>
     api<{ speech: VoiceCheckWire; ai: VoiceCheckWire }>("/api/diagnostics/voice", { method: "POST" }),
+  voiceSettings: () =>
+    api<VoiceSettingsWire>("/api/voice/settings"),
+  saveVoiceSettings: (body: {
+    transcribeUrl?: string;
+    transcribeKey?: string;
+    transcribeModel?: string;
+    llmUrl?: string;
+    llmKey?: string;
+    llmModel?: string;
+  }) => api<VoiceSettingsWire>("/api/voice/settings", { method: "PUT", body: JSON.stringify(body) }),
   voiceSummary: () =>
     api<{ speech: { configured: boolean; host: string; model: string }; ai: { configured: boolean; host: string; model: string } }>(
       "/api/diagnostics/voice",
@@ -368,6 +378,11 @@ export const clientApi = {
       hasCalendars: boolean;
       days: { date: string; events: { id: string; title: string; timeLabel: string; allDay: boolean; location: string | null }[] }[];
     }>("/api/calendar/upcoming"),
+  testCalendar: (id: string) =>
+    api<{ ok: boolean; headline: string; lines: string[]; hint: string | null; upcoming: { title: string; when: string }[] }>(
+      `/api/calendar/sources/${id}/test`,
+      { method: "POST" },
+    ),
   calendarSources: () => api<{ sources: CalendarSourceWire[] }>("/api/calendar/sources"),
   addIcsCalendar: (body: { label: string; url: string; visibility?: "SHARED" | "PRIVATE" }) =>
     api<{ source: CalendarSourceWire }>("/api/calendar/sources", {
@@ -721,4 +736,9 @@ export interface VoiceCheckWire {
   model: string;
   message: string;
   hint?: string;
+}
+
+export interface VoiceSettingsWire {
+  transcribe: { url: string; model: string; hasKey: boolean; source: "app" | "container" | "none"; effectiveModel: string };
+  llm: { url: string; model: string; hasKey: boolean; source: "app" | "container" | "none"; effectiveModel: string };
 }

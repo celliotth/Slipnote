@@ -1,4 +1,4 @@
-import { voiceConfig } from "@/config/voice";
+import { resolveVoice } from "./settings";
 import { openAiUrl } from "./openai-url";
 
 export interface VoiceCheck {
@@ -67,22 +67,23 @@ function judge(kind: "speech" | "ai", base: string, apiKey: string, model: strin
       ...common,
       ok: kind === "speech",
       message: `Reached ${host}, but it has no model called "${model}". It has: ${sample}.`,
-      hint: kind === "ai" ? `Download it (for Ollama: ollama pull ${model}) or change the model name in the container settings.` : "Change the model name in the container settings if transcription fails.",
+      hint: kind === "ai" ? `Download it (for Ollama: ollama pull ${model}) or change the model name in Set up.` : "Change the model name in Set up if transcription fails.",
     };
   }
   void apiKey;
   return { ...common, ok: true, message: `Connected to ${host}${model ? `. Model "${model}" is available.` : "."}` };
 }
 
-export function voiceSummary() {
+export async function voiceSummary() {
+  const v = await resolveVoice();
   return {
-    speech: { configured: voiceConfig.transcribe.enabled, host: voiceConfig.transcribe.enabled ? hostOf(voiceConfig.transcribe.baseUrl) : "", model: voiceConfig.transcribe.model },
-    ai: { configured: voiceConfig.llm.enabled, host: voiceConfig.llm.enabled ? hostOf(voiceConfig.llm.baseUrl) : "", model: voiceConfig.llm.model },
+    speech: { configured: v.transcribe.enabled, host: v.transcribe.enabled ? hostOf(v.transcribe.baseUrl) : "", model: v.transcribe.model },
+    ai: { configured: v.llm.enabled, host: v.llm.enabled ? hostOf(v.llm.baseUrl) : "", model: v.llm.model },
   };
 }
 
 export async function checkSpeech(): Promise<VoiceCheck> {
-  const c = voiceConfig.transcribe;
+  const c = (await resolveVoice()).transcribe;
   if (!c.enabled || !c.baseUrl) {
     return {
       configured: false,
@@ -90,14 +91,14 @@ export async function checkSpeech(): Promise<VoiceCheck> {
       host: "",
       model: c.model,
       message: "Not set up. You can still type or dictate a note with your phone's keyboard microphone.",
-      hint: "Set the speech-to-text address in the container settings (SLIPNOTE_TRANSCRIBE_URL), or an API key.",
+      hint: "Fill in the address (or an API key) in Set up, just above the Test button.",
     };
   }
   return judge("speech", c.baseUrl, c.apiKey, c.model, await probe(c.baseUrl, c.apiKey));
 }
 
 export async function checkAi(): Promise<VoiceCheck> {
-  const c = voiceConfig.llm;
+  const c = (await resolveVoice()).llm;
   if (!c.enabled) {
     return {
       configured: false,
@@ -105,7 +106,7 @@ export async function checkAi(): Promise<VoiceCheck> {
       host: "",
       model: c.model,
       message: "Not set up. Notes are still split into items with a simple built-in method.",
-      hint: "Set the AI address in the container settings (SLIPNOTE_LLM_BASE_URL), or an API key.",
+      hint: "Fill in the address (or an API key) in Set up, just above the Test button.",
     };
   }
   return judge("ai", c.baseUrl, c.apiKey, c.model, await probe(c.baseUrl, c.apiKey));
