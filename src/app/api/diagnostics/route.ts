@@ -43,6 +43,7 @@ export async function GET() {
       label: j.label,
       status: j.status,
       attempts: j.attempts,
+      nextAttemptAt: j.nextAttemptAt,
       error: j.error,
       createdAt: j.createdAt,
       printer: j.printer ? `${j.printer.name} (${j.printer.host}:${j.printer.port})` : null,

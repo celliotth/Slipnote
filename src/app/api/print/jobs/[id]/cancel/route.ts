@@ -13,7 +13,7 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
     where: {
       id,
       householdId: auth.session!.householdId,
-      status: { in: [PrintJobStatus.QUEUED, PrintJobStatus.PRINTING, PrintJobStatus.FAILED] },
+      status: { in: [PrintJobStatus.QUEUED, PrintJobStatus.PRINTING, PrintJobStatus.FAILED, PrintJobStatus.HELD] },
     },
     data: { status: PrintJobStatus.CANCELLED, error: null },
   });

@@ -9,6 +9,7 @@ import {
   type TodoListWire,
 } from "@/lib/client-api";
 import { QuickPrintButton } from "@/components/QuickPrintButton";
+import Link from "next/link";
 
 function greeting(date: Date): string {
   const h = date.getHours();
@@ -27,6 +28,8 @@ export default function HomePage() {
   const [status, setStatus] = useState<string | null>(null);
   const [printing, setPrinting] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [held, setHeld] = useState(0);
+  const [mine, setMine] = useState<Awaited<ReturnType<typeof clientApi.myChores>> | null>(null);
   const [now, setNow] = useState<Date | null>(null);
 
   const loadSlip = useCallback(async () => {
@@ -43,6 +46,16 @@ export default function HomePage() {
       return;
     }
     setUserName(me.user.name);
+    if (me.user.role !== "CHILD") {
+      clientApi
+        .printJobs()
+        .then((j) => setHeld(j.jobs.filter((x) => x.status === "HELD").length))
+        .catch(() => undefined);
+    }
+    clientApi
+      .myChores()
+      .then(setMine)
+      .catch(() => undefined);
     const { lists: data } = await clientApi.todos();
     setLists(data);
     setLoading(false);
@@ -69,6 +82,17 @@ export default function HomePage() {
     await clientApi.patchItem(id, { status: done ? "TODO" : "DONE" });
     await load();
     loadSlip().catch(() => undefined);
+  }
+
+  async function tickChore(id: string) {
+    try {
+      await clientApi.completeChore(id);
+      setMine(await clientApi.myChores());
+      loadSlip().catch(() => undefined); // keep the slip preview in step
+      setStatus(null);
+    } catch (e) {
+      setStatus(e instanceof Error ? e.message : "Couldn't tick that off");
+    }
   }
 
   async function printSlip() {
@@ -98,6 +122,59 @@ export default function HomePage() {
         </h1>
         <p className="mt-1 min-h-5 text-sm text-[var(--muted)]">{date}</p>
       </header>
+
+      {held > 0 ? (
+        <Link
+          href="/diagnostics"
+          className="mt-6 block rounded-2xl border border-[var(--ember)] bg-[var(--surface)] px-4 py-3 outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] md:max-w-2xl"
+        >
+          <span className="block text-[15px] font-medium text-[var(--ember)]">
+            {held} slip{held === 1 ? " is" : "s are"} on hold
+          </span>
+          <span className="block text-sm text-[var(--muted)]">The printer wasn&apos;t reachable. Fix it, then restart them here.</span>
+        </Link>
+      ) : null}
+
+      {mine?.child ? (
+        <section className="mt-6 md:max-w-2xl" aria-label="Your chores">
+          <div className="flex items-baseline justify-between gap-3">
+            <h2 className="text-[17px] font-semibold">Your chores</h2>
+            <span className="text-sm text-[var(--muted)]">
+              {mine.chores.filter((c) => c.done).length} of {mine.chores.length} done · {mine.child.points} points
+              {mine.child.streak > 0 ? ` · ${mine.child.streak} day streak` : ""}
+            </span>
+          </div>
+          {mine.chores.length === 0 ? (
+            <p className="mt-2 text-sm text-[var(--muted)]">No chores today.</p>
+          ) : (
+            <ul className="mt-1 divide-y divide-[var(--line)]">
+              {mine.chores.map((c) => (
+                <li key={c.id} className="flex items-center gap-3 py-3">
+                  <button
+                    type="button"
+                    role="checkbox"
+                    aria-checked={c.done}
+                    disabled={c.done}
+                    aria-label={`${c.done ? "Done" : "Mark done"}: ${c.title}`}
+                    onClick={() => tickChore(c.id)}
+                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-[1.5px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                      c.done ? "border-[var(--accent)] bg-[var(--accent)]" : "border-[var(--muted)]"
+                    }`}
+                  >
+                    {c.done ? (
+                      <svg viewBox="0 0 24 24" className="h-4 w-4 text-[var(--background)]" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                        <path d="M5 12.5l4.5 4.5L19 7.5" />
+                      </svg>
+                    ) : null}
+                  </button>
+                  <span className={`min-w-0 flex-1 text-[16px] ${c.done ? "text-[var(--muted)] line-through" : ""}`}>{c.title}</span>
+                  <span className="shrink-0 text-sm text-[var(--accent)]">+{c.points}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      ) : null}
 
       <div className="md:mt-10 md:grid md:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] md:items-start md:gap-14">
       <section className="mt-8 md:sticky md:top-10 md:mt-0" aria-label="Today's slip">

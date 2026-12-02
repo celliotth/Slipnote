@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { clientApi, setCsrfToken } from "@/lib/client-api";
 
 type ChildWire = {
@@ -13,21 +14,32 @@ type ChildWire = {
 };
 
 export default function KidsPage() {
+  const [isChild, setIsChild] = useState(false);
   const [children, setChildren] = useState<ChildWire[]>([]);
   const [childName, setChildName] = useState("");
+  const [wantPin, setWantPin] = useState(false);
   const [childPin, setChildPin] = useState("");
   const [selectedChild, setSelectedChild] = useState("");
   const [choreTitle, setChoreTitle] = useState("");
-  const [completePin, setCompletePin] = useState("");
-  const [msg, setMsg] = useState<string | null>(null);
+  const [donePins, setDonePins] = useState<Record<string, string>>({});
+  const [pinEditor, setPinEditor] = useState<string | null>(null);
+  const [newPin, setNewPin] = useState("");
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const ok = (text: string) => setMsg({ ok: true, text });
+  const fail = (e: unknown) => setMsg({ ok: false, text: e instanceof Error ? e.message : String(e) });
 
   const load = useCallback(async () => {
     const me = await clientApi.me();
     if (me.csrfToken) setCsrfToken(me.csrfToken);
+    if (me.user.role === "CHILD") {
+      setIsChild(true);
+      return;
+    }
     const data = await clientApi.kidsChildren();
     setChildren(data.children);
-    if (data.children[0] && !selectedChild) setSelectedChild(data.children[0].id);
-  }, [selectedChild]);
+    setSelectedChild((cur) => cur || data.children[0]?.id || "");
+  }, []);
 
   useEffect(() => {
     load().catch(() => {
@@ -37,143 +49,222 @@ export default function KidsPage() {
 
   async function addChild() {
     if (!childName.trim()) return;
-    await clientApi.createChild({
-      name: childName.trim(),
-      pin: childPin.trim() || undefined,
-    });
+    await clientApi.createChild({ name: childName.trim(), ...(wantPin && childPin ? { pin: childPin } : {}) });
     setChildName("");
     setChildPin("");
-    setMsg("Child added");
+    setWantPin(false);
+    ok("Child added");
     await load();
   }
 
   async function addChore() {
     if (!selectedChild || !choreTitle.trim()) return;
-    await clientApi.createChore({
-      childId: selectedChild,
-      title: choreTitle.trim(),
-    });
+    await clientApi.createChore({ childId: selectedChild, title: choreTitle.trim() });
     setChoreTitle("");
-    setMsg("Chore assigned");
+    ok("Chore assigned");
     await load();
   }
 
-  async function printSlip(childId: string) {
-    await clientApi.printChildChores(childId);
-    setMsg("Chore slip queued");
+  async function savePin(child: ChildWire, pin: string | null) {
+    await clientApi.setChildPin(child.id, pin);
+    setPinEditor(null);
+    setNewPin("");
+    ok(pin ? `${child.name}'s check-off PIN is set.` : `${child.name}'s check-off PIN is off.`);
+    await load();
   }
 
-  async function completeChore(choreId: string, needsPin: boolean) {
-    await clientApi.completeChore(choreId, needsPin ? completePin : undefined);
-    setMsg("Chore completed!");
-    await load();
+  const input =
+    "w-full rounded-lg border border-stone-700 bg-stone-900 px-3 py-2.5 text-[15px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]";
+  const btn =
+    "rounded-lg border border-[var(--line)] px-3 py-1.5 text-sm outline-none hover:bg-[var(--surface)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]";
+
+  if (isChild) {
+    return (
+      <div className="mx-auto min-h-dvh max-w-md px-5 pt-10">
+        <h1 className="text-[26px] font-semibold tracking-tight">Chores</h1>
+        <p className="mt-4 rounded-xl border border-[var(--line)] p-4 text-[15px]">
+          Your chores are on the{" "}
+          <Link href="/" className="text-[var(--accent)] underline">
+            Home screen
+          </Link>
+          . Tap a chore to tick it off.
+        </p>
+      </div>
+    );
   }
 
   return (
-    <div className="min-h-dvh bg-stone-950 px-4 py-5 pb-24 text-stone-100">
-      <h1 className="mt-3 text-xl font-semibold">Kids & chores</h1>
-      <p className="mt-1 text-sm text-stone-400">Manage profiles and print chore slips. Kids enter a PIN to check off.</p>
-      {msg && <p className="mt-2 text-sm text-emerald-400">{msg}</p>}
+    <div className="mx-auto min-h-dvh max-w-md px-5 pb-10 pt-10 md:max-w-2xl md:px-10 md:pt-14">
+      <h1 className="text-[26px] font-semibold tracking-tight">Kids and chores</h1>
+      <p className="mt-1 text-sm text-[var(--muted)]">
+        Add each child, give them chores, and print their chore slip. A child who signs in with their own account sees
+        their chores on the Home screen.
+      </p>
+      {msg ? <p className={`mt-3 text-sm ${msg.ok ? "text-emerald-400" : "text-[var(--ember)]"}`}>{msg.text}</p> : null}
 
-      <section className="mt-6 space-y-2 rounded-xl border border-stone-800 bg-stone-900 p-4">
-        <h2 className="text-sm text-stone-400">Add child</h2>
-        <input
-          className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-sm"
-          placeholder="Name"
-          value={childName}
-          onChange={(e) => setChildName(e.target.value)}
-        />
-        <input
-          className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-sm"
-          placeholder="Optional PIN (4+ digits)"
-          value={childPin}
-          onChange={(e) => setChildPin(e.target.value)}
-        />
+      <section className="mt-6 space-y-3 rounded-2xl border border-[var(--line)] p-4" aria-label="Add a child">
+        <h2 className="text-[15px] font-medium">Add a child</h2>
+        <input className={input} placeholder="Name" value={childName} onChange={(e) => setChildName(e.target.value)} />
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" className="mt-1" checked={wantPin} onChange={(e) => setWantPin(e.target.checked)} />
+          <span>
+            Ask for a PIN when someone else ticks off their chores
+            <span className="block text-[var(--muted)]">Off unless you need it. You can change or turn it off later.</span>
+          </span>
+        </label>
+        {wantPin ? (
+          <input
+            className={input}
+            inputMode="numeric"
+            pattern="[0-9]*"
+            maxLength={8}
+            placeholder="PIN, 4 to 8 numbers"
+            value={childPin}
+            onChange={(e) => setChildPin(e.target.value.replace(/\D/g, ""))}
+          />
+        ) : null}
         <button
           type="button"
-          className="w-full rounded-lg bg-amber-600 py-2 text-sm font-medium"
-          onClick={() => addChild().catch((e) => setMsg(String(e)))}
+          disabled={!childName.trim() || (wantPin && childPin.length < 4)}
+          className="glow-accent w-full rounded-xl bg-[var(--accent)] py-2.5 text-[15px] font-semibold text-[var(--background)] disabled:opacity-40"
+          onClick={() => addChild().catch(fail)}
         >
           Save child
         </button>
       </section>
 
-      <section className="mt-6 space-y-2 rounded-xl border border-stone-800 bg-stone-900 p-4">
-        <h2 className="text-sm text-stone-400">Assign chore</h2>
-        <select
-          className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-sm"
-          value={selectedChild}
-          onChange={(e) => setSelectedChild(e.target.value)}
-        >
-          {children.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
-          ))}
-        </select>
-        <input
-          className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-sm"
-          placeholder="Chore title"
-          value={choreTitle}
-          onChange={(e) => setChoreTitle(e.target.value)}
-        />
-        <button
-          type="button"
-          className="w-full rounded-lg border border-amber-600 py-2 text-sm"
-          onClick={() => addChore().catch((e) => setMsg(String(e)))}
-        >
-          Add chore
-        </button>
-      </section>
+      {children.length > 0 ? (
+        <section className="mt-6 space-y-3 rounded-2xl border border-[var(--line)] p-4" aria-label="Assign a chore">
+          <h2 className="text-[15px] font-medium">Give a chore</h2>
+          <select className={input} value={selectedChild} onChange={(e) => setSelectedChild(e.target.value)}>
+            {children.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+          <input className={input} placeholder="Chore, like Make your bed" value={choreTitle} onChange={(e) => setChoreTitle(e.target.value)} />
+          <button type="button" className={`${btn} w-full py-2.5`} onClick={() => addChore().catch(fail)}>
+            Add chore
+          </button>
+        </section>
+      ) : null}
 
       {children.map((child) => (
-        <section
-          key={child.id}
-          className="mt-6 rounded-xl border border-stone-800 bg-stone-900 p-4"
-        >
-          <div className="flex items-center justify-between">
-            <h2 className="font-medium">{child.name}</h2>
-            <span className="text-xs text-stone-400">
-              {child.points} pts · streak {child.streak}
+        <section key={child.id} className="mt-6 rounded-2xl border border-[var(--line)] p-4" aria-label={child.name}>
+          <div className="flex items-baseline justify-between gap-3">
+            <h2 className="text-[17px] font-semibold">{child.name}</h2>
+            <span className="text-sm text-[var(--muted)]">
+              {child.points} points{child.streak > 0 ? ` · ${child.streak} day streak` : ""}
             </span>
           </div>
           <button
             type="button"
-            className="mt-2 text-sm text-amber-400"
-            onClick={() => printSlip(child.id).catch((e) => setMsg(String(e)))}
+            className={`${btn} mt-3`}
+            onClick={() => clientApi.printChildChores(child.id).then(() => ok("Chore slip queued")).catch(fail)}
           >
             Print chore slip
           </button>
-          <ul className="mt-3 space-y-2">
-            {child.chores.map((ch) => (
-              <li key={ch.id} className="flex items-center justify-between text-sm">
-                <span>
-                  {ch.title} <span className="text-stone-500">+{ch.points}</span>
-                </span>
-                <button
-                  type="button"
-                  className="rounded bg-stone-800 px-2 py-1 text-xs"
-                  onClick={() => completeChore(ch.id, child.hasPin).catch((e) => setMsg(String(e)))}
-                >
-                  Done
-                </button>
-              </li>
-            ))}
-          </ul>
+
+          {child.chores.length === 0 ? (
+            <p className="mt-3 text-sm text-[var(--muted)]">No chores yet.</p>
+          ) : (
+            <ul className="mt-3 divide-y divide-[var(--line)]">
+              {child.chores.map((ch) => (
+                <li key={ch.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                  <span className="text-[15px]">
+                    {ch.title} <span className="text-[var(--accent)]">+{ch.points}</span>
+                  </span>
+                  <span className="flex items-center gap-2">
+                    {child.hasPin ? (
+                      <input
+                        className="w-24 rounded-lg border border-stone-700 bg-stone-900 px-2 py-1.5 text-sm"
+                        inputMode="numeric"
+                        pattern="[0-9]*"
+                        maxLength={8}
+                        placeholder="PIN"
+                        aria-label={`${child.name}'s PIN`}
+                        value={donePins[child.id] ?? ""}
+                        onChange={(e) => setDonePins({ ...donePins, [child.id]: e.target.value.replace(/\D/g, "") })}
+                      />
+                    ) : null}
+                    <button
+                      type="button"
+                      className={btn}
+                      onClick={() =>
+                        clientApi
+                          .completeChore(ch.id, child.hasPin ? donePins[child.id] : undefined)
+                          .then(() => {
+                            ok("Chore done");
+                            return load();
+                          })
+                          .catch(fail)
+                      }
+                    >
+                      Done
+                    </button>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <div className="mt-4 border-t border-[var(--line)] pt-3">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="text-[15px] font-medium">Check-off PIN</p>
+                <p className="text-sm text-[var(--muted)]">
+                  {child.hasPin ? "On. Needed when someone else ticks off their chores." : "Off. Chores can be ticked off without a PIN."}
+                </p>
+              </div>
+              {pinEditor !== child.id ? (
+                <div className="flex shrink-0 gap-2">
+                  <button
+                    type="button"
+                    className={btn}
+                    onClick={() => {
+                      setPinEditor(child.id);
+                      setNewPin("");
+                    }}
+                  >
+                    {child.hasPin ? "Change PIN" : "Turn on"}
+                  </button>
+                  {child.hasPin ? (
+                    <button type="button" className={btn} onClick={() => savePin(child, null).catch(fail)}>
+                      Turn off
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+            {pinEditor === child.id ? (
+              <div className="mt-3 space-y-2">
+                <input
+                  className={input}
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  maxLength={8}
+                  autoFocus
+                  placeholder="New PIN, 4 to 8 numbers"
+                  value={newPin}
+                  onChange={(e) => setNewPin(e.target.value.replace(/\D/g, ""))}
+                />
+                <div className="flex gap-2">
+                  <button type="button" className={btn} disabled={newPin.length < 4} onClick={() => savePin(child, newPin).catch(fail)}>
+                    Save PIN
+                  </button>
+                  <button type="button" className={btn} onClick={() => setPinEditor(null)}>
+                    Cancel
+                  </button>
+                </div>
+                <p className="text-xs text-[var(--muted)]">
+                  Forgot the old one? Just set a new PIN here. You don&apos;t need the old PIN.
+                </p>
+              </div>
+            ) : null}
+          </div>
         </section>
       ))}
-
-      {children.some((c) => c.hasPin) && (
-        <section className="mt-6 rounded-xl border border-stone-800 bg-stone-900 p-4">
-          <h2 className="text-sm text-stone-400">PIN for check-off</h2>
-          <input
-            className="mt-2 w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-sm"
-            placeholder="Enter child PIN"
-            value={completePin}
-            onChange={(e) => setCompletePin(e.target.value)}
-          />
-        </section>
-      )}
     </div>
   );
 }

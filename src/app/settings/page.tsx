@@ -10,12 +10,20 @@ import type { PreviewItemWire } from "@/lib/client-api";
 import { JobReprintButton } from "@/components/JobReprintButton";
 import { SettingsHouseholdPanels } from "@/components/settings/SettingsHouseholdPanels";
 
-const CANCELLABLE = new Set(["QUEUED", "PRINTING", "FAILED"]);
+function retryWhen(iso: string): string {
+  const s = Math.round((new Date(iso).getTime() - Date.now()) / 1000);
+  if (s <= 5) return "shortly";
+  return s < 90 ? `in ${s} seconds` : `in ${Math.round(s / 60)} minutes`;
+}
+
+const CANCELLABLE = new Set(["QUEUED", "PRINTING", "FAILED", "HELD"]);
+const RESTARTABLE = new Set(["HELD", "FAILED"]);
 const JOB_STATUS_LABEL: Record<string, string> = {
   QUEUED: "Waiting to print",
   PRINTING: "Printing",
   DONE: "Printed",
   FAILED: "Failed",
+  HELD: "On hold: fix the printer, then restart",
   CANCELLED: "Cancelled",
 };
 
@@ -24,6 +32,7 @@ export default function SettingsPage() {
   const [jobs, setJobs] = useState<PrintJobWire[]>([]);
   const [showAllJobs, setShowAllJobs] = useState(false);
   const [build, setBuild] = useState<string | null>(null);
+  const [blocked, setBlocked] = useState(false);
   const [name, setName] = useState("Receipt printer");
   const [host, setHost] = useState("");
   const [port, setPort] = useState(DEFAULT_PRINTER_PORT);
@@ -45,6 +54,10 @@ export default function SettingsPage() {
   async function refresh() {
     const me = await clientApi.me();
     if (me.csrfToken) setCsrfToken(me.csrfToken);
+    if (me.user.role === "CHILD") {
+      setBlocked(true);
+      return;
+    }
     clientApi
       .version()
       .then((v) => setBuild(v.build))
@@ -86,6 +99,18 @@ export default function SettingsPage() {
   async function cancelJob(id: string) {
     await clientApi.cancelPrintJob(id);
     setMsg("Print job cancelled");
+    await refresh();
+  }
+
+  async function restartJob(id: string) {
+    await clientApi.restartPrintJob(id);
+    setMsg("Slip restarted");
+    await refresh();
+  }
+
+  async function restartHeld() {
+    const res = await clientApi.restartHeldPrintJobs();
+    setMsg(res.restarted > 0 ? `${res.restarted} held slip${res.restarted === 1 ? "" : "s"} restarted` : "Nothing was on hold");
     await refresh();
   }
 
@@ -155,6 +180,17 @@ export default function SettingsPage() {
     await clientApi.printEnqueue({ label: "Test print", receipt: res.receipt });
     setMsg("Test job queued");
     await refresh();
+  }
+
+  if (blocked) {
+    return (
+      <div className="mx-auto min-h-dvh max-w-md px-5 pt-10">
+        <h1 className="text-[26px] font-semibold tracking-tight">Settings</h1>
+        <p className="mt-4 rounded-xl border border-[var(--line)] p-4 text-[15px]">
+          Settings are for parents. Ask a parent if something needs changing.
+        </p>
+      </div>
+    );
   }
 
   return (
@@ -452,12 +488,25 @@ export default function SettingsPage() {
             Recent print jobs
             <span className="ml-2 text-sm font-normal text-[var(--muted)]">{jobs.length}</span>
             {jobs.filter((j) => CANCELLABLE.has(j.status)).length > 0 ? (
-              <span className="ml-2 text-sm font-normal text-[var(--ember)]">{jobs.filter((j) => CANCELLABLE.has(j.status)).length} waiting</span>
+              <span className="ml-2 text-sm font-normal text-[var(--ember)]">
+                {jobs.filter((j) => j.status === "HELD").length > 0
+                  ? `${jobs.filter((j) => j.status === "HELD").length} on hold`
+                  : `${jobs.filter((j) => CANCELLABLE.has(j.status)).length} waiting`}
+              </span>
             ) : null}
           </h2>
           <svg viewBox="0 0 24 24" className="chev h-4 w-4 text-[var(--muted)]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M9 6l6 6-6 6" /></svg>
         </summary>
         <div className="pb-5">
+          {jobs.some((j) => j.status === "HELD") ? (
+            <button
+              type="button"
+              onClick={() => restartHeld().catch((e) => setMsg(e.message))}
+              className="mb-3 mr-2 rounded-lg border border-[var(--accent)] px-3 py-1.5 text-sm text-[var(--accent)] outline-none hover:bg-[var(--surface)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            >
+              Restart all held
+            </button>
+          ) : null}
           {jobs.some((j) => CANCELLABLE.has(j.status)) ? (
             <button
               type="button"
@@ -477,11 +526,21 @@ export default function SettingsPage() {
                   <span className="block truncate text-[15px]">{j.label}</span>
                   <span className={`block text-sm ${j.status === "FAILED" ? "text-rose-400" : "text-[var(--muted)]"}`}>
                     {JOB_STATUS_LABEL[j.status] ?? j.status}
-                    {j.status === "FAILED" && (j.attempts ?? 5) < 5 ? " — retrying" : ""}
-                    {j.status === "FAILED" && j.error ? ` — ${j.error}` : ""}
+                    {j.status === "FAILED" && j.nextAttemptAt ? ` · trying again ${retryWhen(j.nextAttemptAt)}` : ""}
+                    {(j.status === "FAILED" || j.status === "HELD") && j.error ? ` · ${j.error}` : ""}
                   </span>
                 </span>
                 <span className="flex shrink-0 items-center gap-2">
+                  {RESTARTABLE.has(j.status) ? (
+                    <button
+                      type="button"
+                      onClick={() => restartJob(j.id).catch((e) => setMsg(e.message))}
+                      className="rounded-lg border border-[var(--accent)] px-3 py-1.5 text-sm text-[var(--accent)] outline-none hover:bg-[var(--surface)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                      aria-label={`Restart ${j.label}`}
+                    >
+                      Restart
+                    </button>
+                  ) : null}
                   {CANCELLABLE.has(j.status) ? (
                     <button
                       type="button"

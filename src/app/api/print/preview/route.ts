@@ -48,6 +48,7 @@ const schema = z.discriminatedUnion("kind", [
     teaser: z.string().max(120).default("Scan me ❤️"),
     template: z.enum(["love", "gift", "sparkle", "birthday"]).default("love"),
     surpriseToken: z.string().optional(),
+    recipientId: z.string().optional(),
     printerId: z.string().optional(),
   }),
   z.object({
@@ -177,8 +178,19 @@ export async function POST(req: Request) {
   } else if (parsed.data.kind === "surprise") {
     const token = parsed.data.surpriseToken ?? "sur_preview_token";
     const url = token.startsWith("sur_") ? surpriseRevealUrl(token) : token;
+    const [sender, recipient] = await Promise.all([
+      prisma.user.findUnique({ where: { id: auth.session!.userId }, select: { name: true } }),
+      parsed.data.recipientId
+        ? prisma.user.findFirst({
+            where: { id: parsed.data.recipientId, householdId: auth.session!.householdId },
+            select: { name: true },
+          })
+        : null,
+    ]);
     receipt = await formatSurpriseRevealReceipt({
       template: parsed.data.template as SurpriseTemplateId,
+      toName: recipient?.name,
+      fromName: sender?.name,
       teaser: parsed.data.teaser,
       qrUrl: url,
       columns,

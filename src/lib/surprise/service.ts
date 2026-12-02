@@ -87,8 +87,14 @@ export async function printSurpriseSlip(
     orderBy: { createdAt: "asc" },
   });
   const columns = printer?.columns ?? defaultColumnsForWidth(80);
+  const note = await prisma.surpriseNote.findUnique({
+    where: { id: surpriseNoteId },
+    select: { sender: { select: { name: true } }, recipient: { select: { name: true } } },
+  });
   const receipt = await formatSurpriseRevealReceipt({
     template: meta.template,
+    toName: note?.recipient?.name,
+    fromName: note?.sender.name,
     teaser: meta.teaser,
     qrUrl: revealUrl,
     columns,

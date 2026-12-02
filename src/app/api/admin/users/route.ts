@@ -5,6 +5,7 @@ import { requireAdminApi } from "@/lib/auth/admin";
 import { hashPassword } from "@/lib/auth/password";
 import { generatePin, generateTempPassword, normalizeLogin, validateLogin, validatePin } from "@/lib/people";
 import { logEvent } from "@/lib/log";
+import { childProfileForUser } from "@/lib/kids/profile-for-user";
 
 export async function GET() {
   const auth = await requireAdminApi();
@@ -14,16 +15,22 @@ export async function GET() {
     orderBy: { createdAt: "asc" },
     select: { id: true, name: true, email: true, role: true, credentialType: true, mustChangePassword: true, createdAt: true },
   });
+  const children = await prisma.childProfile.findMany({
+    where: { householdId: auth.session!.householdId },
+    orderBy: { createdAt: "asc" },
+    select: { id: true, name: true, userId: true },
+  });
   return jsonOk({
     me: auth.user!.id,
-    users: users.map((u) => ({ ...u, login: u.email })),
+    users: users.map((u) => ({ ...u, login: u.email, childProfileId: children.find((c) => c.userId === u.id)?.id ?? null })),
+    children: children.map((c) => ({ id: c.id, name: c.name })),
   });
 }
 
 const createSchema = z.object({
   name: z.string().trim().min(1).max(60),
   login: z.string().min(1).max(120),
-  role: z.enum(["ADMIN", "MEMBER"]).default("MEMBER"),
+  role: z.enum(["ADMIN", "MEMBER", "CHILD"]).default("MEMBER"),
   credential: z.enum(["PASSWORD", "PIN"]).optional(),
   pin: z.string().max(20).optional(),
 });
@@ -72,6 +79,8 @@ export async function POST(req: Request) {
     },
     select: { id: true, name: true, email: true, role: true, credentialType: true },
   });
+  // A child added as a person gets their chores profile automatically when the names match.
+  await childProfileForUser(user.id);
   logEvent("info", "people", `${auth.user!.name} added ${user.name}`, `${user.role === "ADMIN" ? "parent" : "family member"}, ${credential === "PIN" ? "PIN" : "password"}`);
   return jsonOk({
     user: { ...user, login: user.email },

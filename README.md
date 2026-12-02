@@ -85,6 +85,25 @@ before the cut. The default of 12 lines (about 6 per inch) leaves roughly an inc
 only if your printer has a working built-in QR command). It points at your **Public URL** when one is set, otherwise at the
 address you last opened Slipnote with, so open the app once from the phone or computer you normally use.
 
+### Voice notes and AI
+
+A voice note goes through three steps: **record or type**, **speech to text** (turns the recording into words), then **the AI**
+(turns the words into a tidy note and to-do items). You review it before it is saved or printed. Both services are optional:
+without them you can type or dictate with your phone keyboard's microphone, and a simple built-in method still splits the text into items.
+
+Set them in the container's advanced settings (Unraid) or as environment variables. Anything OpenAI-compatible works.
+
+| Setting | Cloud (OpenAI) | Your own server |
+|---|---|---|
+| Speech-to-text address / key / model | key only, model `whisper-1` | `http://<server-ip>:8000`, model of that server |
+| AI address / key / model | `https://api.openai.com/v1`, key, `gpt-4o-mini` | Ollama: `http://<server-ip>:11434/v1`, model `llama3.2:3b` |
+
+After saving, open **More → Troubleshooting → Voice notes and AI → Test**. It says whether each service is reachable and whether the
+model exists. If the AI cannot be reached, notes still work with the built-in method, and the activity log says why.
+
+The microphone button needs a secure (HTTPS) address; browsers block the mic on plain `http://`. Over plain `http://` use your phone
+keyboard's dictation to fill the text box instead.
+
 Over plain `http://` on your LAN, session cookies are non-Secure. Behind HTTPS (e.g. Cloudflare Tunnel) set
 `SLIPNOTE_PUBLIC_URL=https://…` and they become Secure; `SLIPNOTE_COOKIE_SECURE=true|false` overrides.
 

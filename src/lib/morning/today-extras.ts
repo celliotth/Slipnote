@@ -1,5 +1,6 @@
 import { pickDailyQuote, pickDailyVerse, type VerseBundle } from "./daily-pick";
 import { fetchOpenMeteoWeather } from "./weather";
+import { logEvent } from "@/lib/log";
 
 export interface TodaySlipExtras {
   weatherLine: string | null;
@@ -18,9 +19,14 @@ export async function buildTodaySlipExtras(input: {
 }): Promise<TodaySlipExtras> {
   let weatherLine: string | null = null;
   if (input.weatherEnabled && input.weatherLat != null && input.weatherLon != null) {
-    const w = await fetchOpenMeteoWeather(input.weatherLat, input.weatherLon);
-    if (w) {
-      weatherLine = `${w.summary} · now ${w.tempF}°F · H ${w.highF}° / L ${w.lowF}°`;
+    // The weather is a nice-to-have: if the lookup fails, the slip still prints without it.
+    try {
+      const w = await fetchOpenMeteoWeather(input.weatherLat, input.weatherLon);
+      if (w) {
+        weatherLine = `${w.summary} · now ${w.tempF}°F · H ${w.highF}° / L ${w.lowF}°`;
+      }
+    } catch {
+      logEvent("warn", "weather", "Could not get the weather, printing without it", "check the server's internet connection");
     }
   }
   const quote = input.quoteEnabled ? pickDailyQuote(input.now) : null;

@@ -39,7 +39,7 @@ export const clientApi = {
         name: string;
         email: string;
         mustChangePassword: boolean;
-        role: "ADMIN" | "MEMBER";
+        role: "ADMIN" | "MEMBER" | "CHILD";
         credentialType: "PASSWORD" | "PIN";
         defaultNoteVisibility: "shared" | "private";
       };
@@ -271,12 +271,23 @@ export const clientApi = {
       body: JSON.stringify(body),
     }),
   printJobs: () => api<{ jobs: PrintJobWire[] }>("/api/print/jobs"),
+  setChildPin: (id: string, pin: string | null) =>
+    api<{ child: { id: string; name: string; hasPin: boolean } }>(`/api/kids/children/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ pin }),
+    }),
+  myChores: () =>
+    api<{
+      child: { id: string; name: string; points: number; streak: number } | null;
+      chores: { id: string; title: string; points: number; done: boolean }[];
+    }>("/api/kids/mine"),
+  householdPeople: () => api<{ me: string; people: { id: string; name: string }[] }>("/api/household/people"),
   version: () => api<{ build: string }>("/api/version"),
-  people: () => api<{ me: string; users: PersonWire[] }>("/api/admin/users"),
+  people: () => api<{ me: string; users: PersonWire[]; children: { id: string; name: string }[] }>("/api/admin/users"),
   addPerson: (body: {
     name: string;
     login: string;
-    role: "ADMIN" | "MEMBER";
+    role: "ADMIN" | "MEMBER" | "CHILD";
     credential: "PASSWORD" | "PIN";
     pin?: string;
   }) =>
@@ -284,7 +295,7 @@ export const clientApi = {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  updatePerson: (id: string, body: { name?: string; login?: string; role?: "ADMIN" | "MEMBER" }) =>
+  updatePerson: (id: string, body: { name?: string; login?: string; role?: "ADMIN" | "MEMBER" | "CHILD"; childProfileId?: string | null }) =>
     api<{ user: PersonWire }>(`/api/admin/users/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   resetPersonPassword: (id: string, pin?: string) =>
     api<{ temporaryPassword?: string; pin?: string }>(`/api/admin/users/${id}/reset-password`, {
@@ -297,6 +308,12 @@ export const clientApi = {
       method: "POST",
       body: JSON.stringify({ query }),
     }),
+  voiceCheck: () =>
+    api<{ speech: VoiceCheckWire; ai: VoiceCheckWire }>("/api/diagnostics/voice", { method: "POST" }),
+  voiceSummary: () =>
+    api<{ speech: { configured: boolean; host: string; model: string }; ai: { configured: boolean; host: string; model: string } }>(
+      "/api/diagnostics/voice",
+    ),
   diagnostics: () => api<DiagnosticsWire>("/api/diagnostics"),
   checkPrinterConnection: (printerId: string) =>
     api<{ ok: boolean; ms: number; code?: string; message: string; hint?: string }>("/api/diagnostics/check", {
@@ -307,6 +324,9 @@ export const clientApi = {
     api<{ ok: boolean; cancelledJobs: number }>(`/api/printers/${id}`, { method: "DELETE" }),
   cancelPrintJob: (id: string) =>
     api<{ ok: boolean }>(`/api/print/jobs/${id}/cancel`, { method: "POST" }),
+  restartPrintJob: (id: string) =>
+    api<{ ok: boolean }>(`/api/print/jobs/${id}/restart`, { method: "POST" }),
+  restartHeldPrintJobs: () => api<{ restarted: number }>("/api/print/jobs/restart-held", { method: "POST" }),
   cancelAllPrintJobs: () =>
     api<{ cancelled: number }>("/api/print/jobs/cancel-all", { method: "POST" }),
   today: () =>
@@ -612,6 +632,7 @@ export interface PrintJobWire {
   status: string;
   error: string | null;
   attempts?: number;
+  nextAttemptAt?: string | null;
   createdAt: string;
   ephemeral?: boolean;
   reprintable?: boolean;
@@ -626,6 +647,7 @@ export interface DiagnosticsWire {
     label: string;
     status: string;
     attempts: number;
+    nextAttemptAt?: string | null;
     error: string | null;
     createdAt: string;
     printer: string | null;
@@ -638,7 +660,17 @@ export interface PersonWire {
   id: string;
   name: string;
   login: string;
-  role: "ADMIN" | "MEMBER";
+  role: "ADMIN" | "MEMBER" | "CHILD";
   credentialType?: "PASSWORD" | "PIN";
   mustChangePassword?: boolean;
+  childProfileId?: string | null;
+}
+
+export interface VoiceCheckWire {
+  configured: boolean;
+  ok: boolean;
+  host: string;
+  model: string;
+  message: string;
+  hint?: string;
 }

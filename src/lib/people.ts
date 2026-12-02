@@ -21,16 +21,18 @@ export function validateLogin(login: string): string | null {
   return null;
 }
 
+export type Role = "ADMIN" | "MEMBER" | "CHILD";
+
 export interface PersonLite {
   id: string;
-  role: "ADMIN" | "MEMBER";
+  role: Role;
 }
 
 /** True when this change would leave the household with nobody who can manage people. */
 export function wouldLeaveNoAdmin(
   people: PersonLite[],
   targetId: string,
-  change: { role?: "ADMIN" | "MEMBER"; remove?: boolean },
+  change: { role?: Role; remove?: boolean },
 ): boolean {
   const remaining = people
     .map((p) => {

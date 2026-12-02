@@ -50,7 +50,7 @@ export async function DELETE(_req: Request, { params }: Params) {
       where: {
         householdId,
         printerId: id,
-        status: { in: [PrintJobStatus.QUEUED, PrintJobStatus.PRINTING, PrintJobStatus.FAILED] },
+        status: { in: [PrintJobStatus.QUEUED, PrintJobStatus.PRINTING, PrintJobStatus.FAILED, PrintJobStatus.HELD] },
       },
       data: { status: PrintJobStatus.CANCELLED, error: null },
     }),

@@ -1,4 +1,6 @@
 import { voiceConfig } from "@/config/voice";
+import { openAiUrl } from "./openai-url";
+import { logEvent } from "@/lib/log";
 import { structureTranscriptHeuristic } from "./heuristic";
 import { parseLlmStructuredJson } from "./parse-llm";
 import type { StructuredVoiceNote } from "./types";
@@ -22,7 +24,8 @@ export async function structureTranscript(
   try {
     const userLists =
       listNames.length > 0 ? `Household lists: ${listNames.join(", ")}.` : "";
-    const res = await fetch(`${voiceConfig.llm.baseUrl}/chat/completions`, {
+    const res = await fetch(openAiUrl(voiceConfig.llm.baseUrl, "/chat/completions"), {
+      signal: AbortSignal.timeout(60_000),
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -42,14 +45,19 @@ export async function structureTranscript(
         ],
       }),
     });
-    if (!res.ok) return base;
+    if (!res.ok) {
+      // The AI step is optional, so the note still works, but say why the AI was skipped.
+      logEvent("warn", "voice", `The AI step was skipped: the AI server answered ${res.status}`, "see Troubleshooting → Voice notes and AI");
+      return base;
+    }
     const data = (await res.json()) as {
       choices?: { message?: { content?: string } }[];
     };
     const content = data.choices?.[0]?.message?.content ?? "";
     const parsed = parseLlmStructuredJson(content, transcript);
     return parsed ?? base;
-  } catch {
+  } catch (err) {
+    logEvent("warn", "voice", "The AI step was skipped: could not reach the AI server", err instanceof Error ? err.message : String(err));
     return base;
   }
 }

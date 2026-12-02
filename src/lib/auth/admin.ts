@@ -18,7 +18,7 @@ type AdminAuth =
   | {
       error?: undefined;
       session: { userId: string; householdId: string; csrfToken?: string };
-      user: { id: string; name: string; role: "ADMIN" | "MEMBER" };
+      user: { id: string; name: string; role: "ADMIN" | "MEMBER" | "CHILD" };
     };
 
 /** Like requireApiAuth, but only household admins get through. */

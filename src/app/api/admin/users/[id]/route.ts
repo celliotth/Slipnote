@@ -10,7 +10,9 @@ type Params = { params: Promise<{ id: string }> };
 const patchSchema = z.object({
   name: z.string().trim().min(1).max(60).optional(),
   login: z.string().min(1).max(120).optional(),
-  role: z.enum(["ADMIN", "MEMBER"]).optional(),
+  role: z.enum(["ADMIN", "MEMBER", "CHILD"]).optional(),
+  /** Connect this sign-in to a child profile (their chores), or null to disconnect. */
+  childProfileId: z.string().nullable().optional(),
 });
 
 async function household(auth: { session: { householdId: string } }) {
@@ -31,7 +33,7 @@ export async function PATCH(req: Request, { params }: Params) {
   const parsed = patchSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return jsonError("Invalid change", 400);
 
-  const data: { name?: string; email?: string; role?: "ADMIN" | "MEMBER" } = {};
+  const data: { name?: string; email?: string; role?: "ADMIN" | "MEMBER" | "CHILD" } = {};
   if (parsed.data.name) data.name = parsed.data.name;
   if (parsed.data.login) {
     const login = normalizeLogin(parsed.data.login);
@@ -46,6 +48,22 @@ export async function PATCH(req: Request, { params }: Params) {
       return jsonError("There must always be at least one admin", 400);
     }
     data.role = parsed.data.role;
+  }
+
+  if (parsed.data.childProfileId !== undefined) {
+    if (parsed.data.childProfileId) {
+      const profile = await prisma.childProfile.findFirst({
+        where: { id: parsed.data.childProfileId, householdId: auth.session!.householdId },
+        select: { id: true },
+      });
+      if (!profile) return jsonError("Child profile not found", 404);
+    }
+    await prisma.$transaction([
+      prisma.childProfile.updateMany({ where: { userId: id }, data: { userId: null } }),
+      ...(parsed.data.childProfileId
+        ? [prisma.childProfile.update({ where: { id: parsed.data.childProfileId }, data: { userId: id } })]
+        : []),
+    ]);
   }
 
   const user = await prisma.user.update({

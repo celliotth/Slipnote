@@ -14,6 +14,7 @@ function bigLeft(text: string, cols: number): string {
 }
 import { format } from "date-fns";
 import {
+  type ReceiptBlock,
   type ReceiptDocument,
   imageBlock,
   textBlock,
@@ -134,11 +135,15 @@ function formatInTimeZone(date: Date, timeZone: string): string {
 export function formatTodayCombinedReceipt(input: {
   header?: string;
   subtitle?: string;
+  /** Who the slip is for, printed at the top. */
+  forName?: string;
   columns: number;
   printedAt?: Date;
   timeZone?: string;
   events: { timeLabel: string; title: string; location?: string | null }[];
   todos: { title: string; done: boolean; dueAt?: Date | null }[];
+  /** A child's chores for the day, shown after the tasks. */
+  chores?: { title: string; points: number; done: boolean }[];
   extras?: {
     weatherLine?: string | null;
     quote?: string | null;
@@ -155,6 +160,9 @@ export function formatTodayCombinedReceipt(input: {
   ];
   if (input.subtitle) {
     blocks.push(textBlock(padCenter(input.subtitle, cols), "center"));
+  }
+  if (input.forName?.trim()) {
+    blocks.push(textBlock(padCenter(`For ${input.forName.trim()}`, cols), "bold"));
   }
   blocks.push(textBlock(headerLine, "center"));
   if (input.extras?.weatherLine) {
@@ -198,6 +206,16 @@ export function formatTodayCombinedReceipt(input: {
   if (input.todos.length === 0) {
     blocks.push(textBlock("(nothing here)", "normal"));
   }
+  if (input.chores) {
+    blocks.push({ type: "divider" as const });
+    blocks.push(textBlock(padCenter("My chores", cols), "bold"));
+    if (input.chores.length === 0) blocks.push(textBlock("(no chores today)", "normal"));
+    for (const chore of input.chores) {
+      for (const line of checkbox(chore.done, `${chore.title} (+${chore.points} pts)`, cols)) {
+        blocks.push(textBlock(line, "normal"));
+      }
+    }
+  }
   blocks.push({ type: "divider" as const });
   blocks.push(textBlock(BRAND.tagline, "center"));
   return finalize({
@@ -221,13 +239,18 @@ const SURPRISE_LABELS: Record<SurpriseTemplateId, string> = {
 /** QR-only slip — no secret body on paper. */
 export async function formatSurpriseRevealReceipt(input: {
   template: SurpriseTemplateId;
+  /** Who the surprise is for and who sent it, printed at the top. */
+  toName?: string | null;
+  fromName?: string | null;
   teaser: string;
   qrUrl: string;
   columns: number;
   printedAt?: Date;
 }): Promise<ReceiptBuildResult> {
   const cols = input.columns;
-  const label = SURPRISE_LABELS[input.template] ?? "Surprise";
+  const to = input.toName?.trim();
+  const from = input.fromName?.trim();
+  const label = to ? `Surprise for ${to}` : (SURPRISE_LABELS[input.template] ?? "Surprise");
   const deco =
     input.template === "love"
       ? "♥ ♥ ♥"
@@ -238,7 +261,8 @@ export async function formatSurpriseRevealReceipt(input: {
           : "✦ ✦ ✦";
   const blocks = [
     textBlock(padCenter(BRAND.receiptHeader, cols), "center"),
-    textBlock(padCenter(label, cols), "center"),
+    textBlock(padCenter(label.slice(0, cols), cols), to ? "bold" : "center"),
+    ...(from ? [textBlock(padCenter(`From ${from}`.slice(0, cols), cols), "center")] : []),
     textBlock(padCenter(deco, cols), "bold"),
     { type: "divider" as const },
     textBlock(bigCentered(input.teaser.slice(0, 80), cols), "large"),
@@ -491,4 +515,108 @@ export function formatTestReceipt(columns: number): ReceiptBuildResult {
       { title: "Auto cut at end", done: false },
     ],
   });
+}
+
+export interface FamilyDailyPerson {
+  name: string;
+  todos: { title: string; done: boolean; dueAt?: Date | null }[];
+}
+
+export interface FamilyDailyKid {
+  name: string;
+  chores: { title: string; points: number; done: boolean }[];
+}
+
+/**
+ * One sheet for the whole household: the family calendar, a section for each person, anything not
+ * given to anyone, and each child's chores. Names are listed at the top so it is clear who it is for.
+ */
+export function formatFamilyDailyReceipt(input: {
+  columns: number;
+  printedAt?: Date;
+  timeZone?: string;
+  localDate: string;
+  events: { timeLabel: string; title: string; location?: string | null }[];
+  people: FamilyDailyPerson[];
+  /** Open shared tasks nobody is assigned to. */
+  everyone: { title: string; done: boolean; dueAt?: Date | null }[];
+  kids: FamilyDailyKid[];
+  extras?: {
+    weatherLine?: string | null;
+    quote?: string | null;
+    verse?: { ref: string; text: string } | null;
+  };
+}): ReceiptBuildResult {
+  const cols = input.columns;
+  const now = input.printedAt ?? new Date();
+  const headerLine = input.timeZone ? formatInTimeZone(now, input.timeZone) : format(now, "EEE, MMM d yyyy · h:mm a");
+  const names = [...input.people.map((p) => p.name), ...input.kids.map((k) => k.name)];
+
+  const blocks: ReceiptBlock[] = [
+    textBlock(padCenter(BRAND.receiptHeader, cols), "center"),
+    textBlock(padCenter(`Today · ${input.localDate}`, cols), "center"),
+  ];
+  if (names.length > 0) {
+    for (const line of wrapText(`For ${names.join(", ")}`, cols)) {
+      blocks.push(textBlock(padCenter(line, cols), "bold"));
+    }
+  }
+  blocks.push(textBlock(headerLine, "center"));
+  if (input.extras?.weatherLine) {
+    blocks.push(textBlock(input.extras.weatherLine.slice(0, cols * 2), "center"));
+  }
+  if (input.extras?.quote) {
+    blocks.push({ type: "divider" as const });
+    for (const line of wrapText(`"${input.extras.quote}"`, cols)) blocks.push(textBlock(line, "normal"));
+  }
+  if (input.extras?.verse) {
+    blocks.push({ type: "divider" as const });
+    blocks.push(textBlock(padCenter(input.extras.verse.ref, cols), "bold"));
+    for (const line of wrapText(input.extras.verse.text, cols)) blocks.push(textBlock(line, "normal"));
+  }
+
+  blocks.push({ type: "divider" as const });
+  blocks.push(textBlock(padCenter("Family calendar", cols), "bold"));
+  if (input.events.length === 0) blocks.push(textBlock("(no events today)", "normal"));
+  for (const ev of input.events) {
+    const loc = ev.location ? ` @ ${ev.location}` : "";
+    for (const wrapped of wrapText(`${ev.timeLabel}  ${ev.title}${loc}`.slice(0, cols * 2), cols)) {
+      blocks.push(textBlock(wrapped, "normal"));
+    }
+  }
+
+  const taskLines = (items: { title: string; done: boolean; dueAt?: Date | null }[]) => {
+    const out: ReceiptBlock[] = [];
+    for (const item of items) {
+      const due = item.dueAt != null ? ` (due ${format(item.dueAt, "MMM d")})` : "";
+      for (const line of checkbox(item.done, item.title + due, cols)) out.push(textBlock(line, "normal"));
+    }
+    if (items.length === 0) out.push(textBlock("(nothing today)", "normal"));
+    return out;
+  };
+
+  for (const person of input.people) {
+    blocks.push({ type: "divider" as const });
+    blocks.push(textBlock(padCenter(person.name.slice(0, cols), cols), "bold"));
+    blocks.push(...taskLines(person.todos));
+  }
+  if (input.everyone.length > 0) {
+    blocks.push({ type: "divider" as const });
+    blocks.push(textBlock(padCenter("Everyone", cols), "bold"));
+    blocks.push(...taskLines(input.everyone));
+  }
+  for (const kid of input.kids) {
+    blocks.push({ type: "divider" as const });
+    blocks.push(textBlock(padCenter(`${kid.name}'s chores`.slice(0, cols), cols), "bold"));
+    if (kid.chores.length === 0) blocks.push(textBlock("(no chores today)", "normal"));
+    for (const chore of kid.chores) {
+      for (const line of checkbox(chore.done, `${chore.title} (+${chore.points} pts)`, cols)) {
+        blocks.push(textBlock(line, "normal"));
+      }
+    }
+  }
+
+  blocks.push({ type: "divider" as const });
+  blocks.push(textBlock(BRAND.tagline, "center"));
+  return finalize({ blocks, columns: cols, title: `Daily ${input.localDate}` });
 }

@@ -11,7 +11,7 @@ export async function POST() {
   const res = await prisma.printJob.updateMany({
     where: {
       householdId: auth.session!.householdId,
-      status: { in: [PrintJobStatus.QUEUED, PrintJobStatus.PRINTING, PrintJobStatus.FAILED] },
+      status: { in: [PrintJobStatus.QUEUED, PrintJobStatus.PRINTING, PrintJobStatus.FAILED, PrintJobStatus.HELD] },
     },
     data: { status: PrintJobStatus.CANCELLED, error: null },
   });

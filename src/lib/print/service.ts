@@ -13,6 +13,7 @@ import { PrintJobStatus, type PrinterRole } from "@prisma/client";
 import { incrementPaperUsage } from "./printer-health";
 import { resolvePrinterIdByRole } from "@/lib/printers/resolve-role";
 import { logEvent } from "@/lib/log";
+import { MAX_TRIES, describeDelay, stateAfterFailure } from "./retry-policy";
 
 const PAYLOAD_DIR = process.env.SLIPNOTE_PRINT_PAYLOAD_DIR ?? "/data/print-jobs";
 
@@ -66,10 +67,22 @@ async function purgeEphemeralJobFile(job: { id: string; payloadPath: string | nu
 }
 
 export async function runDuePrintJobs(limit = 10): Promise<number> {
+  const now = new Date();
+  // A slip that has used all its tries is held until someone restarts it (this also covers jobs
+  // that failed before holding existed).
+  await prisma.printJob.updateMany({
+    where: { status: PrintJobStatus.FAILED, attempts: { gte: MAX_TRIES } },
+    data: { status: PrintJobStatus.HELD, nextAttemptAt: null },
+  });
+
   const jobs = await prisma.printJob.findMany({
     where: {
-      status: { in: [PrintJobStatus.QUEUED, PrintJobStatus.FAILED] },
-      attempts: { lt: 5 },
+      OR: [
+        { status: PrintJobStatus.QUEUED },
+        // failed once or twice: wait out the 1 / 3 minute delay
+        { status: PrintJobStatus.FAILED, nextAttemptAt: { lte: now } },
+        { status: PrintJobStatus.FAILED, nextAttemptAt: null, attempts: { lt: MAX_TRIES } },
+      ],
     },
     include: { printer: true, household: { include: { printers: { where: { enabled: true }, orderBy: { createdAt: "asc" } } } } },
     orderBy: { createdAt: "asc" },
@@ -83,12 +96,14 @@ export async function runDuePrintJobs(limit = 10): Promise<number> {
       job.household.printers.find((p) => p.enabled) ??
       null;
     if (!printer && appConfig.printDevMode === "disabled") {
+      const next = stateAfterFailure(job.attempts + 1);
       logEvent("error", "print", `Cannot print "${job.label}": no printer is set up`, "add one in Settings");
       await prisma.printJob.update({
         where: { id: job.id },
         data: {
-          status: PrintJobStatus.FAILED,
-          error: "No printer configured",
+          status: next.status,
+          nextAttemptAt: next.nextAttemptAt,
+          error: "No printer is set up. Add one in Settings, then restart this slip.",
           attempts: { increment: 1 },
         },
       });
@@ -130,7 +145,7 @@ export async function runDuePrintJobs(limit = 10): Promise<number> {
 
       await prisma.printJob.updateMany({
         where: { id: job.id, status: PrintJobStatus.PRINTING },
-        data: { status: PrintJobStatus.DONE, error: null },
+        data: { status: PrintJobStatus.DONE, error: null, nextAttemptAt: null },
       });
       logEvent("info", "print", `Printed "${job.label}"`, target);
       if (printer?.id) {
@@ -142,14 +157,16 @@ export async function runDuePrintJobs(limit = 10): Promise<number> {
       processed++;
     } catch (err) {
       const message = err instanceof Error ? err.message : "Print failed";
-      logEvent("error", "print", `Failed to print "${job.label}"`, message);
+      const next = stateAfterFailure(job.attempts + 1);
       await prisma.printJob.updateMany({
         where: { id: job.id, status: PrintJobStatus.PRINTING },
-        data: {
-          status: PrintJobStatus.FAILED,
-          error: message,
-        },
+        data: { status: next.status, error: message, nextAttemptAt: next.nextAttemptAt },
       });
+      if (next.status === "FAILED") {
+        logEvent("error", "print", `Failed to print "${job.label}"; trying again in ${describeDelay(next.retryInMs)}`, message);
+      } else {
+        logEvent("error", "print", `"${job.label}" is on hold after ${MAX_TRIES} tries; restart it once the printer is fixed`, message);
+      }
     }
   }
   return processed;

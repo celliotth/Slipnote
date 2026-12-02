@@ -57,6 +57,24 @@ export async function fetchTodayOpenItemsForHousehold(
   return sortTodayOpenItems(items, now);
 }
 
+/** Open shared tasks for today with who they are assigned to (private lists never appear). */
+export async function fetchTodayOpenItemsWithAssignee(
+  householdId: string,
+  now = new Date(),
+): Promise<(TodayTodoRow & { assigneeId: string | null })[]> {
+  const end = endOfDay(now);
+  const items = await prisma.todoItem.findMany({
+    where: {
+      list: { householdId, visibility: "SHARED" },
+      status: { not: "DONE" },
+      OR: [{ dueAt: null }, { dueAt: { lte: end } }],
+    },
+    select: { id: true, title: true, dueAt: true, status: true, assigneeId: true },
+  });
+  const sorted = sortTodayOpenItems(items, now) as typeof items;
+  return sorted;
+}
+
 export function todayRowsForReceipt(items: TodayTodoRow[]) {
   return items.map((i) => ({
     title: i.title,

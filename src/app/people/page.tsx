@@ -3,17 +3,24 @@
 import { useCallback, useEffect, useState } from "react";
 import { clientApi, setCsrfToken, type PersonWire } from "@/lib/client-api";
 
+const ROLE_LABEL: Record<"ADMIN" | "MEMBER" | "CHILD", string> = {
+  ADMIN: "Parent (admin)",
+  MEMBER: "Family member",
+  CHILD: "Child",
+};
+
 export default function PeoplePage() {
   const [state, setState] = useState<"loading" | "denied" | "ready">("loading");
   const [me, setMe] = useState("");
   const [people, setPeople] = useState<PersonWire[]>([]);
+  const [kids, setKids] = useState<{ id: string; name: string }[]>([]);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [secret, setSecret] = useState<{ name: string; kind: "PIN" | "PASSWORD"; value: string; login: string } | null>(null);
   const [copied, setCopied] = useState(false);
 
   const [name, setName] = useState("");
   const [login, setLogin] = useState("");
-  const [makeAdmin, setMakeAdmin] = useState(false);
+  const [role, setRole] = useState<"ADMIN" | "MEMBER" | "CHILD">("MEMBER");
   const [credential, setCredential] = useState<"PIN" | "PASSWORD">("PIN");
   const [pin, setPin] = useState("");
   const [resetting, setResetting] = useState<string | null>(null);
@@ -32,6 +39,7 @@ export default function PeoplePage() {
     const r = await clientApi.people();
     setMe(r.me);
     setPeople(r.users);
+    setKids(r.children);
     setState("ready");
   }, []);
 
@@ -50,7 +58,7 @@ export default function PeoplePage() {
       const r = await clientApi.addPerson({
         name,
         login,
-        role: makeAdmin ? "ADMIN" : "MEMBER",
+        role,
         credential,
         ...(credential === "PIN" && pin.trim() ? { pin: pin.trim() } : {}),
       });
@@ -64,7 +72,7 @@ export default function PeoplePage() {
       setName("");
       setLogin("");
       setPin("");
-      setMakeAdmin(false);
+      setRole("MEMBER");
       setCredential("PIN");
       await load();
     } catch (err) {
@@ -104,9 +112,19 @@ export default function PeoplePage() {
     }
   }
 
-  async function toggleRole(p: PersonWire) {
+  async function setPersonRole(p: PersonWire, next: "ADMIN" | "MEMBER" | "CHILD") {
     try {
-      await clientApi.updatePerson(p.id, { role: p.role === "ADMIN" ? "MEMBER" : "ADMIN" });
+      await clientApi.updatePerson(p.id, { role: next });
+      await load();
+    } catch (err) {
+      fail(err);
+    }
+  }
+
+  async function linkChores(p: PersonWire, childProfileId: string) {
+    try {
+      await clientApi.updatePerson(p.id, { childProfileId: childProfileId || null });
+      setMsg({ ok: true, text: childProfileId ? `${p.name} will see those chores when they sign in.` : "Chores disconnected." });
       await load();
     } catch (err) {
       fail(err);
@@ -211,7 +229,7 @@ export default function PeoplePage() {
                         {p.id === me ? <span className="ml-2 text-xs text-[var(--muted)]">you</span> : null}
                       </span>
                       <span className={`text-xs ${p.role === "ADMIN" ? "text-[var(--accent)]" : "text-[var(--muted)]"}`}>
-                        {p.role === "ADMIN" ? "Parent (admin)" : "Family member"}
+                        {ROLE_LABEL[p.role]}
                       </span>
                     </div>
                     <p className="text-sm text-[var(--muted)]">
@@ -238,9 +256,16 @@ export default function PeoplePage() {
                         {p.credentialType === "PIN" ? "Reset PIN" : "Reset password"}
                       </button>
                       {p.id !== me ? (
-                        <button type="button" className={btn} onClick={() => toggleRole(p)}>
-                          {p.role === "ADMIN" ? "Make family member" : "Make parent (admin)"}
-                        </button>
+                        <select
+                          className={`${btn} bg-transparent`}
+                          value={p.role}
+                          aria-label={`Role for ${p.name}`}
+                          onChange={(e) => setPersonRole(p, e.target.value as "ADMIN" | "MEMBER" | "CHILD")}
+                        >
+                          <option value="ADMIN">Parent (admin)</option>
+                          <option value="MEMBER">Family member</option>
+                          <option value="CHILD">Child</option>
+                        </select>
                       ) : null}
                       {p.id !== me ? (
                         <button type="button" className={`${btn} text-[var(--ember)]`} onClick={() => remove(p)}>
@@ -248,6 +273,23 @@ export default function PeoplePage() {
                         </button>
                       ) : null}
                     </div>
+                    {kids.length > 0 && p.role !== "ADMIN" ? (
+                      <label className="mt-3 block text-sm text-[var(--muted)]">
+                        Chores they see when they sign in
+                        <select
+                          className={`${input} mt-1`}
+                          value={p.childProfileId ?? ""}
+                          onChange={(e) => linkChores(p, e.target.value)}
+                        >
+                          <option value="">None</option>
+                          {kids.map((k) => (
+                            <option key={k.id} value={k.id}>
+                              {k.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    ) : null}
                     {resetting === p.id ? (
                       <div className="mt-3 rounded-xl border border-[var(--line)] p-3">
                         <label className="block text-sm">
@@ -305,20 +347,30 @@ export default function PeoplePage() {
             </label>
             <fieldset className="space-y-2">
               <legend className="text-sm">Who are they?</legend>
-              <label className="flex items-start gap-2 rounded-xl border border-[var(--line)] p-3 text-sm">
-                <input type="radio" name="who" className="mt-1" checked={!makeAdmin} onChange={() => { setMakeAdmin(false); setCredential("PIN"); }} />
-                <span>
-                  <span className="block text-[15px] font-medium">Family member</span>
-                  <span className="block text-[var(--muted)]">Can sign in and use Slipnote. Good for kids.</span>
-                </span>
-              </label>
-              <label className="flex items-start gap-2 rounded-xl border border-[var(--line)] p-3 text-sm">
-                <input type="radio" name="who" className="mt-1" checked={makeAdmin} onChange={() => { setMakeAdmin(true); setCredential("PASSWORD"); }} />
-                <span>
-                  <span className="block text-[15px] font-medium">Parent (admin)</span>
-                  <span className="block text-[var(--muted)]">Can also add and remove people and reset passwords.</span>
-                </span>
-              </label>
+              {(
+                [
+                  ["MEMBER", "Family member", "Can sign in and use Slipnote, including settings. Good for a spouse who is not an admin."],
+                  ["CHILD", "Child", "Notes, lists, the board, shopping, chores and printing. No settings, printers or people."],
+                  ["ADMIN", "Parent (admin)", "Everything, and can also add and remove people and reset sign-ins."],
+                ] as const
+              ).map(([value, title, hint]) => (
+                <label key={value} className="flex items-start gap-2 rounded-xl border border-[var(--line)] p-3 text-sm">
+                  <input
+                    type="radio"
+                    name="who"
+                    className="mt-1"
+                    checked={role === value}
+                    onChange={() => {
+                      setRole(value);
+                      setCredential(value === "ADMIN" ? "PASSWORD" : "PIN");
+                    }}
+                  />
+                  <span>
+                    <span className="block text-[15px] font-medium">{title}</span>
+                    <span className="block text-[var(--muted)]">{hint}</span>
+                  </span>
+                </label>
+              ))}
             </fieldset>
             <fieldset className="space-y-2">
               <legend className="text-sm">How do they sign in?</legend>

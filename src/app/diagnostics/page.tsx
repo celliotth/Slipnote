@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { clientApi, setCsrfToken, type DiagnosticsWire } from "@/lib/client-api";
+import { clientApi, setCsrfToken, type DiagnosticsWire, type VoiceCheckWire } from "@/lib/client-api";
 
 type CheckResult = { ok: boolean; ms: number; message: string; hint?: string };
 
@@ -10,6 +10,7 @@ const STATUS_LABEL: Record<string, string> = {
   PRINTING: "Printing",
   DONE: "Printed",
   FAILED: "Failed",
+  HELD: "On hold",
   CANCELLED: "Cancelled",
 };
 
@@ -29,10 +30,28 @@ export default function DiagnosticsPage() {
   const [checks, setChecks] = useState<Record<string, CheckResult | "busy">>({});
   const [copied, setCopied] = useState(false);
   const [build, setBuild] = useState<string | null>(null);
+  const [restartNote, setRestartNote] = useState<string | null>(null);
+  const [voice, setVoice] = useState<{ speech: VoiceCheckWire; ai: VoiceCheckWire } | null>(null);
+  const [voiceBusy, setVoiceBusy] = useState(false);
+
+  async function testVoice() {
+    setVoiceBusy(true);
+    try {
+      setVoice(await clientApi.voiceCheck());
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not run the test");
+    } finally {
+      setVoiceBusy(false);
+    }
+  }
 
   const load = useCallback(async () => {
     const me = await clientApi.me();
     if (me.csrfToken) setCsrfToken(me.csrfToken);
+    if (me.user.role === "CHILD") {
+      setError("Troubleshooting is for parents. Ask a parent if something isn't printing.");
+      return;
+    }
     setData(await clientApi.diagnostics());
     clientApi.version().then((v) => setBuild(v.build)).catch(() => undefined);
     setError(null);
@@ -64,6 +83,17 @@ export default function DiagnosticsPage() {
     [data, onlyProblems],
   );
 
+  async function restartHeld() {
+    try {
+      const r = await clientApi.restartHeldPrintJobs();
+      setError(null);
+      setRestartNote(r.restarted > 0 ? `${r.restarted} slip${r.restarted === 1 ? "" : "s"} restarted.` : "Nothing was on hold.");
+      load().catch(() => undefined);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not restart");
+    }
+  }
+
   async function copyLog() {
     const text = [...lines]
       .reverse()
@@ -81,6 +111,7 @@ export default function DiagnosticsPage() {
   const btn =
     "rounded-lg border border-[var(--line)] px-3 py-1.5 text-sm outline-none hover:bg-[var(--surface)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]";
 
+  const heldCount = data?.jobs.filter((j) => j.status === "HELD").length ?? 0;
   const worker = data?.worker;
   const workerText =
     worker?.state === "running"
@@ -166,6 +197,30 @@ export default function DiagnosticsPage() {
         ) : null}
       </section>
 
+      {heldCount > 0 || restartNote ? (
+        <section className="mt-6 rounded-2xl border border-[var(--accent)] bg-[var(--surface)] p-4" aria-label="Held slips">
+          {heldCount > 0 ? (
+            <>
+              <p className="text-[15px] font-medium">
+                {heldCount} slip{heldCount === 1 ? " is" : "s are"} on hold
+              </p>
+              <p className="mt-1 text-sm text-[var(--muted)]">
+                They failed three times, so Slipnote stopped trying. Once the connection check above says Connected, restart
+                them and they will print.
+              </p>
+              <button
+                type="button"
+                onClick={() => restartHeld()}
+                className="glow-accent mt-3 rounded-xl bg-[var(--accent)] px-4 py-2 text-[15px] font-semibold text-[var(--background)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+              >
+                Restart held slips
+              </button>
+            </>
+          ) : null}
+          {restartNote ? <p className="mt-2 text-sm text-emerald-400">{restartNote}</p> : null}
+        </section>
+      ) : null}
+
       <section className="mt-8" aria-label="Recent print attempts">
         <h2 className="text-[15px] font-medium">3. What happened to the last slips?</h2>
         {!data || data.jobs.length === 0 ? (
@@ -181,12 +236,46 @@ export default function DiagnosticsPage() {
                 <p className={`text-sm ${j.status === "FAILED" ? "text-[var(--ember)]" : "text-[var(--muted)]"}`}>
                   {STATUS_LABEL[j.status] ?? j.status}
                   {j.attempts > 0 ? ` · ${j.attempts} ${j.attempts === 1 ? "try" : "tries"}` : ""}
+                  {j.status === "FAILED" && j.nextAttemptAt ? " · will try again" : ""}
                   {j.printer ? ` · ${j.printer}` : ""}
                 </p>
                 {j.error ? <p className="mt-0.5 text-sm text-[var(--ember)]">{j.error}</p> : null}
               </li>
             ))}
           </ul>
+        )}
+      </section>
+
+      <section className="mt-8" aria-label="Voice notes and AI">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-[15px] font-medium">Voice notes and AI</h2>
+          <button type="button" className={btn} onClick={() => testVoice()} disabled={voiceBusy}>
+            {voiceBusy ? "Testing…" : "Test"}
+          </button>
+        </div>
+        <p className="mt-1 text-sm text-[var(--muted)]">
+          Speech to text turns a recording into words. The AI then organizes the words into a note and a to-do list.
+        </p>
+        {voice ? (
+          <ul className="mt-2 divide-y divide-[var(--line)] border-y border-[var(--line)]">
+            {(
+              [
+                ["Speech to text", voice.speech],
+                ["AI that organizes the note", voice.ai],
+              ] as const
+            ).map(([label, r]) => (
+              <li key={label} className="py-3">
+                <p className="text-[15px]">{label}</p>
+                <p className={`text-sm ${r.ok ? "text-emerald-400" : r.configured ? "text-[var(--ember)]" : "text-[var(--muted)]"}`}>
+                  {r.ok ? "✓ " : r.configured ? "✗ " : ""}
+                  {r.message}
+                </p>
+                {r.hint ? <p className="text-sm text-[var(--muted)]">{r.hint}</p> : null}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-2 text-sm text-[var(--muted)]">Press Test to see whether both are connected.</p>
         )}
       </section>
 

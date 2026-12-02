@@ -69,7 +69,7 @@ function Tab({
   );
 }
 
-const SIDEBAR: { title?: string; links: { href: string; label: string; adminOnly?: boolean }[] }[] = [
+const SIDEBAR: { title?: string; links: { href: string; label: string; adminOnly?: boolean; hideForChild?: boolean }[] }[] = [
   {
     links: [
       { href: "/", label: "Home" },
@@ -101,8 +101,8 @@ const SIDEBAR: { title?: string; links: { href: string; label: string; adminOnly
     links: [
       { href: "/slips", label: "Printed slips" },
       { href: "/people", label: "People", adminOnly: true },
-      { href: "/diagnostics", label: "Troubleshooting" },
-      { href: "/settings", label: "Settings" },
+      { href: "/diagnostics", label: "Troubleshooting", hideForChild: true },
+      { href: "/settings", label: "Settings", hideForChild: true },
     ],
   },
 ];
@@ -110,10 +110,14 @@ const SIDEBAR: { title?: string; links: { href: string; label: string; adminOnly
 function Sidebar({ is }: { is: (p: string) => boolean }) {
   const [signingOut, setSigningOut] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [isChild, setIsChild] = useState(false);
   useEffect(() => {
     clientApi
       .me()
-      .then((me) => setIsAdmin(me.user.role === "ADMIN"))
+      .then((me) => {
+        setIsAdmin(me.user.role === "ADMIN");
+        setIsChild(me.user.role === "CHILD");
+      })
       .catch(() => undefined);
   }, []);
   async function signOut() {
@@ -145,7 +149,7 @@ function Sidebar({ is }: { is: (p: string) => boolean }) {
           <div key={i} className={i === 0 ? "" : "mt-4"}>
             {g.title ? <p className="mb-1 px-3 text-xs text-[var(--muted)]">{g.title}</p> : null}
             <ul>
-              {g.links.filter((l) => !l.adminOnly || isAdmin).map((l) => (
+              {g.links.filter((l) => (!l.adminOnly || isAdmin) && !(l.hideForChild && isChild)).map((l) => (
                 <li key={l.href}>
                   <Link
                     href={l.href}
