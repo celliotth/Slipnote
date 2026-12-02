@@ -7,6 +7,7 @@ COPY package.json package-lock.json ./
 COPY packages ./packages
 # prisma/ must exist before npm ci: the postinstall hook runs `prisma generate`.
 COPY prisma ./prisma
+COPY prisma.config.ts ./
 RUN npm ci --legacy-peer-deps
 
 FROM deps AS builder
@@ -27,6 +28,7 @@ COPY --from=builder /app/public ./public
 COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static
 COPY --from=builder /app/prisma ./prisma
+COPY --from=builder /app/prisma.config.ts ./
 COPY --from=builder /app/packages ./packages
 COPY --from=builder /app/scripts ./scripts
 COPY --from=builder /app/src ./src

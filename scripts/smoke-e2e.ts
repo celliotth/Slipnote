@@ -9,7 +9,7 @@ import path from "node:path";
 process.env.SLIPNOTE_PRINT_PAYLOAD_DIR = path.join(os.tmpdir(), "slipnote-smoke-jobs");
 
 async function main() {
-  const { PrismaClient } = await import("@prisma/client");
+  const { createPrismaClient } = await import("../src/lib/db-client");
   const { createLoopbackCaptureTransport, formatQuickPrintReceipt, formatTodoItemReceipt } =
     await import("@slipnote/print-engine");
   const { enqueueReceipt, runDuePrintJobs } = await import("../src/lib/print/service");
@@ -18,7 +18,7 @@ async function main() {
   const { runScheduledNotes } = await import("../src/lib/schedule/runner");
   const { scheduledNoteDue } = await import("../src/lib/schedule/due");
 
-  const prisma = new PrismaClient();
+  const prisma = createPrismaClient();
   const HOUSEHOLD_ID = "seed-household";
   const FAKE_PORT = 19100;
 

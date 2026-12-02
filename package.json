@@ -20,7 +20,8 @@
     "postinstall": "prisma generate"
   },
   "dependencies": {
-    "@prisma/client": "^6.19.0",
+    "@prisma/adapter-pg": "^7.10.1",
+    "@prisma/client": "^7.10.1",
     "@slipnote/config": "*",
     "@slipnote/print-engine": "*",
     "bcryptjs": "^3.0.3",
@@ -52,10 +53,16 @@
     "eslint-config-next": "16.4.6",
     "happy-dom": "^21.0.4",
     "playwright": "^1.65.1",
-    "prisma": "^6.19.0",
+    "prisma": "^7.10.1",
     "tailwindcss": "4.3.3",
     "tsx": "^4.20.5",
     "typescript": "^5",
     "vitest": "^4.1.12"
+  },
+  "overrides": {
+    "effect": "3.22.6"
+  },
+  "optionalDependencies": {
+    "@prisma/adapter-better-sqlite3": "^7.10.1"
   }
 }

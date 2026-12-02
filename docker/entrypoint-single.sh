@@ -50,7 +50,7 @@ fi
 PRISMA="node node_modules/prisma/build/index.js"
 
 echo "[slipnote] applying database schema…"
-$PRISMA db push --skip-generate --schema=prisma/schema.sqlite.prisma
+$PRISMA db push --schema=prisma/schema.sqlite.prisma
 
 if [ ! -f "$DATA/.seeded" ]; then
   echo "[slipnote] first run: seeding household…"
