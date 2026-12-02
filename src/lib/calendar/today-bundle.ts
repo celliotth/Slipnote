@@ -10,6 +10,7 @@ import {
 import { householdLocalClock } from "@/lib/print/household-time";
 import { zonedDayRange } from "./local-day";
 import { childProfileForUser, choresForToday } from "@/lib/kids/profile-for-user";
+import { countCompletedYesterday } from "@/lib/print/yesterday";
 import type { ReceiptBuildResult } from "@slipnote/print-engine";
 import { buildTodaySlipExtras } from "@/lib/morning/today-extras";
 
@@ -40,10 +41,18 @@ export async function buildTodaySlipForUser(
   const person = await prisma.user.findUnique({ where: { id: userId }, select: { name: true } });
   const child = await childProfileForUser(userId);
   const chores = child ? await choresForToday(child.id, householdId, now) : undefined;
+  const completedYesterday = await countCompletedYesterday({
+    householdId,
+    userId,
+    childId: child?.id ?? null,
+    timeZone: household.timeZone,
+    now,
+  });
   return formatTodayCombinedReceipt({
     subtitle: `Today · ${localDate}`,
     forName: person?.name,
     chores,
+    completedYesterday,
     columns,
     printedAt: now,
     timeZone: household.timeZone,
@@ -87,8 +96,10 @@ export async function buildTodaySlipForHousehold(
   );
   const { localDate } = householdLocalClock(now, household.timeZone);
   const extras = await buildTodaySlipExtras({ ...household, now });
+  const completedYesterday = await countCompletedYesterday({ householdId, timeZone: household.timeZone, now });
 
   return formatFamilyDailyReceipt({
+    completedYesterday,
     columns,
     printedAt: now,
     timeZone: household.timeZone,

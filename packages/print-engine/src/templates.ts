@@ -1,6 +1,12 @@
 import { BRAND } from "@slipnote/config";
 import { checkbox, divider, padCenter, wrapText } from "./columns";
 
+/** "Good job completing 3 tasks yesterday!" - nothing at all when there is nothing to celebrate. */
+export function goodJobLine(count: number | undefined): string | null {
+  if (!count || count < 1) return null;
+  return `Good job completing ${count} task${count === 1 ? "" : "s"} yesterday!`;
+}
+
 /** Double-size text fits half as many characters per line, so wrap and centre it at half width. */
 function bigCentered(text: string, cols: number): string {
   const w = Math.max(8, Math.floor(cols / 2));
@@ -144,6 +150,8 @@ export function formatTodayCombinedReceipt(input: {
   todos: { title: string; done: boolean; dueAt?: Date | null }[];
   /** A child's chores for the day, shown after the tasks. */
   chores?: { title: string; points: number; done: boolean }[];
+  /** Tasks finished yesterday; a thank-you line is printed at the bottom when above zero. */
+  completedYesterday?: number;
   extras?: {
     weatherLine?: string | null;
     quote?: string | null;
@@ -218,6 +226,10 @@ export function formatTodayCombinedReceipt(input: {
   }
   blocks.push({ type: "divider" as const });
   blocks.push(textBlock(BRAND.tagline, "center"));
+  const kudos = goodJobLine(input.completedYesterday);
+  if (kudos) {
+    for (const line of wrapText(kudos, cols)) blocks.push(textBlock(padCenter(line, cols), "bold"));
+  }
   return finalize({
     blocks,
     columns: cols,
@@ -541,6 +553,8 @@ export function formatFamilyDailyReceipt(input: {
   /** Open shared tasks nobody is assigned to. */
   everyone: { title: string; done: boolean; dueAt?: Date | null }[];
   kids: FamilyDailyKid[];
+  /** Tasks the household finished yesterday; a thank-you line is printed at the bottom when above zero. */
+  completedYesterday?: number;
   extras?: {
     weatherLine?: string | null;
     quote?: string | null;
@@ -618,5 +632,9 @@ export function formatFamilyDailyReceipt(input: {
 
   blocks.push({ type: "divider" as const });
   blocks.push(textBlock(BRAND.tagline, "center"));
+  const kudos = goodJobLine(input.completedYesterday);
+  if (kudos) {
+    for (const line of wrapText(kudos, cols)) blocks.push(textBlock(padCenter(line, cols), "bold"));
+  }
   return finalize({ blocks, columns: cols, title: `Daily ${input.localDate}` });
 }

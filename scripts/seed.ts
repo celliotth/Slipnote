@@ -78,17 +78,6 @@ async function main() {
     },
   });
 
-  await prisma.todoItem.upsert({
-    where: { id: "seed-item-1" },
-    update: {},
-    create: {
-      id: "seed-item-1",
-      listId: list.id,
-      title: "Try a test print",
-      dueAt: new Date(),
-      recurring: "daily",
-    },
-  });
 
   await prisma.todoList.upsert({
     where: { id: "seed-shopping-list" },

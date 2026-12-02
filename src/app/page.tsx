@@ -84,6 +84,17 @@ export default function HomePage() {
     loadSlip().catch(() => undefined);
   }
 
+  async function removeItem(id: string, title: string) {
+    if (!window.confirm(`Remove "${title}" for good? It also stops counting toward "tasks completed yesterday".`)) return;
+    try {
+      await clientApi.deleteItem(id);
+      await load();
+      loadSlip().catch(() => undefined);
+    } catch (e) {
+      setStatus(e instanceof Error ? e.message : "Couldn't remove that");
+    }
+  }
+
   async function tickChore(id: string) {
     try {
       await clientApi.completeChore(id);
@@ -111,7 +122,11 @@ export default function HomePage() {
 
   const primaryList = lists[0];
   const date = now?.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }) ?? "";
-  const visibleLists = lists.filter((l) => l.items.length > 0);
+  // Finished tasks leave the main page; they wait in "Completed" in case of a mistake.
+  const visibleLists = lists
+    .map((l) => ({ ...l, items: l.items.filter((i) => !i.done) }))
+    .filter((l) => l.items.length > 0);
+  const completed = lists.flatMap((l) => l.items.filter((i) => i.done).map((i) => ({ ...i, listTitle: l.title })));
 
   return (
     <div className="mx-auto min-h-dvh max-w-md px-5 pb-40 pt-10 md:max-w-5xl md:px-10 md:pb-16 md:pt-14">
@@ -204,12 +219,53 @@ export default function HomePage() {
           <p className="text-sm text-[var(--muted)]">Loading…</p>
         ) : visibleLists.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-[var(--line)] px-5 py-8 text-center">
-            <p className="font-medium">Nothing on your lists yet</p>
-            <p className="mt-1 text-sm text-[var(--muted)]">Add the first thing below and it shows up on today&apos;s slip.</p>
+            <p className="font-medium">{completed.length > 0 ? "Everything is done" : "Nothing on your lists yet"}</p>
+            <p className="mt-1 text-sm text-[var(--muted)]">
+              {completed.length > 0
+                ? "Nice work. Add the next thing below."
+                : "Add the first thing below and it shows up on today\u2019s slip."}
+            </p>
           </div>
         ) : (
-          visibleLists.map((list) => <TodoList key={list.id} list={list} onToggle={toggleItem} />)
+          visibleLists.map((list) => <TodoList key={list.id} list={list} onToggle={toggleItem} meName={userName} />)
         )}
+
+        {completed.length > 0 ? (
+          <details className="settings-group mt-8 border-t border-[var(--line)]">
+            <summary className="flex cursor-pointer items-center justify-between py-3 text-sm text-[var(--muted)] outline-none focus-visible:text-[var(--foreground)]">
+              <span>Completed ({completed.length})</span>
+              <svg viewBox="0 0 24 24" className="chev h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <path d="M9 6l6 6-6 6" />
+              </svg>
+            </summary>
+            <ul className="divide-y divide-[var(--line)]">
+              {completed.map((item) => (
+                <li key={item.id} className="flex items-center gap-3 py-2.5">
+                  <span className="min-w-0 flex-1 text-[15px] text-[var(--muted)] line-through">
+                    {item.title}
+                    <span className="ml-2 text-xs no-underline">{item.listTitle}</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => toggleItem(item.id, true)}
+                    className="shrink-0 rounded-lg border border-[var(--line)] px-2.5 py-1 text-xs outline-none hover:bg-[var(--surface)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                    aria-label={`Undo: ${item.title}`}
+                  >
+                    Undo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => removeItem(item.id, item.title)}
+                    className="shrink-0 rounded-lg border border-[var(--line)] px-2.5 py-1 text-xs text-[var(--ember)] outline-none hover:bg-[var(--surface)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                    aria-label={`Remove: ${item.title}`}
+                  >
+                    Remove
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </details>
+        ) : null}
       </section>
 
       {primaryList ? (
@@ -247,9 +303,11 @@ export default function HomePage() {
 function TodoList({
   list,
   onToggle,
+  meName,
 }: {
   list: TodoListWire;
   onToggle: (id: string, done: boolean) => void;
+  meName: string;
 }) {
   return (
     <div className="mt-7 first:mt-0">
@@ -275,6 +333,9 @@ function TodoList({
             </button>
             <span className={`min-w-0 flex-1 text-[15px] ${item.done ? "text-[var(--muted)] line-through" : ""}`}>
               {item.title}
+              {item.assignee && item.assignee.name !== meName ? (
+                <span className="ml-2 text-xs text-[var(--muted)]">for {item.assignee.name}</span>
+              ) : null}
               {item.streak > 0 ? (
                 <span className="ml-2 text-xs text-[var(--ember)]">{item.streak} day streak</span>
               ) : null}

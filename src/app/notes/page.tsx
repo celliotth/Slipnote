@@ -168,6 +168,22 @@ export default function NotesPage() {
           Print
         </button>
       </div>
+      <button
+        type="button"
+        disabled={!body.trim()}
+        onClick={() => {
+          // Hand the note to the voice screen, which turns it into to-dos you can check and assign.
+          try {
+            sessionStorage.setItem("slipnote.draft", [title.trim(), body.trim()].filter(Boolean).join(". "));
+          } catch {
+            /* storage unavailable */
+          }
+          window.location.href = "/voice";
+        }}
+        className="mt-2 w-full rounded-xl border border-amber-500/60 py-3 text-sm text-amber-400 disabled:opacity-40"
+      >
+        Turn into to-dos
+      </button>
 
       {message ? <p className="mt-3 text-center text-sm text-amber-300">{message}</p> : null}
 

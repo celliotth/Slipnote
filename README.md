@@ -104,6 +104,12 @@ model exists. If the AI cannot be reached, notes still work with the built-in me
 The microphone button needs a secure (HTTPS) address; browsers block the mic on plain `http://`. Over plain `http://` use your phone
 keyboard's dictation to fill the text box instead.
 
+**Notes and voice notes into to-dos.** Type a note and press **Turn into to-dos**, or record or type one on the Voice screen. Slipnote
+splits it into separate to-dos and picks who each is for ("I need to do laundry and tell Rhonda to feed the dogs" gives you the
+laundry and Rhonda the dogs). It works without an AI; an AI makes it better at messy speech. Change anyone with the dropdown, edit,
+remove or add to-dos, then press **Process**. Each person who was given something gets a notification. Notifications need HTTPS and
+the app added to their phone's home screen with notifications allowed; otherwise the to-dos still appear on their list.
+
 Over plain `http://` on your LAN, session cookies are non-Secure. Behind HTTPS (e.g. Cloudflare Tunnel) set
 `SLIPNOTE_PUBLIC_URL=https://…` and they become Secure; `SLIPNOTE_COOKIE_SECURE=true|false` overrides.
 

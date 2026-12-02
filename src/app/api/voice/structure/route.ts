@@ -26,9 +26,15 @@ export async function POST(req: Request) {
     select: { title: true },
   });
 
+  const people = await prisma.user.findMany({
+    where: { householdId: auth.session!.householdId },
+    orderBy: { createdAt: "asc" },
+    select: { id: true, name: true },
+  });
   const structured = await structureTranscript(
     parsed.data.transcript,
     lists.map((l) => l.title),
+    { people, meId: userId },
   );
   await recordVoiceRequest(userId, "structure");
 

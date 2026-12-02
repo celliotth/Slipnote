@@ -19,7 +19,10 @@ export async function GET() {
     },
     orderBy: { sortOrder: "asc" },
   });
-  return jsonOk({ lists });
+  // Screens read `done`; it comes from the status so it can never disagree with the Board.
+  return jsonOk({
+    lists: lists.map((l) => ({ ...l, items: l.items.map((i) => ({ ...i, done: i.status === "DONE" })) })),
+  });
 }
 
 const createSchema = z.object({ title: z.string().min(1).max(120) });

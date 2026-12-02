@@ -11,6 +11,7 @@ import {
   clientApi,
   setCsrfToken,
   type PreviewItemWire,
+  type StructuredActionItemWire,
   type StructuredVoiceNoteWire,
 } from "@/lib/client-api";
 
@@ -34,6 +35,10 @@ function VoicePageContent() {
   const { recording, micDenied, unsupported, start, stop } = useVoiceRecorder();
   const [step, setStep] = useState<Step>("capture");
   const [transcript, setTranscript] = useState("");
+  const [people, setPeople] = useState<{ id: string; name: string }[]>([]);
+  const [meId, setMeId] = useState("");
+  const [keepNote, setKeepNote] = useState(true);
+  const [notify, setNotify] = useState(true);
   const [structured, setStructured] = useState<StructuredVoiceNoteWire | null>(null);
   const [listTitle, setListTitle] = useState("This week");
   const [error, setError] = useState<string | null>(null);
@@ -50,6 +55,12 @@ function VoicePageContent() {
         if (me.csrfToken) setCsrfToken(me.csrfToken);
         if (me.user.mustChangePassword) window.location.href = "/login/change-password";
         setVisibility(me.user.defaultNoteVisibility);
+        return clientApi.householdPeople();
+      })
+      .then((hp) => {
+        if (!hp) return;
+        setPeople(hp.people);
+        setMeId(hp.me);
       })
       .catch(() => {
         window.location.href = "/login";
@@ -62,18 +73,36 @@ function VoicePageContent() {
     setTranscript(s.body);
   }, []);
 
-  async function structureFromText(text: string) {
-    setStep("processing");
-    setError(null);
+  const structureFromText = useCallback(
+    async (text: string) => {
+      setStep("processing");
+      setError(null);
+      try {
+        const res = await clientApi.voiceStructure(text);
+        applyStructured(res.structured);
+        setStep("review");
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Could not structure note");
+        setStep("capture");
+      }
+    },
+    [applyStructured],
+  );
+
+  // A note typed on the Notes screen can be sent here to become to-dos.
+  useEffect(() => {
+    let draft: string | null = null;
     try {
-      const res = await clientApi.voiceStructure(text);
-      applyStructured(res.structured);
-      setStep("review");
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not structure note");
-      setStep("capture");
+      draft = sessionStorage.getItem("slipnote.draft");
+      if (draft) sessionStorage.removeItem("slipnote.draft");
+    } catch {
+      /* storage unavailable: the person can paste it instead */
     }
-  }
+    if (draft) {
+      setTranscript(draft);
+      void structureFromText(draft);
+    }
+  }, [structureFromText]);
 
   async function transcribeBlob(blob: Blob, nextStep: Step) {
     setStep("processing");
@@ -139,12 +168,25 @@ function VoicePageContent() {
     }
   }
 
-  function toggleItem(index: number) {
+  function updateItem(index: number, patch: Partial<StructuredActionItemWire>) {
     if (!structured) return;
-    const items = structured.items.map((it, i) =>
-      i === index ? { ...it, selected: !it.selected } : it,
-    );
-    setStructured({ ...structured, items });
+    setStructured({
+      ...structured,
+      items: structured.items.map((it, i) => (i === index ? { ...it, ...patch } : it)),
+    });
+  }
+
+  function removeItem(index: number) {
+    if (!structured) return;
+    setStructured({ ...structured, items: structured.items.filter((_, i) => i !== index) });
+  }
+
+  function addItem() {
+    if (!structured) return;
+    setStructured({
+      ...structured,
+      items: [...structured.items, { title: "", dueAt: null, selected: true, assigneeId: meId || null }],
+    });
   }
 
   async function refreshPreview() {
@@ -162,13 +204,17 @@ function VoicePageContent() {
     if (!structured) return;
     setStatus(null);
     try {
-      await clientApi.voiceCommit({
+      const saved = await clientApi.voiceCommit({
         title: structured.title,
         summary: structured.summary,
         body: transcript,
         listTitle,
-        items: structured.items,
+        items: structured.items
+          .filter((i) => i.title.trim())
+          .map((i) => ({ ...i, title: i.title.trim(), assigneeId: i.assigneeId ?? (meId || null) })),
         printAfterSave: andPrint,
+        keepNote,
+        notify,
         visibility,
         listVisibility,
       });
@@ -185,7 +231,8 @@ function VoicePageContent() {
         });
         setPreview(res.previewItems);
       }
-      setStatus(andPrint ? "Saved & sent to printer" : "Saved to your household");
+      const told = saved.notified.length > 0 ? ` ${saved.notified.join(" and ")} ${saved.notified.length === 1 ? "was" : "were"} told.` : "";
+      setStatus((andPrint ? "Saved and sent to the printer." : "Saved.") + told);
     } catch (e) {
       setStatus(e instanceof Error ? e.message : "Save failed");
     }
@@ -243,7 +290,15 @@ function VoicePageContent() {
           onListTitle={setListTitle}
           transcript={transcript}
           onTranscript={setTranscript}
-          onToggle={toggleItem}
+          people={people}
+          meId={meId}
+          keepNote={keepNote}
+          onKeepNote={setKeepNote}
+          notify={notify}
+          onNotify={setNotify}
+          onUpdateItem={updateItem}
+          onRemoveItem={removeItem}
+          onAddItem={addItem}
           onEditTitle={(t) => setStructured({ ...structured, title: t })}
           onEditSummary={(s) => setStructured({ ...structured, summary: s })}
           onReparse={() => structureFromText(transcript)}
@@ -397,7 +452,15 @@ function ReviewPane({
   onListTitle,
   transcript,
   onTranscript,
-  onToggle,
+  people,
+  meId,
+  keepNote,
+  onKeepNote,
+  notify,
+  onNotify,
+  onUpdateItem,
+  onRemoveItem,
+  onAddItem,
   onEditTitle,
   onEditSummary,
   onReparse,
@@ -416,7 +479,15 @@ function ReviewPane({
   onListTitle: (s: string) => void;
   transcript: string;
   onTranscript: (s: string) => void;
-  onToggle: (i: number) => void;
+  people: { id: string; name: string }[];
+  meId: string;
+  keepNote: boolean;
+  onKeepNote: (v: boolean) => void;
+  notify: boolean;
+  onNotify: (v: boolean) => void;
+  onUpdateItem: (i: number, patch: Partial<StructuredActionItemWire>) => void;
+  onRemoveItem: (i: number) => void;
+  onAddItem: () => void;
   onEditTitle: (t: string) => void;
   onEditSummary: (s: string) => void;
   onReparse: () => void;
@@ -457,28 +528,97 @@ function ReviewPane({
           onChange={(e) => onListTitle(e.target.value)}
         />
       </label>
+      <div>
+        <h3 className="text-sm font-medium text-stone-300">To-dos</h3>
+        <p className="mt-0.5 text-xs text-stone-500">Check the person for each one. Change it if it got it wrong.</p>
+      </div>
       <ul className="space-y-2">
         {structured.items.map((item, i) => (
-          <li key={i} className="flex items-start gap-2 rounded-lg bg-stone-900/60 p-2 text-sm">
-            <input
-              type="checkbox"
-              checked={item.selected}
-              onChange={() => onToggle(i)}
-              className="mt-1"
-            />
-            <span className="flex-1">{item.title}</span>
-            {item.dueAt ? (
-              <span className="text-xs text-amber-400">
-                {new Date(item.dueAt).toLocaleDateString(undefined, {
-                  weekday: "short",
-                  month: "short",
-                  day: "numeric",
-                })}
-              </span>
-            ) : null}
+          <li key={i} className="rounded-xl border border-stone-800 bg-stone-900/60 p-2.5 text-sm">
+            <div className="flex items-start gap-2">
+              <input
+                type="checkbox"
+                checked={item.selected}
+                onChange={() => onUpdateItem(i, { selected: !item.selected })}
+                className="mt-2.5"
+                aria-label="Include this to-do"
+              />
+              <input
+                className="min-w-0 flex-1 rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-2 text-[15px]"
+                value={item.title}
+                placeholder="What needs doing?"
+                aria-label="To-do"
+                onChange={(e) => onUpdateItem(i, { title: e.target.value })}
+              />
+              <button
+                type="button"
+                onClick={() => onRemoveItem(i)}
+                className="mt-1 rounded-lg px-2 py-1.5 text-stone-400 hover:text-rose-400"
+                aria-label="Remove this to-do"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="mt-2 flex items-center gap-2 pl-6">
+              <label className="text-xs text-stone-500" htmlFor={`who-${i}`}>
+                For
+              </label>
+              <select
+                id={`who-${i}`}
+                className="rounded-lg border border-stone-700 bg-stone-950 px-2 py-1.5 text-sm"
+                value={item.assigneeId ?? meId}
+                onChange={(e) => onUpdateItem(i, { assigneeId: e.target.value })}
+              >
+                {people.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.id === meId ? `${p.name} (me)` : p.name}
+                  </option>
+                ))}
+              </select>
+              {item.dueAt ? (
+                <span className="ml-auto text-xs text-amber-400">
+                  {new Date(item.dueAt).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}
+                </span>
+              ) : null}
+            </div>
           </li>
         ))}
       </ul>
+      <button type="button" onClick={onAddItem} className="w-full rounded-xl border border-dashed border-stone-700 py-2.5 text-sm text-stone-300">
+        + Add another to-do
+      </button>
+      {(() => {
+        const chosen = structured.items.filter((i) => i.selected && i.title.trim());
+        const others = new Map<string, number>();
+        for (const it of chosen) {
+          const id = it.assigneeId ?? meId;
+          if (id && id !== meId) others.set(id, (others.get(id) ?? 0) + 1);
+        }
+        const mine = chosen.length - [...others.values()].reduce((a, b) => a + b, 0);
+        const parts = [
+          mine > 0 ? `${mine} for you` : "",
+          ...[...others].map(([id, n]) => `${n} for ${people.find((p) => p.id === id)?.name ?? "someone"}`),
+        ].filter(Boolean);
+        return (
+          <div className="rounded-xl bg-stone-900 p-3 text-sm">
+            <p className="font-medium">{parts.length > 0 ? parts.join(", ") : "No to-dos selected"}</p>
+            <label className="mt-2 flex items-start gap-2 text-stone-300">
+              <input type="checkbox" className="mt-1" checked={notify} onChange={(e) => onNotify(e.target.checked)} />
+              <span>
+                Tell the others
+                <span className="block text-xs text-stone-500">Sends each person a notification that to-dos were added for them.</span>
+              </span>
+            </label>
+            <label className="mt-2 flex items-start gap-2 text-stone-300">
+              <input type="checkbox" className="mt-1" checked={keepNote} onChange={(e) => onKeepNote(e.target.checked)} />
+              <span>
+                Keep the note too
+                <span className="block text-xs text-stone-500">Turn off to save only the to-dos.</span>
+              </span>
+            </label>
+          </div>
+        );
+      })()}
       <textarea
         className="w-full rounded-lg border border-stone-700 bg-stone-900 px-3 py-2 text-xs text-stone-400"
         value={transcript}
@@ -494,14 +634,14 @@ function ReviewPane({
           onClick={onSave}
           className="rounded-xl bg-stone-100 py-3 text-sm font-medium text-stone-900"
         >
-          Save
+          Process
         </button>
         <button
           type="button"
           onClick={onPrint}
           className="rounded-xl bg-amber-500 py-3 text-sm font-medium text-stone-950"
         >
-          Save & print
+          Process and print
         </button>
       </div>
       <button type="button" onClick={onPreview} className="w-full text-sm text-stone-400">

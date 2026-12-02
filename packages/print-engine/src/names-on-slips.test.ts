@@ -106,3 +106,29 @@ describe("family daily sheet", () => {
     expect(lines(r)).toContain("(no chores today)");
   });
 });
+
+describe("good job line", () => {
+  const todaySlip = (n?: number) =>
+    formatTodayCombinedReceipt({ columns: 48, events: [], todos: [], completedYesterday: n });
+  const familySlip = (n?: number) =>
+    formatFamilyDailyReceipt({ columns: 48, localDate: "2026-12-02", events: [], people: [], everyone: [], kids: [], completedYesterday: n });
+
+  it("is hidden when nothing was completed (or the number is unknown)", () => {
+    for (const n of [0, undefined]) {
+      expect(lines(todaySlip(n))).not.toContain("Good job");
+      expect(lines(familySlip(n))).not.toContain("Good job");
+    }
+  });
+
+  it("says how many tasks were completed yesterday, in the right grammar", () => {
+    expect(lines(todaySlip(1))).toContain("Good job completing 1 task yesterday!");
+    expect(lines(todaySlip(7))).toContain("Good job completing 7 tasks yesterday!");
+    expect(lines(familySlip(12))).toContain("Good job completing 12 tasks yesterday!");
+  });
+
+  it("is the last thing on the slip", () => {
+    const t = lines(todaySlip(3)).trimEnd();
+    expect(t.endsWith("Good job completing 3 tasks yesterday!")).toBe(true);
+    expect(lines(familySlip(3)).trimEnd().endsWith("Good job completing 3 tasks yesterday!")).toBe(true);
+  });
+});

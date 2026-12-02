@@ -196,6 +196,7 @@ export const clientApi = {
       "/api/shopping/voice",
       { method: "POST", body: JSON.stringify({ transcript }) },
     ),
+  deleteItem: (id: string) => api<{ ok: boolean }>(`/api/todos/items/${id}`, { method: "DELETE" }),
   patchItem: (
     id: string,
     body: Partial<{
@@ -483,10 +484,12 @@ export const clientApi = {
     listTitle: string;
     items: StructuredActionItemWire[];
     printAfterSave?: boolean;
+    keepNote?: boolean;
+    notify?: boolean;
     visibility?: "shared" | "private";
     listVisibility?: "shared" | "private";
   }) =>
-    api<{ noteId: string; listId: string }>("/api/voice/commit", {
+    api<{ noteId: string | null; listId: string; notified: string[] }>("/api/voice/commit", {
       method: "POST",
       body: JSON.stringify(body),
     }),
@@ -596,6 +599,8 @@ export interface StructuredActionItemWire {
   title: string;
   dueAt: string | null;
   selected: boolean;
+  /** Who the to-do is for (a household member id). */
+  assigneeId?: string | null;
 }
 
 export interface StructuredVoiceNoteWire {

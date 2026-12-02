@@ -25,6 +25,8 @@ export function todayOpenItemWhere(householdId: string, userId: string) {
     list: listWhereVisibleToUser(householdId, userId),
     status: { not: "DONE" as const },
     OR: [{ dueAt: null }, { dueAt: { lte: end } }],
+    // A personal slip is "for" one person: their own tasks and ones nobody owns, not other people's.
+    AND: [{ OR: [{ assigneeId: null }, { assigneeId: userId }] }],
   };
 }
 
