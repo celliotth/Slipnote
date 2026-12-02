@@ -4,6 +4,10 @@
 # Runner: this job stays on GitHub-hosted ubuntu-latest on purpose — it signs in to the
 # registry with a write credential, so it should not run on the home server.
 # `latest` is published from main and, until PR #2 is merged, from the redesign branch.
+#
+# Release gate: ordinary pushes only back up the code and do NOT build an image. A build
+# runs when the head commit message contains "[release]", or when started by hand from the
+# Actions tab. That lets several fixes be batched into one update on the Unraid box.
 name: Publish container image
 
 on:
@@ -20,6 +24,7 @@ concurrency:
 
 jobs:
   publish:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[release]')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

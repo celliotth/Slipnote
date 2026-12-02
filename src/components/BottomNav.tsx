@@ -100,6 +100,7 @@ const SIDEBAR: { title?: string; links: { href: string; label: string }[] }[] = 
     title: "Printer",
     links: [
       { href: "/slips", label: "Printed slips" },
+      { href: "/diagnostics", label: "Troubleshooting" },
       { href: "/settings", label: "Settings" },
     ],
   },
@@ -119,7 +120,7 @@ function Sidebar({ is }: { is: (p: string) => boolean }) {
   return (
     <aside
       aria-label="Main"
-      className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-[var(--line)] bg-[var(--background)] px-4 py-8 md:flex"
+      className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-[var(--line)] bg-[var(--background)] px-4 py-6 md:flex"
     >
       <Link href="/" className="px-3 text-xl font-semibold tracking-tight outline-none focus-visible:text-[var(--accent)]">
         Slipnote
@@ -133,7 +134,7 @@ function Sidebar({ is }: { is: (p: string) => boolean }) {
       </Link>
       <nav className="mt-6 flex-1 overflow-y-auto">
         {SIDEBAR.map((g, i) => (
-          <div key={i} className={i === 0 ? "" : "mt-6"}>
+          <div key={i} className={i === 0 ? "" : "mt-4"}>
             {g.title ? <p className="mb-1 px-3 text-xs text-[var(--muted)]">{g.title}</p> : null}
             <ul>
               {g.links.map((l) => (
@@ -141,7 +142,7 @@ function Sidebar({ is }: { is: (p: string) => boolean }) {
                   <Link
                     href={l.href}
                     aria-current={is(l.href) ? "page" : undefined}
-                    className={`block rounded-lg px-3 py-2 text-[15px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                    className={`block rounded-lg px-3 py-1.5 text-[15px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
                       is(l.href)
                         ? "bg-[var(--surface)] font-medium text-[var(--accent)]"
                         : "text-[var(--foreground)]/80 hover:bg-[var(--surface)]"
@@ -176,7 +177,7 @@ export function BottomNav() {
   if (!show) return null;
 
   const is = (p: string) => (p === "/" ? pathname === "/" : pathname === p || pathname.startsWith(`${p}/`));
-  const moreRoutes = ["/more", "/kids", "/meals", "/voice", "/feed", "/slips", "/settings", "/scheduled", "/surprise", "/notes", "/shopping", "/today", "/sent"];
+  const moreRoutes = ["/more", "/diagnostics", "/kids", "/meals", "/voice", "/feed", "/slips", "/settings", "/scheduled", "/surprise", "/notes", "/shopping", "/today", "/sent"];
 
   return (
     <>

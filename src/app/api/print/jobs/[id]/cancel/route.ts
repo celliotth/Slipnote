@@ -2,6 +2,7 @@ import { PrintJobStatus } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { jsonError, jsonOk } from "@/lib/api";
 import { requireApiAuth } from "@/lib/auth/guard";
+import { logEvent } from "@/lib/log";
 
 /** Stop a slip that is waiting, being sent, or failing and being retried. */
 export async function POST(_req: Request, ctx: { params: Promise<{ id: string }> }) {
@@ -17,5 +18,6 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
     data: { status: PrintJobStatus.CANCELLED, error: null },
   });
   if (res.count === 0) return jsonError("That job has already finished or doesn't exist", 404);
+  logEvent("info", "print", "Cancelled a print job", id);
   return jsonOk({ ok: true });
 }

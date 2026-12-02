@@ -72,6 +72,11 @@ Plex or Pi-hole: an Autostart switch, an up-to-date / force update status, and a
 4. Docker tab → **Add Container** → pick **my-slipnote** under User templates → **Apply**.
 5. Later updates: when the Docker tab shows "update ready", click **apply update**.
 
+**Not printing?** Open **More → Troubleshooting** in the app. It shows whether the print worker is running, lets you test
+the connection to each printer from the server (with a plain-English reason if it fails), lists what happened to the last
+slips, and has an activity log you can copy or download. The log files live in `/data/logs`, and the same lines appear in
+`docker logs slipnote`.
+
 Over plain `http://` on your LAN, session cookies are non-Secure. Behind HTTPS (e.g. Cloudflare Tunnel) set
 `SLIPNOTE_PUBLIC_URL=https://…` and they become Secure; `SLIPNOTE_COOKIE_SECURE=true|false` overrides.
 

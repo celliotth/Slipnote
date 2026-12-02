@@ -28,6 +28,7 @@ const GROUPS: { title: string; links: { href: string; label: string; hint: strin
     title: "Printer and account",
     links: [
       { href: "/slips", label: "Printed slips", hint: "History and reprints" },
+      { href: "/diagnostics", label: "Troubleshooting", hint: "Printer status and activity log" },
       { href: "/settings", label: "Settings", hint: "Printer, partner, calendars, access" },
     ],
   },

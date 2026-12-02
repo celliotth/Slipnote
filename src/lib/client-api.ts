@@ -267,6 +267,12 @@ export const clientApi = {
       body: JSON.stringify(body),
     }),
   printJobs: () => api<{ jobs: PrintJobWire[] }>("/api/print/jobs"),
+  diagnostics: () => api<DiagnosticsWire>("/api/diagnostics"),
+  checkPrinterConnection: (printerId: string) =>
+    api<{ ok: boolean; ms: number; code?: string; message: string; hint?: string }>("/api/diagnostics/check", {
+      method: "POST",
+      body: JSON.stringify({ printerId }),
+    }),
   deletePrinter: (id: string) =>
     api<{ ok: boolean; cancelledJobs: number }>(`/api/printers/${id}`, { method: "DELETE" }),
   cancelPrintJob: (id: string) =>
@@ -579,4 +585,20 @@ export interface PrintJobWire {
   createdAt: string;
   ephemeral?: boolean;
   reprintable?: boolean;
+}
+
+export interface DiagnosticsWire {
+  worker: { state: "running" | "stopped" | "unknown"; lastSeenSecondsAgo: number | null; startedAt: string | null };
+  printMode: "tcp" | "file" | "disabled";
+  printers: { id: string; name: string; host: string; port: number; enabled: boolean; isDefault: boolean }[];
+  jobs: {
+    id: string;
+    label: string;
+    status: string;
+    attempts: number;
+    error: string | null;
+    createdAt: string;
+    printer: string | null;
+  }[];
+  log: { t: string; level: "info" | "warn" | "error"; source: string; message: string; detail?: string }[];
 }

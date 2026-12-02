@@ -12,6 +12,7 @@ import { prisma } from "@/lib/db";
 import { PrintJobStatus, type PrinterRole } from "@prisma/client";
 import { incrementPaperUsage } from "./printer-health";
 import { resolvePrinterIdByRole } from "@/lib/printers/resolve-role";
+import { logEvent } from "@/lib/log";
 
 const PAYLOAD_DIR = process.env.SLIPNOTE_PRINT_PAYLOAD_DIR ?? "/data/print-jobs";
 
@@ -47,6 +48,7 @@ export async function enqueueReceipt(
       ephemeral: options?.ephemeral ?? false,
     },
   });
+  logEvent("info", "print", `Queued "${label}"`, resolvedPrinterId ? `printer ${resolvedPrinterId}` : "default printer");
   return job.id;
 }
 
@@ -69,7 +71,7 @@ export async function runDuePrintJobs(limit = 10): Promise<number> {
       status: { in: [PrintJobStatus.QUEUED, PrintJobStatus.FAILED] },
       attempts: { lt: 5 },
     },
-    include: { printer: true, household: { include: { printers: { where: { enabled: true } } } } },
+    include: { printer: true, household: { include: { printers: { where: { enabled: true }, orderBy: { createdAt: "asc" } } } } },
     orderBy: { createdAt: "asc" },
     take: limit,
   });
@@ -81,6 +83,7 @@ export async function runDuePrintJobs(limit = 10): Promise<number> {
       job.household.printers.find((p) => p.enabled) ??
       null;
     if (!printer && appConfig.printDevMode === "disabled") {
+      logEvent("error", "print", `Cannot print "${job.label}": no printer is set up`, "add one in Settings");
       await prisma.printJob.update({
         where: { id: job.id },
         data: {
@@ -98,6 +101,14 @@ export async function runDuePrintJobs(limit = 10): Promise<number> {
       data: { status: PrintJobStatus.PRINTING, attempts: { increment: 1 } },
     });
     if (claimed.count === 0) continue;
+
+    const target =
+      appConfig.printDevMode === "file"
+        ? `test file ${appConfig.printDevFilePath}`
+        : printer
+          ? `${printer.name} (${printer.host}:${printer.port})`
+          : "no printer";
+    logEvent("info", "print", `Sending "${job.label}" to ${target}`, `attempt ${job.attempts + 1}`);
 
     try {
       const buf = await fs.readFile(job.payloadPath!);
@@ -121,6 +132,7 @@ export async function runDuePrintJobs(limit = 10): Promise<number> {
         where: { id: job.id, status: PrintJobStatus.PRINTING },
         data: { status: PrintJobStatus.DONE, error: null },
       });
+      logEvent("info", "print", `Printed "${job.label}"`, target);
       if (printer?.id) {
         await incrementPaperUsage(printer.id);
       }
@@ -130,6 +142,7 @@ export async function runDuePrintJobs(limit = 10): Promise<number> {
       processed++;
     } catch (err) {
       const message = err instanceof Error ? err.message : "Print failed";
+      logEvent("error", "print", `Failed to print "${job.label}"`, message);
       await prisma.printJob.updateMany({
         where: { id: job.id, status: PrintJobStatus.PRINTING },
         data: {

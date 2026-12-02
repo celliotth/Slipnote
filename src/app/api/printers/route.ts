@@ -3,6 +3,7 @@ import { defaultColumnsForWidth } from "@slipnote/config";
 import { prisma } from "@/lib/db";
 import { jsonError, jsonOk } from "@/lib/api";
 import { requireApiAuth } from "@/lib/auth/guard";
+import { logEvent } from "@/lib/log";
 
 export async function GET() {
   const auth = await requireApiAuth();
@@ -47,6 +48,7 @@ export async function POST(req: Request) {
         ...(parsed.data.role ? { role: parsed.data.role } : {}),
       },
     });
+    logEvent("info", "printer", `Updated printer ${printer.name}`, `${printer.host}:${printer.port}`);
     return jsonOk({ printer });
   }
 
@@ -61,5 +63,6 @@ export async function POST(req: Request) {
       role: parsed.data.role ?? "DEFAULT",
     },
   });
+  logEvent("info", "printer", `Added printer ${printer.name}`, `${printer.host}:${printer.port}`);
   return jsonOk({ printer });
 }

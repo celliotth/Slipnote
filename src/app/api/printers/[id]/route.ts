@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { jsonError, jsonOk } from "@/lib/api";
 import { requireApiAuth } from "@/lib/auth/guard";
+import { logEvent } from "@/lib/log";
 
 const patchSchema = z.object({
   name: z.string().min(1).max(80).optional(),
@@ -55,5 +56,6 @@ export async function DELETE(_req: Request, { params }: Params) {
     }),
     prisma.printer.delete({ where: { id } }),
   ]);
+  logEvent("info", "printer", `Removed printer ${existing.name}`, `${existing.host}:${existing.port}; ${cancelled.count} job(s) cancelled`);
   return jsonOk({ ok: true, cancelledJobs: cancelled.count });
 }

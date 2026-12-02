@@ -389,7 +389,12 @@ export default function SettingsPage() {
       ) : null}
 
       <section className="mt-10" aria-label="Saved printers">
-        <h2 className="text-[15px] font-medium">Saved printers</h2>
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-[15px] font-medium">Saved printers</h2>
+          <Link href="/diagnostics" className="text-sm text-[var(--accent)] outline-none focus-visible:underline">
+            Not printing? Troubleshoot
+          </Link>
+        </div>
         {printers.length === 0 ? (
           <p className="mt-2 text-sm text-[var(--muted)]">No printers yet. Add one above.</p>
         ) : (

@@ -2,6 +2,7 @@ import { PrintJobStatus } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { jsonOk } from "@/lib/api";
 import { requireApiAuth } from "@/lib/auth/guard";
+import { logEvent } from "@/lib/log";
 
 /** Cancel everything that has not printed yet. */
 export async function POST() {
@@ -14,5 +15,6 @@ export async function POST() {
     },
     data: { status: PrintJobStatus.CANCELLED, error: null },
   });
+  logEvent("info", "print", `Cancelled ${res.count} waiting print job(s)`);
   return jsonOk({ cancelled: res.count });
 }

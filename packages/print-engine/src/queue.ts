@@ -19,10 +19,8 @@ export async function processPrintJob(
 ): Promise<void> {
   hooks?.onStart?.(job);
   try {
-    if (transport.probe) {
-      const ok = await transport.probe();
-      if (!ok) throw new Error("Printer offline or unreachable");
-    }
+    // One connection only: a separate "probe" connection first hides the real error and
+    // many receipt printers refuse a second connection opened right after the first.
     await transport.send(job.payload);
     hooks?.onSuccess?.(job);
   } catch (err) {

@@ -1,0 +1,229 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { clientApi, setCsrfToken, type DiagnosticsWire } from "@/lib/client-api";
+
+type CheckResult = { ok: boolean; ms: number; message: string; hint?: string };
+
+const STATUS_LABEL: Record<string, string> = {
+  QUEUED: "Waiting to print",
+  PRINTING: "Printing",
+  DONE: "Printed",
+  FAILED: "Failed",
+  CANCELLED: "Cancelled",
+};
+
+function ago(iso: string): string {
+  const s = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
+  if (s < 60) return `${s}s ago`;
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+  return `${Math.round(s / 86400)} d ago`;
+}
+
+export default function DiagnosticsPage() {
+  const [data, setData] = useState<DiagnosticsWire | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [auto, setAuto] = useState(true);
+  const [onlyProblems, setOnlyProblems] = useState(false);
+  const [checks, setChecks] = useState<Record<string, CheckResult | "busy">>({});
+  const [copied, setCopied] = useState(false);
+
+  const load = useCallback(async () => {
+    const me = await clientApi.me();
+    if (me.csrfToken) setCsrfToken(me.csrfToken);
+    setData(await clientApi.diagnostics());
+    setError(null);
+  }, []);
+
+  useEffect(() => {
+    load().catch((e) => setError(e instanceof Error ? e.message : "Could not load"));
+  }, [load]);
+
+  useEffect(() => {
+    if (!auto) return;
+    const t = setInterval(() => load().catch(() => undefined), 4000);
+    return () => clearInterval(t);
+  }, [auto, load]);
+
+  async function check(id: string) {
+    setChecks((c) => ({ ...c, [id]: "busy" }));
+    try {
+      const r = await clientApi.checkPrinterConnection(id);
+      setChecks((c) => ({ ...c, [id]: r }));
+    } catch (e) {
+      setChecks((c) => ({ ...c, [id]: { ok: false, ms: 0, message: e instanceof Error ? e.message : "Check failed" } }));
+    }
+    load().catch(() => undefined);
+  }
+
+  const lines = useMemo(
+    () => (data?.log ?? []).filter((l) => !onlyProblems || l.level !== "info"),
+    [data, onlyProblems],
+  );
+
+  async function copyLog() {
+    const text = [...lines]
+      .reverse()
+      .map((l) => `${l.t} ${l.level.toUpperCase()} [${l.source}] ${l.message}${l.detail ? ` (${l.detail})` : ""}`)
+      .join("\n");
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setError("Copy is blocked in this browser. Use Download instead.");
+    }
+  }
+
+  const btn =
+    "rounded-lg border border-[var(--line)] px-3 py-1.5 text-sm outline-none hover:bg-[var(--surface)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]";
+
+  const worker = data?.worker;
+  const workerText =
+    worker?.state === "running"
+      ? `Running — active ${worker.lastSeenSecondsAgo}s ago`
+      : worker?.state === "stopped"
+        ? `Not responding — last active ${worker.lastSeenSecondsAgo}s ago`
+        : "No sign of it yet";
+  const workerColor =
+    worker?.state === "running" ? "bg-emerald-400" : worker?.state === "stopped" ? "bg-[var(--ember)]" : "bg-[var(--muted)]";
+
+  return (
+    <div className="mx-auto min-h-dvh max-w-md px-5 pb-10 pt-10 md:max-w-3xl md:px-10 md:pt-14">
+      <h1 className="text-[26px] font-semibold tracking-tight">Troubleshooting</h1>
+      <p className="mt-1 text-sm text-[var(--muted)]">Why isn&apos;t it printing? Start at the top.</p>
+      {error ? <p className="mt-4 text-sm text-[var(--ember)]">{error}</p> : null}
+
+      <section className="mt-8" aria-label="Print worker">
+        <h2 className="text-[15px] font-medium">1. Is printing switched on?</h2>
+        <div className="mt-2 flex items-start gap-3 border-y border-[var(--line)] py-3">
+          <span className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${workerColor}`} aria-hidden />
+          <div className="text-[15px]">
+            <p>Print worker: {workerText}</p>
+            {worker?.state !== "running" ? (
+              <p className="mt-1 text-sm text-[var(--muted)]">
+                The worker is what sends slips to the printer. In Unraid, open the container&apos;s log (Docker tab →
+                Slipnote → Logs). Restarting the container usually brings it back.
+              </p>
+            ) : null}
+            {data && data.printMode !== "disabled" ? (
+              <p className="mt-1 text-sm text-[var(--ember)]">
+                Test mode is on ({data.printMode}): slips are NOT sent to your printer. Remove the
+                SLIPNOTE_PRINT_DEV_MODE setting to print for real.
+              </p>
+            ) : null}
+          </div>
+        </div>
+      </section>
+
+      <section className="mt-8" aria-label="Printers">
+        <h2 className="text-[15px] font-medium">2. Can the server reach your printer?</h2>
+        {!data || data.printers.length === 0 ? (
+          <p className="mt-2 text-sm text-[var(--muted)]">No printers saved yet. Add one in Settings.</p>
+        ) : (
+          <ul className="mt-2 divide-y divide-[var(--line)] border-y border-[var(--line)]">
+            {data.printers.map((p) => {
+              const r = checks[p.id];
+              return (
+                <li key={p.id} className="py-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="min-w-0">
+                      <span className="block truncate text-[15px]">{p.name}</span>
+                      <span className="block text-sm text-[var(--muted)]">
+                        {p.host}:{p.port}
+                      </span>
+                      {p.isDefault ? (
+                        <span className="mt-0.5 block text-xs text-[var(--accent)]">Used when no printer is chosen</span>
+                      ) : null}
+                    </span>
+                    <button type="button" onClick={() => check(p.id)} disabled={r === "busy"} className={`${btn} shrink-0`}>
+                      {r === "busy" ? "Checking…" : "Check connection"}
+                    </button>
+                  </div>
+                  {r && r !== "busy" ? (
+                    <div className="mt-2 text-sm">
+                      <p className={r.ok ? "text-emerald-400" : "text-[var(--ember)]"}>
+                        {r.ok ? "✓ " : "✗ "}
+                        {r.message}
+                      </p>
+                      {r.hint ? <p className="mt-0.5 text-[var(--muted)]">{r.hint}</p> : null}
+                    </div>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {data && data.printers.length > 1 ? (
+          <p className="mt-2 text-sm text-[var(--muted)]">
+            Slips with no printer chosen go to the one marked above. Remove printers you don&apos;t use in Settings.
+          </p>
+        ) : null}
+      </section>
+
+      <section className="mt-8" aria-label="Recent print attempts">
+        <h2 className="text-[15px] font-medium">3. What happened to the last slips?</h2>
+        {!data || data.jobs.length === 0 ? (
+          <p className="mt-2 text-sm text-[var(--muted)]">Nothing has been sent to print yet.</p>
+        ) : (
+          <ul className="mt-2 divide-y divide-[var(--line)] border-y border-[var(--line)]">
+            {data.jobs.map((j) => (
+              <li key={j.id} className="py-3">
+                <div className="flex items-baseline justify-between gap-3">
+                  <span className="truncate text-[15px]">{j.label}</span>
+                  <span className="shrink-0 text-sm text-[var(--muted)]">{ago(j.createdAt)}</span>
+                </div>
+                <p className={`text-sm ${j.status === "FAILED" ? "text-[var(--ember)]" : "text-[var(--muted)]"}`}>
+                  {STATUS_LABEL[j.status] ?? j.status}
+                  {j.attempts > 0 ? ` · ${j.attempts} ${j.attempts === 1 ? "try" : "tries"}` : ""}
+                  {j.printer ? ` · ${j.printer}` : ""}
+                </p>
+                {j.error ? <p className="mt-0.5 text-sm text-[var(--ember)]">{j.error}</p> : null}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="mt-8" aria-label="Activity log">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-[15px] font-medium">Activity log</h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" className={btn} onClick={() => setOnlyProblems((v) => !v)} aria-pressed={onlyProblems}>
+              {onlyProblems ? "Showing problems" : "Showing everything"}
+            </button>
+            <button type="button" className={btn} onClick={() => copyLog()}>
+              {copied ? "Copied" : "Copy"}
+            </button>
+            <a className={btn} href="/api/diagnostics/log" download>
+              Download
+            </a>
+          </div>
+        </div>
+        <label className="mt-3 flex items-center gap-2 text-sm text-[var(--muted)]">
+          <input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} />
+          Refresh every few seconds
+        </label>
+        <div className="mt-2 max-h-[28rem] overflow-y-auto rounded-xl border border-[var(--line)] bg-[var(--surface)] p-3 font-mono text-[12px] leading-relaxed">
+          {lines.length === 0 ? (
+            <p className="text-[var(--muted)]">Nothing logged yet. Events appear here as slips print.</p>
+          ) : (
+            lines.map((l, i) => (
+              <p key={`${l.t}-${i}`} className="break-words py-0.5">
+                <span className="text-[var(--muted)]">{new Date(l.t).toLocaleTimeString()} </span>
+                <span className={l.level === "error" ? "text-[var(--ember)]" : l.level === "warn" ? "text-[var(--accent)]" : ""}>
+                  {l.message}
+                </span>
+                {l.detail ? <span className="text-[var(--muted)]"> ({l.detail})</span> : null}
+              </p>
+            ))
+          )}
+        </div>
+        <p className="mt-2 text-sm text-[var(--muted)]">
+          Send this log (Copy or Download) when asking for help. It never includes passwords.
+        </p>
+      </section>
+    </div>
+  );
+}
