@@ -112,6 +112,14 @@ the app added to their phone's home screen with notifications allowed; otherwise
 
 **HTTPS.** The microphone button and push notifications need a secure address. See [docs/https.md](docs/https.md) for three ways to get one.
 
+**Backups.** The single-container install saves an encrypted copy of the database every 6 hours and keeps the last 20, in the `backups`
+folder inside the appdata share. Set **Backup passphrase** in the container settings (and keep a copy of it somewhere safe). To get them off the
+server, point Duplicati, rclone or any backup tool you already use at that folder. Restore from **More, then Backups**: the restore is staged,
+a safety copy of today's data is saved first, and it finishes when you restart the container.
+
+**slipnote.local (optional).** Set `SLIPNOTE_MDNS=true` and switch the container's Network Type to **Host** to announce `slipnote.local` on your
+network. You still add the port, for example `http://slipnote.local:43123`. This does not work on the default bridge network.
+
 **Tests on every change.** The CI workflow runs the type check, the tests and a production build on every pull request and push to
 `main`. It runs on GitHub's machines unless you set the repository variable `CI_RUNS_ON` (for example to
 `["self-hosted","unraid","build"]` to use your own runners); delete the variable to go back. Pull requests from forks always run on

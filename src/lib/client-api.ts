@@ -341,6 +341,23 @@ export const clientApi = {
       events: TodayEventWire[];
       todos: { id: string; title: string; status: TodoStatusWire; done: boolean; dueAt: string | null }[];
     }>("/api/today"),
+  backups: () =>
+    api<{
+      supported: boolean;
+      folder: string;
+      enabled: boolean;
+      everyHours: number;
+      keep: number;
+      encrypted: boolean;
+      restorePending: boolean;
+      backups: { name: string; bytes: number; createdAt: string; encrypted: boolean; kind: "scheduled" | "manual" | "before-restore" }[];
+    }>("/api/backups"),
+  backUpNow: () => api<{ backup: { name: string } }>("/api/backups", { method: "POST" }),
+  restoreBackup: (name: string) =>
+    api<{ staged: boolean; safetyBackup: string }>(`/api/backups/${encodeURIComponent(name)}/restore`, {
+      method: "POST",
+      body: JSON.stringify({ confirm: true }),
+    }),
   setupChecklist: () =>
     api<{
       items: { id: string; done: boolean; title: string; href: string; hint: string; clientCheck?: boolean; optional?: boolean }[];

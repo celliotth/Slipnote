@@ -39,6 +39,14 @@ fi
 export SLIPNOTE_VAPID_PUBLIC_KEY SLIPNOTE_VAPID_PRIVATE_KEY
 export SLIPNOTE_VAPID_SUBJECT="${SLIPNOTE_VAPID_SUBJECT:-mailto:owner@home.local}"
 
+# A restore chosen in the app is applied here, before the database is opened.
+if [ -f "$DATA/restore-pending.db" ]; then
+  echo "[slipnote] applying the restore chosen in the app…"
+  if [ -f "$DATA/slipnote.db" ]; then mv "$DATA/slipnote.db" "$DATA/slipnote.db.before-restore"; fi
+  rm -f "$DATA/slipnote.db-wal" "$DATA/slipnote.db-shm"
+  mv "$DATA/restore-pending.db" "$DATA/slipnote.db"
+fi
+
 PRISMA="node node_modules/prisma/build/index.js"
 
 echo "[slipnote] applying database schema…"

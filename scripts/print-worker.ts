@@ -8,6 +8,7 @@ import { runDuePrintJobs } from "../src/lib/print/service";
 import { runScheduledDailyPrints } from "../src/lib/print/daily-scheduler";
 import { runScheduledNotes } from "../src/lib/schedule/runner";
 import { syncAllCalendarSources } from "../src/lib/calendar/sync";
+import { runScheduledBackup } from "../src/lib/backup/backup";
 import { startMdnsAnnouncer } from "../src/lib/mdns";
 import { tidyOldCompletedTasks } from "../src/lib/todos/tidy";
 import { runPrinterHealthPolls } from "../src/lib/print/printer-health";
@@ -25,6 +26,7 @@ const PRINTER_HEALTH_MS = Number(process.env.SLIPNOTE_PRINTER_HEALTH_INTERVAL_MS
 let lastCalendarSync = 0;
 let lastPrinterHealth = 0;
 let lastTidy = 0;
+let lastBackupCheck = 0;
 
 async function tick() {
   writeWorkerHeartbeat(appConfig.printDevMode);
@@ -45,6 +47,10 @@ async function tick() {
       lastPrinterHealth = Date.now();
       const nHealth = await runPrinterHealthPolls();
       if (nHealth > 0) console.log(`[print-worker] polled ${nHealth} printer(s)`);
+    }
+    if (Date.now() - lastBackupCheck >= 300_000) {
+      lastBackupCheck = Date.now();
+      if (await runScheduledBackup()) console.log("[print-worker] backed up the database");
     }
     if (Date.now() - lastTidy >= 3_600_000) {
       lastTidy = Date.now();
