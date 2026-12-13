@@ -173,6 +173,12 @@ say "Setting up the screen"
 if [ "$IS_PI" = 1 ]; then echo pi > /etc/slipnote-tv-box; else echo pc > /etc/slipnote-tv-box; fi
 echo "$URL" > /etc/slipnote-hub-url
 chmod 644 /etc/slipnote-hub-url
+# The camera (for "Wake when someone is near") is allowed for SlipNote only, without asking;
+# the microphone never. Any other page still has to ask, and nobody is there to say yes.
+for dir in /etc/chromium/policies/managed /etc/chromium-browser/policies/managed; do
+  mkdir -p "$dir"
+  printf '{\n  "VideoCaptureAllowedUrls": ["%s"],\n  "AudioCaptureAllowed": false\n}\n' "${URL%%/hub/*}" > "$dir/slipnote-tv.json"
+done
 
 MEM_KB="$(awk '/MemTotal/ {print $2}' /proc/meminfo)"
 LOW_END=""
@@ -182,6 +188,10 @@ cat > /usr/local/bin/slipnote-tv-browser <<EOF
 #!/bin/sh
 # Waits for SlipNote, then opens the hub full screen. A fresh browser profile each start.
 URL="\$(cat /etc/slipnote-hub-url)"
+# The camera (wake on motion) only works on a "secure" page: SlipNote on the home network counts as
+# one for this browser. The browser policy lets SlipNote alone use it, and the page only does when
+# "Wake when someone is near" is on.
+ORIGIN="\${URL%%/hub/*}"
 until curl -fsS -o /dev/null --max-time 5 "\$URL"; do sleep 5; done
 # For the watchdog: when this browser started.
 touch /tmp/slipnote-tv-started
@@ -191,6 +201,8 @@ exec "$BROWSER" --kiosk --noerrdialogs --disable-infobars --no-first-run \\
   --disable-session-crashed-bubble --overscroll-history-navigation=0 \\
   --check-for-update-interval=31536000 --password-store=basic \\
   --ozone-platform=wayland $LOW_END \\
+  --autoplay-policy=no-user-gesture-required \\
+  --unsafely-treat-insecure-origin-as-secure="\$ORIGIN" --test-type \\
   --user-data-dir=/tmp/slipnote-tv-profile "\$URL"
 EOF
 chmod 755 /usr/local/bin/slipnote-tv-browser
@@ -366,6 +378,8 @@ if [ "$(cat /etc/slipnote-tv-box 2>/dev/null)" = pc ]; then
       systemctl disable slipnote-tv.service; systemctl enable "$DM.service"
       # No more nightly restarts, watchdog or sleep: those would bring the TV screen back.
       rm -f /etc/cron.d/slipnote-tv
+      # The desktop browser asks about the camera again, like any other.
+      rm -f /etc/chromium/policies/managed/slipnote-tv.json /etc/chromium-browser/policies/managed/slipnote-tv.json
       echo "The desktop comes back after a restart: sudo reboot. Type the SlipNote line again to go back to the TV screen." ;;
     *) echo "Use: slipnote-tv restart | status | sleep-test | desktop" ;;
   esac

@@ -13,6 +13,8 @@ import {
 } from "@/lib/hub/screen-care";
 import { forgetSavedScreen } from "@/lib/hub/saved-screen";
 import { CameraLayer, type HubCamera, type HubDoorbell, type TileSize } from "./CameraLayer";
+import { Slideshow } from "./Slideshow";
+import { Screensaver, usePresence, type ScreensaverEffect, type ScreensaverStyle } from "./Screensaver";
 
 interface HubEvent {
   id: string;
@@ -62,6 +64,10 @@ interface HubData {
     quietEnd: string;
     quietMode: "clock" | "black";
     cameraSize: TileSize;
+    presenceEnabled: boolean;
+    presenceIdleMinutes: number;
+    screensaverStyle: ScreensaverStyle;
+    screensaverEffect: ScreensaverEffect;
   };
   camera: HubCamera | null;
   doorbell: HubDoorbell | null;
@@ -147,89 +153,6 @@ function usePortrait() {
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-function shuffle<T>(list: T[]): T[] {
-  const a = [...list];
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [a[i], a[j]] = [a[j]!, a[i]!];
-  }
-  return a;
-}
-
-/** Two stacked layers that cross-fade: cheap enough for an older Raspberry Pi. */
-function Slideshow({
-  photos,
-  seconds,
-  fit,
-  photoUrl,
-}: {
-  photos: { id: string }[];
-  seconds: number;
-  fit: "cover" | "contain";
-  photoUrl: (id: string) => string;
-}) {
-  const key = photos.map((p) => p.id).join(",");
-  const order = useMemo(() => shuffle(photos.map((p) => p.id)), [key]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [index, setIndex] = useState(0);
-  const failures = useRef(0);
-  const [layers, setLayers] = useState<{ a: string | null; b: string | null; showA: boolean }>({ a: null, b: null, showA: true });
-
-  useEffect(() => {
-    if (!order.length) return;
-    const t = setInterval(() => setIndex((i) => i + 1), Math.max(5, seconds) * 1000);
-    return () => clearInterval(t);
-  }, [order.length, seconds]);
-
-  useEffect(() => {
-    if (!order.length) return;
-    const id = order[index % order.length]!;
-    const url = photoUrl(id);
-    const img = new Image();
-    let cancelled = false;
-    img.onload = () => {
-      if (cancelled) return;
-      failures.current = 0;
-      setLayers((cur) => (cur.showA ? { ...cur, b: url, showA: false } : { ...cur, a: url, showA: true }));
-    };
-    let retry: ReturnType<typeof setTimeout> | undefined;
-    img.onerror = () => {
-      if (cancelled) return;
-      // Skip a broken photo, but back off so a server that's down (or a screen that was removed)
-      // doesn't get hammered with requests. After a full pass of failures, wait the normal interval.
-      failures.current += 1;
-      const delay = failures.current >= order.length ? Math.max(5, seconds) * 1000 : Math.min(failures.current * 2000, 10_000);
-      retry = setTimeout(() => setIndex((i) => i + 1), delay);
-    };
-    img.src = url;
-    // Warm the next photo so the fade never waits on the network.
-    const next = new Image();
-    next.src = photoUrl(order[(index + 1) % order.length]!);
-    return () => {
-      cancelled = true;
-      if (retry) clearTimeout(retry);
-    };
-  }, [index, order, photoUrl, seconds]);
-
-  if (!order.length) return null;
-  const layer = (url: string | null, visible: boolean) =>
-    url ? (
-      <div
-        className="absolute inset-0 bg-black transition-opacity duration-[1500ms] ease-in-out"
-        style={{ opacity: visible ? 1 : 0 }}
-      >
-        {/* A plain <img>: next/image would re-encode photos the server already sized for the TV. */}
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={url} alt="" className={`absolute inset-0 h-full w-full ${fit === "contain" ? "object-contain" : "object-cover"}`} />
-      </div>
-    ) : null;
-  return (
-    <div className="absolute inset-0 overflow-hidden bg-black">
-      {layer(layers.a, layers.showA)}
-      {layer(layers.b, !layers.showA)}
-    </div>
-  );
-}
 
 const SCHOOL_LABEL = { early: "Early release", closed: "No school" } as const;
 const MEAL_ICON = (meal: string) => (/breakfast/i.test(meal) ? "🥞" : "🍎");
@@ -411,6 +334,8 @@ export function HubScreen({ token }: { token: string | null }) {
   }, []);
 
   const clock = useClock(data?.timeZone);
+  // Wake on motion: only on a real screen (not the settings preview), and only when turned on.
+  const presence = usePresence(Boolean(token && data?.settings.presenceEnabled));
   const screenIsPortrait = usePortrait();
   const photoUrl = useCallback((id: string) => `/api/hub/photo/${encodeURIComponent(id)}${q}`, [q]);
 
@@ -940,12 +865,33 @@ export function HubScreen({ token }: { token: string | null }) {
       </div>
     );
   })();
+  const quietNow = isQuietTime(clock.minuteOfDay, s.quietStart, s.quietEnd);
+  // Nobody seen for a while: the screensaver. Without a working camera the screen stays awake.
+  const idle =
+    Boolean(token) &&
+    s.presenceEnabled &&
+    presence.available === true &&
+    presence.lastMotion > 0 &&
+    !quietNow &&
+    epoch - presence.lastMotion > s.presenceIdleMinutes * 60_000;
   const tilesHidden =
-    isQuietTime(clock.minuteOfDay, s.quietStart, s.quietEnd) ||
-    (s.showPhotos && data.photos.length > 0 && inPhotoBreak(clock.minuteOfHour, s.photoBreakMinutes));
+    quietNow || idle || (s.showPhotos && data.photos.length > 0 && inPhotoBreak(clock.minuteOfHour, s.photoBreakMinutes));
   return (
     <>
       {content}
+      {token && s.presenceEnabled ? (
+        <Screensaver
+          active={idle}
+          style={s.screensaverStyle}
+          effect={s.screensaverEffect}
+          photoUrls={data.photos.map((p) => photoUrl(p.id))}
+          seconds={s.photoSeconds}
+          fit={s.photoFit}
+          time={`${clock.time} ${clock.ampm}`}
+          epoch={epoch}
+          day={clock.date}
+        />
+      ) : null}
       {/* Night mode and photo breaks: the timed reload waits, so a dark screen never flashes. */}
       {tilesHidden ? <span data-hold-reload hidden /> : null}
       <CameraLayer q={q} camera={data.camera} doorbell={doorbell} size={s.cameraSize} side={tilesSide} tilesHidden={tilesHidden} />

@@ -41,6 +41,10 @@ export const hubSettingsPatch = z
     doorbellEnabled: z.boolean(),
     doorbellAlwaysOn: z.boolean(),
     doorbellAlerts: z.string().regex(/^((ring|person|motion)(,(ring|person|motion)){0,2})?$/),
+    presenceEnabled: z.boolean(),
+    presenceIdleMinutes: z.number().int().min(1).max(240),
+    screensaverStyle: z.enum(["pile", "photos", "scenery"]),
+    screensaverEffect: z.enum(["pan", "fade"]),
   })
   .partial();
 
@@ -53,3 +57,4 @@ export async function getHubSettings(householdId: string) {
 }
 
 export type HubSettingsRow = Awaited<ReturnType<typeof getHubSettings>>;
+

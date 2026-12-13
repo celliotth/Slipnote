@@ -6,6 +6,7 @@ import { encryptAtRest } from "@/lib/crypto/secrets";
 import { requireApiAuth } from "@/lib/auth/guard";
 import { CLOUD_PROJECT, DEVICE_ACCESS_PROJECT, forgetNestConnection, getNest, pullNestEvents } from "@/lib/hub/nest";
 import { nestStatus } from "@/lib/hub/nest-status";
+import { turnOffScreenDoorbells } from "@/lib/hub/display-overrides";
 
 const patch = z
   .object({
@@ -68,6 +69,7 @@ export async function PATCH(req: Request) {
   const reset = changed && before.tokenCiphertext !== "";
   if (reset) await forgetNestConnection(before);
   if (reset) await prisma.hubSettings.updateMany({ where: { householdId: auth.session.householdId }, data: { doorbellEnabled: false } });
+  if (reset) await turnOffScreenDoorbells(auth.session.householdId);
   const row = await prisma.hubNest.update({
     where: { householdId: auth.session.householdId },
     data: {
@@ -92,5 +94,6 @@ export async function DELETE() {
     data: CONNECTION_RESET,
   });
   await prisma.hubSettings.updateMany({ where: { householdId: auth.session.householdId }, data: { doorbellEnabled: false } });
+  await turnOffScreenDoorbells(auth.session.householdId);
   return jsonOk({ nest: nestStatus(row) });
 }

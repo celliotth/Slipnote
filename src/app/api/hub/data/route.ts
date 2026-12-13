@@ -2,7 +2,7 @@ import { DateTime } from "luxon";
 import { prisma } from "@/lib/db";
 import { jsonError, jsonOk } from "@/lib/api";
 import { hubViewer } from "@/lib/hub/auth";
-import { getHubSettings } from "@/lib/hub/settings";
+import { getScreenSettings } from "@/lib/hub/display-overrides";
 import { hubCalendarDays } from "@/lib/hub/calendar";
 import { fetchHubWeather } from "@/lib/hub/weather";
 import { listHubPhotos } from "@/lib/hub/photos";
@@ -26,7 +26,7 @@ export async function GET(req: Request) {
       where: { id: householdId },
       select: { name: true, timeZone: true, weatherEnabled: true, weatherLat: true, weatherLon: true, weatherPlace: true },
     }),
-    getHubSettings(householdId),
+    getScreenSettings(householdId, viewer.displayId),
   ]);
   const tz = household.timeZone;
   const localIso = DateTime.fromJSDate(now, { zone: tz }).toFormat("yyyy-MM-dd'T'HH:mm");
@@ -129,6 +129,10 @@ export async function GET(req: Request) {
       quietEnd: settings.quietEnd,
       quietMode: settings.quietMode,
       cameraSize: settings.cameraSize,
+      presenceEnabled: settings.presenceEnabled,
+      presenceIdleMinutes: settings.presenceIdleMinutes,
+      screensaverStyle: settings.screensaverStyle,
+      screensaverEffect: settings.screensaverEffect,
     },
     camera,
     doorbell,

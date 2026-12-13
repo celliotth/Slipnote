@@ -681,6 +681,14 @@ model HubSettings {
   doorbellAlwaysOn  Boolean   @default(true)
   /// What flashes the screen and pops up the door view, comma separated: "ring", "person", "motion".
   doorbellAlerts    String    @default("ring,person")
+  /// Wake on motion: a webcam on the TV box watches for someone nearby (in the browser, on the box).
+  presenceEnabled   Boolean   @default(false)
+  /// Minutes with nobody seen before the screensaver starts.
+  presenceIdleMinutes Int     @default(15)
+  /// Screensaver: "pile" (photos dealt into a pile), "photos" (family photos full screen) or "scenery" (free HD scenery).
+  screensaverStyle  String    @default("pile")
+  /// For full-screen photos and scenery: "pan" (slow zoom and drift) or "fade".
+  screensaverEffect String    @default("pan")
   /// Bumped by the Reload TV button; screens reload when it changes.
   reloadVersion     Int       @default(0)
   updatedAt         DateTime  @updatedAt
@@ -725,6 +733,8 @@ model HubDisplay {
   name        String
   tokenHash   String    @unique
   lastSeenAt  DateTime?
+  /// This screen's own choices (JSON), on top of the household's TV hub settings; "{}" = all the same.
+  overrides   String    @default("{}")
   createdAt   DateTime  @default(now())
 
   @@index([householdId])
