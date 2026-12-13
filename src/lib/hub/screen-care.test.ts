@@ -6,6 +6,9 @@ import {
   nightClockPosition,
   parseHm,
   pixelShiftOffset,
+  layoutDrift,
+  DRIFT_SCALE,
+  DRIFT_VMIN,
   sidesSwapped,
 } from "./screen-care";
 
@@ -40,6 +43,22 @@ describe("screen care", () => {
       expect(`${next.x},${next.y}`).not.toBe(`${o.x},${o.y}`);
     }
     expect(seen.size).toBeGreaterThan(10);
+  });
+
+  it("drifts the layout to a new spot every 30 minutes, staying inside the screen", () => {
+    const half = 30 * 60_000;
+    for (let i = 0; i < 20; i++) {
+      const o = layoutDrift(i * half);
+      expect(Math.abs(o.x)).toBeLessThanOrEqual(DRIFT_VMIN);
+      expect(Math.abs(o.y)).toBeLessThanOrEqual(DRIFT_VMIN);
+      expect(layoutDrift(i * half + half - 1)).toEqual(o);
+      expect(layoutDrift((i + 1) * half)).not.toEqual(o);
+    }
+    // The 6px nudge plus the drift fit in the room the shrink leaves, on short sides from 750 to 2160px.
+    for (const shortSide of [750, 768, 1080, 1440, 2160]) {
+      const room = (shortSide * (1 - DRIFT_SCALE)) / 2; // the element is at least the short side
+      expect(6 + (DRIFT_VMIN * shortSide) / 100).toBeLessThanOrEqual(room);
+    }
   });
 
   it("swaps sides every N hours", () => {

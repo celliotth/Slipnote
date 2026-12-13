@@ -631,7 +631,7 @@ export default function TvHubPage() {
           <label className="flex items-center justify-between gap-4 py-2">
             <span className="text-[15px]">Each photo stays up</span>
             <select className="rounded-lg border border-[var(--line)] bg-[var(--background)] px-2 py-1 text-sm" disabled={locked} value={s.photoSeconds} onChange={(e) => save({ photoSeconds: Number(e.target.value) })}>
-              {[10, 15, 20, 30, 45, 60, 120, 300].map((n) => (
+              {[10, 15, 20, 30, 45, 60, 120, 300, 600].map((n) => (
                 <option key={n} value={n}>
                   {n < 60 ? `${n} seconds` : `${n / 60} minute${n === 60 ? "" : "s"}`}
                 </option>

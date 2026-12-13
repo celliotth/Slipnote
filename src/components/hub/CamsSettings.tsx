@@ -142,7 +142,7 @@ export function CamsSettings({ s, locked, save }: { s: HubSettingsWire; locked: 
         </div>
       ) : null}
       <label className="mt-3 flex items-center justify-between gap-4 text-sm">
-        <span>Size of the cam and door views</span>
+        <span>Size of the corner window</span>
         <select
           className={select}
           disabled={locked}
@@ -155,8 +155,8 @@ export function CamsSettings({ s, locked, save }: { s: HubSettingsWire; locked: 
         </select>
       </label>
       <p className="mt-2 text-xs text-[var(--muted)]">
-        Video is hard work for a Raspberry Pi 2 or 3. On one of those, show either a cam or the always-on door view, not both, and keep them small.
-        A Pi 4 or 5 handles both.
+        The corner shows one window at a time: the cam, or the front door once it&rsquo;s set up (choose below). On a Raspberry Pi 2 or 3, keep it
+        small.
       </p>
 
       <h2 className="mt-6 font-medium">Front door (Nest doorbell)</h2>
@@ -185,12 +185,20 @@ export function CamsSettings({ s, locked, save }: { s: HubSettingsWire; locked: 
             <p className="mt-1 text-sm text-amber-300">This camera&rsquo;s live video can&rsquo;t be shown on a TV browser. The screen still flashes when something happens.</p>
           ) : null}
           <Check label="Show the doorbell on the TV" checked={s.doorbellEnabled} disabled={locked} onChange={(v) => void save({ doorbellEnabled: v })} />
-          <Check
-            label="Keep a small live door view up all day"
-            checked={s.doorbellAlwaysOn}
-            disabled={locked || !s.doorbellEnabled}
-            onChange={(v) => void save({ doorbellAlwaysOn: v })}
-          />
+          {nest.liveVideo ? (
+            <label className="mt-3 flex items-center justify-between gap-4 text-sm">
+              <span>The corner of the TV shows</span>
+              <select
+                className={select}
+                disabled={locked || !s.doorbellEnabled}
+                value={s.doorbellAlwaysOn ? "door" : "cam"}
+                onChange={(e) => void save({ doorbellAlwaysOn: e.target.value === "door" })}
+              >
+                <option value="door">The front door (peephole)</option>
+                <option value="cam">The live cam (door pops up when needed)</option>
+              </select>
+            </label>
+          ) : null}
           <p className="mt-3 text-sm">Flash the screen and show the door big when:</p>
           {ALERTS.map(([key, label]) => (
             <Check

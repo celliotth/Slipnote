@@ -6,6 +6,8 @@ import {
   isQuietTime,
   nightClockPosition,
   pixelShiftOffset,
+  layoutDrift,
+  DRIFT_SCALE,
   sidesSwapped,
   wifiSpot,
 } from "@/lib/hub/screen-care";
@@ -90,6 +92,7 @@ interface HubData {
 }
 
 const POLL_MS = 60_000;
+const RELOAD_MS = 15 * 60_000;
 
 /** Clock parts in the household's time zone. */
 function useClock(timeZone: string | undefined) {
@@ -97,7 +100,12 @@ function useClock(timeZone: string | undefined) {
   const [now, setNow] = useState<Date | null>(null);
   useEffect(() => {
     const first = setTimeout(() => setNow(new Date()), 0);
-    const t = setInterval(() => setNow(new Date()), 10_000);
+    // Look every second but only redraw when the minute changes: the clock turns over on time
+    // without making an older Pi redraw the whole screen every second.
+    const t = setInterval(() => setNow((prev) => {
+      const next = new Date();
+      return prev && Math.floor(prev.getTime() / 60_000) === Math.floor(next.getTime() / 60_000) ? prev : next;
+    }), 1_000);
     return () => {
       clearTimeout(first);
       clearInterval(t);
@@ -361,6 +369,24 @@ export function HubScreen({ token }: { token: string | null }) {
     }
   }, [q, token]);
 
+  // A real screen starts fresh every 15 minutes, so a stuck page or browser can't stay stuck. It only
+  // reloads when SlipNote answers (never into an error page), and not while the doorbell is showing
+  // or the screen is in night mode or a photo break.
+  useEffect(() => {
+    if (!token) return;
+    const busy = () => Boolean(document.querySelector("[data-door-alert], [data-hold-reload]"));
+    const t = setInterval(() => {
+      if (busy()) return;
+      fetch(`/api/hub/data${q}`, { cache: "no-store", credentials: "include" })
+        .then((r) => {
+          // Look again: the doorbell may have rung while SlipNote answered.
+          if (r.ok && !busy()) window.location.reload();
+        })
+        .catch(() => undefined);
+    }, RELOAD_MS);
+    return () => clearInterval(t);
+  }, [q, token]);
+
   useEffect(() => {
     const first = setTimeout(() => void load(), 0);
     const t = setInterval(() => void load(), POLL_MS);
@@ -412,8 +438,14 @@ export function HubScreen({ token }: { token: string | null }) {
     const hasPhotos = s.showPhotos && data.photos.length > 0;
     const photoBreak = hasPhotos && inPhotoBreak(clock.minuteOfHour, s.photoBreakMinutes);
     const swapped = sidesSwapped(epoch, s.swapHours);
-    const shift = s.pixelShift ? pixelShiftOffset(epoch) : { x: 0, y: 0 };
-    const shiftStyle = { transform: `translate(${shift.x}px, ${shift.y}px)`, transition: "transform 2s ease-in-out" };
+    // Burn-in care: a small nudge every 3 minutes plus a bigger move every 30, with the layout a touch
+    // smaller so the moved edges stay on screen.
+    const nudge = s.pixelShift ? pixelShiftOffset(epoch) : { x: 0, y: 0 };
+    const drift = s.pixelShift ? layoutDrift(epoch) : { x: 0, y: 0 };
+    const shiftStyle = {
+      transform: `translate(calc(${nudge.x}px + ${drift.x}vmin), calc(${nudge.y}px + ${drift.y}vmin))${s.pixelShift ? ` scale(${DRIFT_SCALE})` : ""}`,
+      transition: "transform 2s ease-in-out",
+    };
 
     if (quiet) {
       if (s.quietMode === "black") return <div className="fixed inset-0 z-[1000] cursor-none bg-black" />;
@@ -914,6 +946,8 @@ export function HubScreen({ token }: { token: string | null }) {
   return (
     <>
       {content}
+      {/* Night mode and photo breaks: the timed reload waits, so a dark screen never flashes. */}
+      {tilesHidden ? <span data-hold-reload hidden /> : null}
       <CameraLayer q={q} camera={data.camera} doorbell={doorbell} size={s.cameraSize} side={tilesSide} tilesHidden={tilesHidden} />
     </>
   );

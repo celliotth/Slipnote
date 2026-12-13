@@ -6,13 +6,16 @@ import { ConnectScreen } from "@/components/hub/ConnectScreen";
 import { Copyable, Settings, Step, guideCard as card } from "@/components/hub/GuideParts";
 import { clientApi, setCsrfToken } from "@/lib/client-api";
 
-type Path = "pi" | "browser" | null;
+type Path = "pi" | "pc" | "browser" | null;
 
 export default function TvSetupPage() {
   const [isAdmin, setIsAdmin] = useState<boolean | null>(null);
   const [path, setPath] = useState<Path>(null);
   const [origin, setOrigin] = useState("");
   const [tall, setTall] = useState(true);
+  const [sleepOn, setSleepOn] = useState(true);
+  const [sleepAt, setSleepAt] = useState("00:00");
+  const [wakeAt, setWakeAt] = useState("05:30");
   const [connected, setConnected] = useState<string | null>(null);
 
   useEffect(() => {
@@ -34,6 +37,13 @@ export default function TvSetupPage() {
   // A Pi or TV can't reach "localhost": that only means "this same device".
   const localOnly = /^https?:\/\/(localhost|127\.|\[::1\])/i.test(origin);
   const piLine = `curl -fsSL ${origin}/pi | sudo bash${tall ? " -s -- --rotate 90" : ""}`;
+  // Debian comes with wget, not curl.
+  const pcArgs = [
+    ...(tall ? ["--rotate", "90"] : []),
+    ...(sleepOn && sleepAt && wakeAt && sleepAt !== wakeAt ? ["--sleep", sleepAt, "--wake", wakeAt] : []),
+  ];
+  // Linux Mint and Debian both come with wget; -nv still shows an error if the download fails.
+  const pcLine = `wget -nv -O- ${origin}/pi | sudo bash${pcArgs.length ? ` -s -- ${pcArgs.join(" ")}` : ""}`;
   const tvAddress = `${origin}/tv`;
 
   if (isAdmin === null)
@@ -82,6 +92,11 @@ export default function TvSetupPage() {
                     "pi",
                     "A Raspberry Pi behind the TV",
                     "Best for a screen that's on all day. Takes about 30 minutes, most of it waiting.",
+                  ],
+                  [
+                    "pc",
+                    "An Intel NUC or other small PC behind the TV",
+                    "Smoother than a Pi, and good for an old mini PC. Uses Linux Mint. Takes about 45 minutes, most of it waiting.",
                   ],
                   [
                     "browser",
@@ -258,6 +273,204 @@ export default function TvSetupPage() {
             </>
           ) : null}
 
+          {path === "pc" ? (
+            <>
+              <Step n={1} title="Gather what you need">
+                <ul className="list-disc space-y-1 pl-5">
+                  <li>The Intel NUC (or other small PC) and its power plug</li>
+                  <li>A USB stick, 8 GB or bigger (it gets wiped)</li>
+                  <li>A computer to prepare the USB stick</li>
+                  <li>An HDMI cable to the TV</li>
+                  <li>A USB keyboard and mouse, just for setup</li>
+                  <li>
+                    A network cable to your router is easiest. Wi-Fi works too.
+                  </li>
+                </ul>
+                <p className="text-sm text-[var(--muted)]">
+                  Everything on the PC gets erased, so copy off anything you
+                  want to keep first. Already have Linux Mint on it? Skip to
+                  step 4.
+                </p>
+              </Step>
+
+              <Step n={2} title="Make a Linux Mint USB stick">
+                <p>
+                  On your computer, download Linux Mint from{" "}
+                  <a
+                    className="text-amber-400 underline"
+                    href="https://linuxmint.com/download.php"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    linuxmint.com/download.php
+                  </a>{" "}
+                  (the <b>Cinnamon Edition</b>; the file ends in{" "}
+                  <span className="font-mono">.iso</span>).
+                </p>
+                <p>
+                  Open <b>Raspberry Pi Imager</b> (from{" "}
+                  <a
+                    className="text-amber-400 underline"
+                    href="https://www.raspberrypi.com/software/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    raspberrypi.com/software
+                  </a>
+                  ; it works for PCs too) and choose:
+                </p>
+                <Settings
+                  rows={[
+                    ["Device", "No filtering"],
+                    [
+                      "Operating system",
+                      <>
+                        <b>Use custom</b>, then the Linux Mint file you
+                        downloaded
+                      </>,
+                    ],
+                    ["Storage", "Your USB stick"],
+                  ]}
+                />
+                <p>
+                  Click <b>Next</b>, then <b>No</b> when it asks about settings,
+                  then <b>Yes</b>. Wait until it&apos;s finished.
+                </p>
+              </Step>
+
+              <Step n={3} title="Install Linux Mint on the PC">
+                <ol className="list-decimal space-y-1 pl-5">
+                  <li>
+                    Plug the PC into the TV, plug in the keyboard, mouse,
+                    network cable and the USB stick, then turn the PC on.
+                  </li>
+                  <li>
+                    Right away, tap <b>F10</b> again and again (on an Intel NUC;
+                    other PCs use F12, F11 or Esc) until a boot menu shows.
+                    Pick the USB stick, then <b>Start Linux Mint</b>.
+                  </li>
+                  <li>
+                    On the desktop that appears, double-click{" "}
+                    <b>Install Linux Mint</b> and answer with these:
+                  </li>
+                </ol>
+                <Settings
+                  rows={[
+                    ["Language and keyboard", "Yours"],
+                    ["Multimedia codecs", "Tick the box"],
+                    [
+                      "Installation type",
+                      <>
+                        <b>Erase disk and install Linux Mint</b>, then{" "}
+                        <b>Install Now</b> and <b>Continue</b>
+                      </>,
+                    ],
+                    ["Where are you?", "Your time zone"],
+                    ["Your name", "Anything"],
+                    ["Computer's name", <b key="h">slipnote-tv</b>],
+                    ["Username", <b key="u">pi</b>],
+                    [
+                      "Password",
+                      "Pick one and write it down. You'll type it in step 5.",
+                    ],
+                  ]}
+                />
+                <p>
+                  When it says the installation is complete, click{" "}
+                  <b>Restart Now</b>, take out the USB stick when it asks, and
+                  press Enter.
+                </p>
+              </Step>
+
+              <Step n={4} title="Make the PC start by itself">
+                <p>
+                  So the PC comes back on after a power cut, restart it and tap{" "}
+                  <b>F2</b> (on an Intel NUC) to open its settings. Find{" "}
+                  <b>Power</b>, then <b>After Power Failure</b>, and choose{" "}
+                  <b>Power On</b>. Press <b>F10</b> to save and leave.
+                </p>
+                <p className="text-sm text-[var(--muted)]">
+                  Plug the PC into an outlet that stays on. If the TV is on a
+                  plug-in timer, only the TV goes on the timer.
+                </p>
+              </Step>
+
+              <Step n={5} title="Type one line on the PC">
+                <p>
+                  Sign in to Linux Mint, click the menu in the bottom corner,
+                  and open <b>Terminal</b> (or press <b>Ctrl</b>+<b>Alt</b>+
+                  <b>T</b>).
+                </p>
+                <label className="flex items-center gap-3 rounded-xl border border-[var(--line)] px-3 py-2">
+                  <input
+                    type="checkbox"
+                    className="h-5 w-5 accent-amber-500"
+                    checked={tall}
+                    onChange={(e) => setTall(e.target.checked)}
+                  />
+                  <span>My TV hangs tall (turned on its side)</span>
+                </label>
+                <div className="rounded-xl border border-[var(--line)] px-3 py-2">
+                  <label className="flex items-center gap-3">
+                    <input
+                      type="checkbox"
+                      className="h-5 w-5 accent-amber-500"
+                      checked={sleepOn}
+                      onChange={(e) => setSleepOn(e.target.checked)}
+                    />
+                    <span>Sleep at night (saves power, rests the TV)</span>
+                  </label>
+                  {sleepOn ? (
+                    <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+                      Sleep at
+                      <input
+                        type="time"
+                        className="rounded-lg border border-[var(--line)] bg-[var(--background)] px-2 py-1"
+                        value={sleepAt}
+                        onChange={(e) => setSleepAt(e.target.value)}
+                      />
+                      wake at
+                      <input
+                        type="time"
+                        className="rounded-lg border border-[var(--line)] bg-[var(--background)] px-2 py-1"
+                        value={wakeAt}
+                        onChange={(e) => setWakeAt(e.target.value)}
+                      />
+                    </div>
+                  ) : null}
+                </div>
+                <p>
+                  Type this exactly in the Terminal, then press Enter (or copy
+                  it here and paste it there with <b>Ctrl</b>+<b>Shift</b>+
+                  <b>V</b>):
+                </p>
+                <Copyable text={pcLine} label="Copy" />
+                <p>
+                  It asks for your password (it doesn&apos;t show as you type;
+                  that&apos;s normal). After a few seconds it shows a big code:
+                  type it in the next step.
+                </p>
+              </Step>
+
+              <Step
+                n={6}
+                title="Type the code from the TV"
+                done={Boolean(connected)}
+              >
+                <p>Type the code the TV shows:</p>
+                <ConnectScreen big onConnected={setConnected} />
+                {connected ? (
+                  <p>
+                    Now the PC installs everything by itself, which takes 5 to
+                    15 minutes, and then restarts straight into SlipNote (the
+                    Linux Mint desktop no longer shows). You can unplug the
+                    keyboard and mouse and tuck the PC behind the TV.
+                  </p>
+                ) : null}
+              </Step>
+            </>
+          ) : null}
+
           {path === "browser" ? (
             <>
               <Step n={1} title="Open the TV's web browser">
@@ -322,6 +535,36 @@ export default function TvSetupPage() {
             </summary>
             <ul className="mt-3 list-disc space-y-2 pl-5 text-sm">
               <li>
+                <b>The PC says this needs Linux Mint or Debian:</b> it was set
+                up with another system (such as Ubuntu). Make the Linux Mint
+                stick and start again from step 2.
+              </li>
+              <li>
+                <b>The PC says it can&apos;t reach SlipNote:</b> check its
+                network cable (or its Wi-Fi in Linux Mint) and that it&apos;s on
+                the same network as SlipNote.
+              </li>
+              <li>
+                <b>Check the PC wakes up by itself:</b> plug in the keyboard,
+                press Ctrl+Alt+F2, sign in, and type{" "}
+                <span className="font-mono">sudo slipnote-tv sleep-test</span>.
+                The screen goes dark for a minute and comes back. If it
+                doesn&apos;t, press the power button, and in the PC&apos;s
+                settings (F2) turn on any &ldquo;Wake on RTC&rdquo; or
+                &ldquo;Wake system from S3&rdquo; option.
+              </li>
+              <li>
+                <b>Want the Linux Mint desktop back:</b> press Ctrl+Alt+F2,
+                sign in, and type{" "}
+                <span className="font-mono">sudo slipnote-tv desktop</span>,
+                then <span className="font-mono">sudo reboot</span>.
+              </li>
+              <li>
+                <b>The PC doesn&apos;t show a boot menu:</b> turn it off, then
+                hold the power button for 3 seconds until it beeps or a menu
+                shows, or look up your PC model&apos;s boot menu key.
+              </li>
+              <li>
                 <b>The Pi says it can&apos;t reach SlipNote:</b> the Pi must be
                 on the same Wi-Fi as SlipNote. Run the Imager step again and
                 check the Wi-Fi name and password (they&apos;re case sensitive).
@@ -350,7 +593,8 @@ export default function TvSetupPage() {
                 (<b>pi</b> and your password) and type the line from step 4 again. To turn the picture the
                 other way, use <span className="font-mono">270</span> instead
                 of <span className="font-mono">90</span>. The Pi stays
-                connected.
+                connected. On a PC, press Ctrl+Alt+F2, sign in, and type the line
+                from step 5 again.
               </li>
             </ul>
           </details>
