@@ -34,6 +34,13 @@ export const hubSettingsPatch = z
     quietStart: hm,
     quietEnd: hm,
     quietMode: z.enum(["clock", "black"]),
+    /** "" (none), "custom" (cameraUrl) or a cam id from the list. Checked in the route. */
+    cameraId: z.string().max(40),
+    cameraUrl: z.string().trim().max(500),
+    cameraSize: z.enum(["small", "medium", "large"]),
+    doorbellEnabled: z.boolean(),
+    doorbellAlwaysOn: z.boolean(),
+    doorbellAlerts: z.string().regex(/^((ring|person|motion)(,(ring|person|motion)){0,2})?$/),
   })
   .partial();
 

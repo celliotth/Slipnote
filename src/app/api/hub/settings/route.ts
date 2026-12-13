@@ -8,6 +8,8 @@ import { fetchSchoolMenu, mealViewerSchool } from "@/lib/hub/school-menu";
 import { getHubSettings, hubSettingsPatch } from "@/lib/hub/settings";
 import { listHubPhotos } from "@/lib/hub/photos";
 import { driveFolderId, listDriveFolderImages } from "@/lib/hub/drive-folder";
+import { camPreset, parseYouTubeLink } from "@/lib/hub/cams";
+import { getNest } from "@/lib/hub/nest";
 
 /** Settings for the page. The Wi-Fi password never leaves the server; the page only learns it's set. */
 function shape(s: Awaited<ReturnType<typeof getHubSettings>>) {
@@ -48,6 +50,21 @@ export async function PATCH(req: Request) {
   const data = parsed.data;
   if (data.schoolMenuUrl && !mealViewerSchool(data.schoolMenuUrl)) {
     return jsonError("That doesn't look like a MealViewer school link (schools.mealviewer.com/school/…).", 400);
+  }
+  if (data.cameraId && data.cameraId !== "custom" && !camPreset(data.cameraId)) return jsonError("Pick a cam from the list", 400);
+  if (data.cameraUrl && !parseYouTubeLink(data.cameraUrl)) {
+    return jsonError("That isn't a YouTube link SlipNote can show (a watch, youtu.be, live or channel link).", 400);
+  }
+  if (data.cameraId === "custom" || (data.cameraUrl !== undefined && !data.cameraUrl)) {
+    // "My own link" needs a link that works, whether sent now or saved before.
+    const current = await getHubSettings(auth.session.householdId);
+    if ((data.cameraId ?? current.cameraId) === "custom" && !parseYouTubeLink(data.cameraUrl ?? current.cameraUrl)) {
+      return jsonError("Paste a YouTube link for your own cam first.", 400);
+    }
+  }
+  if (data.doorbellEnabled) {
+    const nest = await getNest(auth.session.householdId);
+    if (!nest.deviceName) return jsonError("Connect the doorbell first (TV hub, Front door).", 400);
   }
   if (data.driveFolderUrl !== undefined && data.driveFolderUrl.trim()) {
     if (!driveFolderId(data.driveFolderUrl)) return jsonError("That doesn't look like a Google Drive folder link.", 400);

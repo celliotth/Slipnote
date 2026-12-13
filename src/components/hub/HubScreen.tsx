@@ -10,6 +10,7 @@ import {
   wifiSpot,
 } from "@/lib/hub/screen-care";
 import { forgetSavedScreen } from "@/lib/hub/saved-screen";
+import { CameraLayer, type HubCamera, type HubDoorbell, type TileSize } from "./CameraLayer";
 
 interface HubEvent {
   id: string;
@@ -58,7 +59,10 @@ interface HubData {
     quietStart: string;
     quietEnd: string;
     quietMode: "clock" | "black";
+    cameraSize: TileSize;
   };
+  camera: HubCamera | null;
+  doorbell: HubDoorbell | null;
   weather: {
     place: string | null;
     now: {
@@ -270,8 +274,20 @@ const WIFI_SPOTS = {
   middle: ["top-[17%] left-[3%]", "top-[27%] right-[3%]", "top-[27%] left-[3%]", "top-[17%] right-[3%]"],
 };
 
-function WifiCard({ wifi, epoch, place }: { wifi: { ssid: string; svg: string }; epoch: number; place: keyof typeof WIFI_SPOTS }) {
-  const spots = WIFI_SPOTS[place];
+function WifiCard({
+  wifi,
+  epoch,
+  place,
+  avoid,
+}: {
+  wifi: { ssid: string; svg: string };
+  epoch: number;
+  place: keyof typeof WIFI_SPOTS;
+  /** Keep off this side (the cam and door tiles are there). */
+  avoid?: "left" | "right";
+}) {
+  const clear = avoid ? WIFI_SPOTS[place].filter((spot) => !spot.includes(`${avoid}-[`)) : [];
+  const spots = clear.length ? clear : WIFI_SPOTS[place];
   return (
     <div
       className={`absolute z-20 rounded-[1.2vmin] bg-white/90 p-[0.8vmin] text-center text-stone-900 shadow-lg ${spots[wifiSpot(epoch, spots.length)]}`}
@@ -385,504 +401,520 @@ export function HubScreen({ token }: { token: string | null }) {
 
   const s = data.settings;
   const epoch = clock.now.getTime();
-  const wifiCard = (place: keyof typeof WIFI_SPOTS) => (data.wifi ? <WifiCard wifi={data.wifi} epoch={epoch} place={place} /> : null);
-  const quiet = isQuietTime(clock.minuteOfDay, s.quietStart, s.quietEnd);
-  const hasPhotos = s.showPhotos && data.photos.length > 0;
-  const photoBreak = hasPhotos && inPhotoBreak(clock.minuteOfHour, s.photoBreakMinutes);
-  const swapped = sidesSwapped(epoch, s.swapHours);
-  const shift = s.pixelShift ? pixelShiftOffset(epoch) : { x: 0, y: 0 };
-  const shiftStyle = { transform: `translate(${shift.x}px, ${shift.y}px)`, transition: "transform 2s ease-in-out" };
+  // Cam and door tiles sit in the bottom corner on the opposite side to the swapped panel.
+  const tilesSide: "left" | "right" = sidesSwapped(epoch, s.swapHours) ? "left" : "right";
+  // The settings preview (no screen token) never opens the doorbell: each view is a Google session.
+  const doorbell = token ? data.doorbell : null;
+  const hasTiles = Boolean(data.camera || (doorbell?.alwaysOn ?? false));
+  const content = (() => {
+    const wifiCard = (place: keyof typeof WIFI_SPOTS) => (data.wifi ? <WifiCard wifi={data.wifi} epoch={epoch} place={place} avoid={hasTiles ? tilesSide : undefined} /> : null);
+    const quiet = isQuietTime(clock.minuteOfDay, s.quietStart, s.quietEnd);
+    const hasPhotos = s.showPhotos && data.photos.length > 0;
+    const photoBreak = hasPhotos && inPhotoBreak(clock.minuteOfHour, s.photoBreakMinutes);
+    const swapped = sidesSwapped(epoch, s.swapHours);
+    const shift = s.pixelShift ? pixelShiftOffset(epoch) : { x: 0, y: 0 };
+    const shiftStyle = { transform: `translate(${shift.x}px, ${shift.y}px)`, transition: "transform 2s ease-in-out" };
 
-  if (quiet) {
-    if (s.quietMode === "black") return <div className="fixed inset-0 z-[1000] cursor-none bg-black" />;
-    const pos = nightClockPosition(epoch);
-    return (
-      <div className="fixed inset-0 z-[1000] cursor-none bg-black">
-        <div className="absolute text-stone-600" style={{ left: `${pos.left}%`, top: `${pos.top}%` }}>
-          <p className="text-[3vw] font-extralight tabular-nums">{clock.time}</p>
+    if (quiet) {
+      if (s.quietMode === "black") return <div className="fixed inset-0 z-[1000] cursor-none bg-black" />;
+      const pos = nightClockPosition(epoch);
+      return (
+        <div className="fixed inset-0 z-[1000] cursor-none bg-black">
+          <div className="absolute text-stone-600" style={{ left: `${pos.left}%`, top: `${pos.top}%` }}>
+            <p className="text-[3vw] font-extralight tabular-nums">{clock.time}</p>
+          </div>
         </div>
+      );
+    }
+
+    const days = data.calendar?.days ?? [];
+    const today = days[0];
+    // Today's events still to come (and all-day ones). Finished ones drop off; the week strip shows later days.
+    const todayLeft = (today?.events ?? []).filter((e) => e.allDay || new Date(e.endAt).getTime() > epoch);
+    const week = days.slice(1);
+    const forecastFor = (date: string) => data.weather?.days.find((d) => d.date === date);
+
+    const clockBlock = (
+      <div>
+        <p className="text-[7vw] font-extralight leading-none tracking-tight tabular-nums">
+          {clock.time}
+          <span className="ml-[0.5vw] text-[2vw] font-light text-stone-400">{clock.ampm}</span>
+        </p>
+        <p className="mt-[0.6vw] text-[1.7vw] font-light text-stone-300">{clock.date}</p>
       </div>
     );
-  }
 
-  const days = data.calendar?.days ?? [];
-  const today = days[0];
-  // Today's events still to come (and all-day ones). Finished ones drop off; the week strip shows later days.
-  const todayLeft = (today?.events ?? []).filter((e) => e.allDay || new Date(e.endAt).getTime() > epoch);
-  const week = days.slice(1);
-  const forecastFor = (date: string) => data.weather?.days.find((d) => d.date === date);
-
-  const clockBlock = (
-    <div>
-      <p className="text-[7vw] font-extralight leading-none tracking-tight tabular-nums">
-        {clock.time}
-        <span className="ml-[0.5vw] text-[2vw] font-light text-stone-400">{clock.ampm}</span>
-      </p>
-      <p className="mt-[0.6vw] text-[1.7vw] font-light text-stone-300">{clock.date}</p>
-    </div>
-  );
-
-  const weatherBlock = data.weather ? (
-    <div className="text-right">
-      <p className="text-[4.2vw] font-extralight leading-none">
-        <span className="mr-[0.6vw] align-middle text-[3.2vw]">{data.weather.now.icon}</span>
-        {data.weather.now.tempF}°
-      </p>
-      <p className="mt-[0.4vw] text-[1.15vw] text-stone-300">
-        {data.weather.now.label} · H {data.weather.today.highF}° L {data.weather.today.lowF}°
-        {data.weather.today.rainChance != null && data.weather.today.rainChance >= 20 ? ` · ${data.weather.today.rainChance}% rain` : ""}
-      </p>
-      <div className="mt-[0.6vw] flex justify-end gap-[1.2vw] text-[0.95vw] text-stone-400">
-        {data.weather.hours.map((h) => (
-          <span key={h.time} className="text-center">
-            <span className="block">{Number(h.time.slice(11, 13)) % 12 || 12}{Number(h.time.slice(11, 13)) < 12 ? "a" : "p"}</span>
-            <span className="block text-[1.2vw]">{h.icon}</span>
-            <span className="block text-stone-200">{h.tempF}°</span>
-          </span>
-        ))}
-      </div>
-    </div>
-  ) : data.weatherMissing ? (
-    <p className="max-w-[14vw] text-right text-[0.9vw] text-stone-500">Add your address in Settings to see the weather.</p>
-  ) : null;
-
-  const agenda = s.showCalendar ? (
-    <section className="min-h-0 flex-1 overflow-hidden">
-      <h2 className="mb-[0.6vw] text-[1vw] font-medium uppercase tracking-[0.2em] text-amber-400/90">Today</h2>
-      {todayLeft.length === 0 ? (
-        <p className="text-[1.3vw] text-stone-400">{today?.events.length ? "That's everything for today." : "Nothing on the calendar today."}</p>
-      ) : (
-        <ul className="space-y-[0.8vw]">
-          {todayLeft.slice(0, 5).map((ev) => (
-            <EventLine key={ev.id} ev={ev} big />
+    const weatherBlock = data.weather ? (
+      <div className="text-right">
+        <p className="text-[4.2vw] font-extralight leading-none">
+          <span className="mr-[0.6vw] align-middle text-[3.2vw]">{data.weather.now.icon}</span>
+          {data.weather.now.tempF}°
+        </p>
+        <p className="mt-[0.4vw] text-[1.15vw] text-stone-300">
+          {data.weather.now.label} · H {data.weather.today.highF}° L {data.weather.today.lowF}°
+          {data.weather.today.rainChance != null && data.weather.today.rainChance >= 20 ? ` · ${data.weather.today.rainChance}% rain` : ""}
+        </p>
+        <div className="mt-[0.6vw] flex justify-end gap-[1.2vw] text-[0.95vw] text-stone-400">
+          {data.weather.hours.map((h) => (
+            <span key={h.time} className="text-center">
+              <span className="block">{Number(h.time.slice(11, 13)) % 12 || 12}{Number(h.time.slice(11, 13)) < 12 ? "a" : "p"}</span>
+              <span className="block text-[1.2vw]">{h.icon}</span>
+              <span className="block text-stone-200">{h.tempF}°</span>
+            </span>
           ))}
-          {todayLeft.length > 5 ? <li className="text-[1vw] text-stone-500">+{todayLeft.length - 5} more today</li> : null}
-        </ul>
-      )}
-    </section>
-  ) : null;
+        </div>
+      </div>
+    ) : data.weatherMissing ? (
+      <p className="max-w-[14vw] text-right text-[0.9vw] text-stone-500">Add your address in Settings to see the weather.</p>
+    ) : null;
 
-  const lists =
-    (s.showTodos && data.todos.length > 0) || (s.showChores && data.chores.length > 0) ? (
-      <section className="grid shrink-0 grid-cols-2 gap-[1.5vw] border-t border-white/10 pt-[1vw] text-[1.05vw]">
-        {s.showTodos && data.todos.length > 0 ? (
-          <div className="min-w-0">
-            <h2 className="mb-[0.4vw] text-[0.9vw] font-medium uppercase tracking-[0.2em] text-stone-500">To do</h2>
-            <ul className="space-y-[0.25vw]">
-              {data.todos.slice(0, 5).map((t) => (
-                <li key={t.id} className={`truncate ${t.overdue ? "text-rose-300" : ""}`}>
-                  ○ {t.title}
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-        {s.showChores && data.chores.length > 0 ? (
-          <div className="min-w-0">
-            <h2 className="mb-[0.4vw] text-[0.9vw] font-medium uppercase tracking-[0.2em] text-stone-500">Chores</h2>
-            <ul className="space-y-[0.25vw]">
-              {data.chores.flatMap((k) =>
-                k.chores.slice(0, 3).map((c) => (
-                  <li key={c.id} className={`truncate ${c.done ? "text-stone-500 line-through" : ""}`}>
-                    {c.done ? "✓" : "○"} {k.name}: {c.title}
-                  </li>
-                )),
-              ).slice(0, 5)}
-            </ul>
-          </div>
-        ) : null}
+    const agenda = s.showCalendar ? (
+      <section className="min-h-0 flex-1 overflow-hidden">
+        <h2 className="mb-[0.6vw] text-[1vw] font-medium uppercase tracking-[0.2em] text-amber-400/90">Today</h2>
+        {todayLeft.length === 0 ? (
+          <p className="text-[1.3vw] text-stone-400">{today?.events.length ? "That's everything for today." : "Nothing on the calendar today."}</p>
+        ) : (
+          <ul className="space-y-[0.8vw]">
+            {todayLeft.slice(0, 5).map((ev) => (
+              <EventLine key={ev.id} ev={ev} big />
+            ))}
+            {todayLeft.length > 5 ? <li className="text-[1vw] text-stone-500">+{todayLeft.length - 5} more today</li> : null}
+          </ul>
+        )}
       </section>
     ) : null;
 
-  const infoPanel = (
-    <div className="flex h-full min-w-0 flex-col gap-[1.6vw] p-[2vw]">
-      <div className="flex items-start justify-between gap-[2vw]">
-        {clockBlock}
-        {s.showWeather ? weatherBlock : null}
-      </div>
-      {agenda}
-      {lists}
-    </div>
-  );
-
-  const weekStrip =
-    s.showCalendar && week.length > 0 ? (
-      <div className="grid h-full gap-px bg-white/10" style={{ gridTemplateColumns: `repeat(${week.length}, minmax(0, 1fr))` }}>
-        {week.map((d) => {
-          const f = forecastFor(d.date);
-          return (
-            <div key={d.date} className="min-w-0 overflow-hidden bg-[#0b0a09] px-[0.8vw] py-[0.7vw]">
-              <div className="mb-[0.4vw] flex items-baseline justify-between gap-[0.4vw]">
-                <span className="truncate text-[1.05vw] font-medium text-stone-200">{d.label}</span>
-                {f ? (
-                  <span className="shrink-0 text-[0.9vw] text-stone-400">
-                    {f.icon} {f.highF}°/{f.lowF}°
-                  </span>
-                ) : null}
-              </div>
-              <DayExtras d={d} wide />
-              <ul className="space-y-[0.45vw]">
-                {d.events.slice(0, 4).map((ev) => (
-                  <EventLine key={ev.id} ev={ev} />
+    const lists =
+      (s.showTodos && data.todos.length > 0) || (s.showChores && data.chores.length > 0) ? (
+        <section className="grid shrink-0 grid-cols-2 gap-[1.5vw] border-t border-white/10 pt-[1vw] text-[1.05vw]">
+          {s.showTodos && data.todos.length > 0 ? (
+            <div className="min-w-0">
+              <h2 className="mb-[0.4vw] text-[0.9vw] font-medium uppercase tracking-[0.2em] text-stone-500">To do</h2>
+              <ul className="space-y-[0.25vw]">
+                {data.todos.slice(0, 5).map((t) => (
+                  <li key={t.id} className={`truncate ${t.overdue ? "text-rose-300" : ""}`}>
+                    ○ {t.title}
+                  </li>
                 ))}
-                {d.events.length > 4 ? <li className="text-[0.85vw] text-stone-500">+{d.events.length - 4} more</li> : null}
               </ul>
             </div>
-          );
-        })}
-      </div>
-    ) : null;
+          ) : null}
+          {s.showChores && data.chores.length > 0 ? (
+            <div className="min-w-0">
+              <h2 className="mb-[0.4vw] text-[0.9vw] font-medium uppercase tracking-[0.2em] text-stone-500">Chores</h2>
+              <ul className="space-y-[0.25vw]">
+                {data.chores.flatMap((k) =>
+                  k.chores.slice(0, 3).map((c) => (
+                    <li key={c.id} className={`truncate ${c.done ? "text-stone-500 line-through" : ""}`}>
+                      {c.done ? "✓" : "○"} {k.name}: {c.title}
+                    </li>
+                  )),
+                ).slice(0, 5)}
+              </ul>
+            </div>
+          ) : null}
+        </section>
+      ) : null;
 
-  if (photoBreak) {
-    return (
-      <div className="fixed inset-0 z-[1000] cursor-none bg-black text-stone-100">
-        <Slideshow photos={data.photos} seconds={s.photoSeconds} fit={s.photoFit} photoUrl={photoUrl} />
-        <div className="absolute bottom-[3vw] right-[3vw] text-right [text-shadow:0_2px_12px_rgba(0,0,0,0.8)]" style={shiftStyle}>
-          <p className="text-[4vw] font-extralight leading-none tabular-nums">{clock.time}</p>
-          <p className="text-[1.3vw] font-light">{clock.date}</p>
+    const infoPanel = (
+      <div className="flex h-full min-w-0 flex-col gap-[1.6vw] p-[2vw]">
+        <div className="flex items-start justify-between gap-[2vw]">
+          {clockBlock}
+          {s.showWeather ? weatherBlock : null}
         </div>
+        {agenda}
+        {lists}
       </div>
     );
-  }
 
-  const portrait = s.layout === "portrait" || (s.layout === "auto" && screenIsPortrait);
-  if (portrait) {
-    const weeks: HubDay[][] = [];
-    const monthDays = data.month?.days ?? [];
-    for (let i = 0; i < monthDays.length; i += 7) weeks.push(monthDays.slice(i, i + 7));
-    const checklist = [
-      ...(s.showShopping ? data.shopping.map((t) => ({ key: t.id, text: t.title, done: false, warn: false })) : []),
-      ...(s.showTodos ? data.todos.map((t) => ({ key: t.id, text: t.title, done: false, warn: t.overdue })) : []),
-      ...(s.showChores
-        ? data.chores.flatMap((k) => k.chores.map((c) => ({ key: c.id, text: `${k.name}: ${c.title}`, done: c.done, warn: false })))
-        : []),
-    ].slice(0, 6);
-    const w = s.showWeather ? data.weather : null;
-    const hm = (iso: string | null) => {
-      if (!iso) return null;
-      const h = Number(iso.slice(11, 13));
-      return `${h % 12 || 12}:${iso.slice(14, 16)}${h < 12 ? "am" : "pm"}`;
-    };
-    const shadow = "[text-shadow:0_1px_8px_rgba(0,0,0,0.85)]";
-    // Burn-in: the clock and weather trade corners every few hours instead of moving the whole panel.
-    const flip = swapped ? "flex-row-reverse" : "flex-row";
-
-    const upcoming = (data.calendar?.days ?? []).map((d) => ({
-      ...d,
-      events: d.isToday ? d.events.filter((e) => e.allDay || new Date(e.endAt).getTime() > epoch) : d.events,
-    }));
-    const dayTitle = (d: HubDay) =>
-      d.isToday || d.label === "Tomorrow"
-        ? d.label
-        : `${d.label}, ${MONTHS[Number(d.date.slice(5, 7)) - 1]} ${d.dayOfMonth}`;
-    const forecast = (date: string) => w?.days.find((x) => x.date === date);
-    const previewBadge = !token ? (
-      <p className="absolute left-1/2 top-[1vw] z-10 -translate-x-1/2 rounded-full bg-amber-500/90 px-[2vw] py-[0.4vw] text-[1.8vw] font-medium text-stone-950">
-        Preview. Add your TV in Settings, TV hub.
-      </p>
-    ) : null;
-    const errorLine = error ? <p className="absolute bottom-[1vw] left-1/2 -translate-x-1/2 text-[1.6vw] text-rose-300/80">{error}</p> : null;
-
-    if (s.style === "agenda") {
-      // Big print for reading across the room: photo with clock, then days as a list.
-      let shown = 0;
-      const budget = 16;
-      return (
-        <div className="fixed inset-0 z-[1000] cursor-none overflow-hidden bg-[#0d0c0b] text-stone-100 select-none">
-          <div className={`absolute inset-0 flex ${swapped ? "flex-col-reverse" : "flex-col"}`} style={shiftStyle}>
-            <div className="relative h-[34%] shrink-0 overflow-hidden bg-[#1c1916]">
-              {hasPhotos ? <Slideshow photos={data.photos} seconds={s.photoSeconds} fit={s.photoFit} photoUrl={photoUrl} /> : null}
-              <div className="absolute inset-x-0 bottom-0 h-[60%] bg-gradient-to-t from-black/80 to-transparent" />
-              <div className={`absolute bottom-[2.5vw] left-[4vw] ${shadow}`}>
-                <p className="text-[15vw] font-extralight leading-none tracking-tight tabular-nums">
-                  {clock.time}
-                  <span className="ml-[1vw] text-[4vw] font-light text-stone-300">{clock.ampm}</span>
-                </p>
-                <p className="mt-[0.6vw] text-[3.8vw] font-light">{clock.date}</p>
-              </div>
-            </div>
-            {w ? (
-              <div className="flex shrink-0 items-center justify-between border-b border-white/10 px-[4vw] py-[2vw]">
-                <div className="flex items-center gap-[2vw]">
-                  <span className="text-[8vw] leading-none">{w.now.icon}</span>
-                  <div>
-                    <p className="text-[7vw] font-light leading-none">{w.now.tempF}°</p>
-                    <p className="text-[2.4vw] text-stone-400">
-                      {w.now.label}
-                      {w.now.feelsLikeF != null ? ` · feels ${w.now.feelsLikeF}°` : ""}
-                    </p>
-                  </div>
+    const weekStrip =
+      s.showCalendar && week.length > 0 ? (
+        <div className="grid h-full gap-px bg-white/10" style={{ gridTemplateColumns: `repeat(${week.length}, minmax(0, 1fr))` }}>
+          {week.map((d) => {
+            const f = forecastFor(d.date);
+            return (
+              <div key={d.date} className="min-w-0 overflow-hidden bg-[#0b0a09] px-[0.8vw] py-[0.7vw]">
+                <div className="mb-[0.4vw] flex items-baseline justify-between gap-[0.4vw]">
+                  <span className="truncate text-[1.05vw] font-medium text-stone-200">{d.label}</span>
+                  {f ? (
+                    <span className="shrink-0 text-[0.9vw] text-stone-400">
+                      {f.icon} {f.highF}°/{f.lowF}°
+                    </span>
+                  ) : null}
                 </div>
-                <div className="flex gap-[3.5vw] text-center">
-                  {w.days.slice(1, 5).map((d) => (
-                    <div key={d.date}>
-                      <p className="text-[2.3vw] text-stone-400">{WEEKDAYS[new Date(`${d.date}T12:00:00`).getDay()]}</p>
-                      <p className="text-[4.2vw] leading-tight">{d.icon}</p>
-                      <p className="text-[2.4vw]">
-                        {d.highF}° <span className="text-stone-500">{d.lowF}°</span>
+                <DayExtras d={d} wide />
+                <ul className="space-y-[0.45vw]">
+                  {d.events.slice(0, 4).map((ev) => (
+                    <EventLine key={ev.id} ev={ev} />
+                  ))}
+                  {d.events.length > 4 ? <li className="text-[0.85vw] text-stone-500">+{d.events.length - 4} more</li> : null}
+                </ul>
+              </div>
+            );
+          })}
+        </div>
+      ) : null;
+
+    if (photoBreak) {
+      return (
+        <div className="fixed inset-0 z-[1000] cursor-none bg-black text-stone-100">
+          <Slideshow photos={data.photos} seconds={s.photoSeconds} fit={s.photoFit} photoUrl={photoUrl} />
+          <div className="absolute bottom-[3vw] right-[3vw] text-right [text-shadow:0_2px_12px_rgba(0,0,0,0.8)]" style={shiftStyle}>
+            <p className="text-[4vw] font-extralight leading-none tabular-nums">{clock.time}</p>
+            <p className="text-[1.3vw] font-light">{clock.date}</p>
+          </div>
+        </div>
+      );
+    }
+
+    const portrait = s.layout === "portrait" || (s.layout === "auto" && screenIsPortrait);
+    if (portrait) {
+      const weeks: HubDay[][] = [];
+      const monthDays = data.month?.days ?? [];
+      for (let i = 0; i < monthDays.length; i += 7) weeks.push(monthDays.slice(i, i + 7));
+      const checklist = [
+        ...(s.showShopping ? data.shopping.map((t) => ({ key: t.id, text: t.title, done: false, warn: false })) : []),
+        ...(s.showTodos ? data.todos.map((t) => ({ key: t.id, text: t.title, done: false, warn: t.overdue })) : []),
+        ...(s.showChores
+          ? data.chores.flatMap((k) => k.chores.map((c) => ({ key: c.id, text: `${k.name}: ${c.title}`, done: c.done, warn: false })))
+          : []),
+      ].slice(0, 6);
+      const w = s.showWeather ? data.weather : null;
+      const hm = (iso: string | null) => {
+        if (!iso) return null;
+        const h = Number(iso.slice(11, 13));
+        return `${h % 12 || 12}:${iso.slice(14, 16)}${h < 12 ? "am" : "pm"}`;
+      };
+      const shadow = "[text-shadow:0_1px_8px_rgba(0,0,0,0.85)]";
+      // Burn-in: the clock and weather trade corners every few hours instead of moving the whole panel.
+      const flip = swapped ? "flex-row-reverse" : "flex-row";
+
+      const upcoming = (data.calendar?.days ?? []).map((d) => ({
+        ...d,
+        events: d.isToday ? d.events.filter((e) => e.allDay || new Date(e.endAt).getTime() > epoch) : d.events,
+      }));
+      const dayTitle = (d: HubDay) =>
+        d.isToday || d.label === "Tomorrow"
+          ? d.label
+          : `${d.label}, ${MONTHS[Number(d.date.slice(5, 7)) - 1]} ${d.dayOfMonth}`;
+      const forecast = (date: string) => w?.days.find((x) => x.date === date);
+      const previewBadge = !token ? (
+        <p className="absolute left-1/2 top-[1vw] z-10 -translate-x-1/2 rounded-full bg-amber-500/90 px-[2vw] py-[0.4vw] text-[1.8vw] font-medium text-stone-950">
+          Preview. Add your TV in Settings, TV hub.
+        </p>
+      ) : null;
+      const errorLine = error ? <p className="absolute bottom-[1vw] left-1/2 -translate-x-1/2 text-[1.6vw] text-rose-300/80">{error}</p> : null;
+
+      if (s.style === "agenda") {
+        // Big print for reading across the room: photo with clock, then days as a list.
+        let shown = 0;
+        const budget = 16;
+        return (
+          <div className="fixed inset-0 z-[1000] cursor-none overflow-hidden bg-[#0d0c0b] text-stone-100 select-none">
+            <div className={`absolute inset-0 flex ${swapped ? "flex-col-reverse" : "flex-col"}`} style={shiftStyle}>
+              <div className="relative h-[34%] shrink-0 overflow-hidden bg-[#1c1916]">
+                {hasPhotos ? <Slideshow photos={data.photos} seconds={s.photoSeconds} fit={s.photoFit} photoUrl={photoUrl} /> : null}
+                <div className="absolute inset-x-0 bottom-0 h-[60%] bg-gradient-to-t from-black/80 to-transparent" />
+                <div className={`absolute bottom-[2.5vw] left-[4vw] ${shadow}`}>
+                  <p className="text-[15vw] font-extralight leading-none tracking-tight tabular-nums">
+                    {clock.time}
+                    <span className="ml-[1vw] text-[4vw] font-light text-stone-300">{clock.ampm}</span>
+                  </p>
+                  <p className="mt-[0.6vw] text-[3.8vw] font-light">{clock.date}</p>
+                </div>
+              </div>
+              {w ? (
+                <div className="flex shrink-0 items-center justify-between border-b border-white/10 px-[4vw] py-[2vw]">
+                  <div className="flex items-center gap-[2vw]">
+                    <span className="text-[8vw] leading-none">{w.now.icon}</span>
+                    <div>
+                      <p className="text-[7vw] font-light leading-none">{w.now.tempF}°</p>
+                      <p className="text-[2.4vw] text-stone-400">
+                        {w.now.label}
+                        {w.now.feelsLikeF != null ? ` · feels ${w.now.feelsLikeF}°` : ""}
                       </p>
                     </div>
+                  </div>
+                  <div className="flex gap-[3.5vw] text-center">
+                    {w.days.slice(1, 5).map((d) => (
+                      <div key={d.date}>
+                        <p className="text-[2.3vw] text-stone-400">{WEEKDAYS[new Date(`${d.date}T12:00:00`).getDay()]}</p>
+                        <p className="text-[4.2vw] leading-tight">{d.icon}</p>
+                        <p className="text-[2.4vw]">
+                          {d.highF}° <span className="text-stone-500">{d.lowF}°</span>
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+              <div className="min-h-0 flex-1 overflow-hidden px-[4vw] pt-[2.5vw] [mask-image:linear-gradient(to_bottom,black_88%,transparent)]">
+                {s.showCalendar
+                  ? upcoming.map((d) => {
+                      if (shown >= budget) return null;
+                      const list = d.events.slice(0, Math.max(0, budget - shown));
+                      shown += list.length + 1;
+                      const extras = Boolean(d.school || d.schoolMeals.length || d.dinner);
+                      if (!list.length && !d.isToday && !extras) return null;
+                      const f = forecast(d.date);
+                      return (
+                        <section key={d.date} className="mb-[2.4vw]">
+                          <h2 className="mb-[1vw] flex items-baseline justify-between text-[2.6vw] font-semibold uppercase tracking-[0.12em] text-amber-400">
+                            <span>{dayTitle(d)}</span>
+                            {f && !d.isToday ? (
+                              <span className="text-[2.2vw] font-normal normal-case tracking-normal text-stone-500">
+                                {f.icon} {f.highF}°/{f.lowF}°
+                              </span>
+                            ) : null}
+                          </h2>
+                          <DayExtras d={d} big />
+                          {list.length ? (
+                            <ul className="space-y-[1.1vw]">
+                              {list.map((ev) => (
+                                <li key={ev.id} className="flex items-baseline gap-[2vw]">
+                                  <span className="h-[2vw] w-[2vw] shrink-0 rounded-full" style={{ background: ev.color }} />
+                                  <span className="w-[15vw] shrink-0 text-[2.8vw] tabular-nums text-stone-400">
+                                    {ev.allDay ? "All day" : ev.shortTime}
+                                  </span>
+                                  <span className="min-w-0 truncate text-[3.4vw]">{ev.title}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          ) : (
+                            d.isToday ? <p className="text-[2.8vw] text-stone-500">Nothing else today</p> : null
+                          )}
+                        </section>
+                      );
+                    })
+                  : null}
+              </div>
+              {checklist.length ? (
+                <div className="grid shrink-0 grid-cols-2 gap-x-[4vw] gap-y-[0.8vw] border-t border-white/10 px-[4vw] py-[2vw] text-[2.6vw]">
+                  {checklist.map((c) => (
+                    <span key={c.key} className={`truncate ${c.done ? "text-stone-500 line-through" : c.warn ? "text-rose-300" : ""}`}>
+                      {c.done ? "☑" : "☐"} {c.text}
+                    </span>
                   ))}
                 </div>
+              ) : null}
+            </div>
+            {wifiCard("top")}
+          {previewBadge}
+            {errorLine}
+          </div>
+        );
+      }
+
+      if (s.style === "frame") {
+        // Photo first: the whole screen is the photo, with one solid card of what matters.
+        const next = upcoming.flatMap((d) => d.events.map((e) => ({ ...e, day: dayTitle(d) }))).slice(0, 6);
+        return (
+          <div className="fixed inset-0 z-[1000] cursor-none overflow-hidden bg-black text-stone-100 select-none">
+            <Slideshow photos={data.photos} seconds={s.photoSeconds} fit={s.photoFit} photoUrl={photoUrl} />
+            <div className="absolute inset-0 bg-gradient-to-b from-black/50 via-transparent to-black/30" />
+            <div className="absolute inset-0" style={shiftStyle}>
+              <div className={`absolute left-[5vw] right-[5vw] top-[4vw] flex items-start justify-between ${flip} ${shadow}`}>
+                <div>
+                  <p className="text-[17vw] font-extralight leading-none tracking-tight tabular-nums">{clock.time}</p>
+                  <p className="text-[4vw] font-light">{clock.date}</p>
+                </div>
+                {w ? (
+                  <p className="text-right text-[8vw] font-extralight leading-none">
+                    {w.now.icon} {w.now.tempF}°
+                    <span className="block text-[2.6vw] font-normal text-stone-200">
+                      H {w.today.highF}° · L {w.today.lowF}°
+                    </span>
+                  </p>
+                ) : null}
               </div>
-            ) : null}
-            <div className="min-h-0 flex-1 overflow-hidden px-[4vw] pt-[2.5vw] [mask-image:linear-gradient(to_bottom,black_88%,transparent)]">
-              {s.showCalendar
-                ? upcoming.map((d) => {
-                    if (shown >= budget) return null;
-                    const list = d.events.slice(0, Math.max(0, budget - shown));
-                    shown += list.length + 1;
-                    const extras = Boolean(d.school || d.schoolMeals.length || d.dinner);
-                    if (!list.length && !d.isToday && !extras) return null;
-                    const f = forecast(d.date);
-                    return (
-                      <section key={d.date} className="mb-[2.4vw]">
-                        <h2 className="mb-[1vw] flex items-baseline justify-between text-[2.6vw] font-semibold uppercase tracking-[0.12em] text-amber-400">
-                          <span>{dayTitle(d)}</span>
-                          {f && !d.isToday ? (
-                            <span className="text-[2.2vw] font-normal normal-case tracking-normal text-stone-500">
-                              {f.icon} {f.highF}°/{f.lowF}°
-                            </span>
-                          ) : null}
-                        </h2>
-                        <DayExtras d={d} big />
-                        {list.length ? (
-                          <ul className="space-y-[1.1vw]">
-                            {list.map((ev) => (
-                              <li key={ev.id} className="flex items-baseline gap-[2vw]">
-                                <span className="h-[2vw] w-[2vw] shrink-0 rounded-full" style={{ background: ev.color }} />
-                                <span className="w-[15vw] shrink-0 text-[2.8vw] tabular-nums text-stone-400">
-                                  {ev.allDay ? "All day" : ev.shortTime}
+              <div className={`absolute inset-x-[4vw] ${swapped ? "top-[30vw]" : "bottom-[4vw]"} rounded-[3vw] bg-black/75 px-[4vw] py-[3.5vw]`}>
+                {s.showCalendar ? (
+                  <ul className="space-y-[1.6vw]">
+                    {next.map((ev, i) => (
+                      <li key={ev.id} className="flex items-center gap-[2.5vw]">
+                        <span className="h-[5vw] w-[0.8vw] shrink-0 rounded-full" style={{ background: ev.color }} />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[3.6vw]">{ev.title}</span>
+                          <span className="block text-[2.4vw] text-stone-400">
+                            {next[i - 1]?.day === ev.day && i > 0 ? "" : `${ev.day} · `}
+                            {ev.allDay ? "All day" : ev.timeLabel}
+                          </span>
+                        </span>
+                      </li>
+                    ))}
+                    {next.length === 0 ? <li className="text-[3vw] text-stone-400">Nothing coming up</li> : null}
+                  </ul>
+                ) : null}
+                {w ? (
+                  <div className="mt-[3vw] flex justify-between border-t border-white/15 pt-[2.5vw] text-center">
+                    {w.days.slice(0, 5).map((d, i) => (
+                      <div key={d.date}>
+                        <p className="text-[2.3vw] text-stone-400">{i === 0 ? "Today" : WEEKDAYS[new Date(`${d.date}T12:00:00`).getDay()]}</p>
+                        <p className="text-[4.4vw] leading-tight">{d.icon}</p>
+                        <p className="text-[2.4vw]">
+                          {d.highF}° <span className="text-stone-500">{d.lowF}°</span>
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+                {checklist.length ? (
+                  <p className="mt-[2.5vw] border-t border-white/15 pt-[2vw] text-[2.5vw] text-stone-300">
+                    {checklist.map((c) => `${c.done ? "☑" : "☐"} ${c.text}`).join("    ")}
+                  </p>
+                ) : null}
+              </div>
+            </div>
+            {wifiCard(swapped ? "top" : "middle")}
+          {previewBadge}
+            {errorLine}
+          </div>
+        );
+      }
+
+
+      // Month grid floating over a full-screen photo. Solid translucent panels, no blur: cheap on an older Pi.
+      const todayKey = monthDays.find((d) => d.isToday)?.date;
+      return (
+        <div className="fixed inset-0 z-[1000] cursor-none overflow-hidden bg-black text-stone-100 select-none">
+          {hasPhotos ? <Slideshow photos={data.photos} seconds={s.photoSeconds} fit={s.photoFit} photoUrl={photoUrl} /> : null}
+          <div className="absolute inset-0 bg-gradient-to-b from-black/45 via-black/10 to-black/40" />
+          <div className="absolute inset-0 flex flex-col" style={shiftStyle}>
+            <div className={`flex shrink-0 items-start justify-between px-[4vw] pb-[3vw] pt-[3.5vw] ${flip} ${shadow}`}>
+              <div className={swapped ? "text-right" : ""}>
+                <p className="text-[12vw] font-extralight leading-none tracking-tight tabular-nums">
+                  {clock.time}
+                  <span className="ml-[1vw] text-[3.4vw] font-light text-stone-200">{clock.ampm}</span>
+                </p>
+                <p className="mt-[0.8vw] text-[3.6vw] font-light">{clock.date}</p>
+              </div>
+              {w ? (
+                <div className={swapped ? "text-left" : "text-right"}>
+                  <p className="text-[10vw] font-extralight leading-none">
+                    <span className="mr-[1.2vw] align-top text-[7vw]">{w.now.icon}</span>
+                    {w.now.tempF}°
+                  </p>
+                  <p className="mt-[0.8vw] text-[2.6vw] text-stone-100">
+                    {w.now.label}
+                    {w.now.feelsLikeF != null ? ` · Feels like ${w.now.feelsLikeF}°` : ""}
+                  </p>
+                  <p className="mt-[0.3vw] text-[2.2vw] text-stone-300">
+                    {[
+                      `H ${w.today.highF}° L ${w.today.lowF}°`,
+                      w.now.windMph != null ? `${w.now.windMph} mph ${w.now.windDir ?? ""}`.trim() : null,
+                      w.now.humidity != null ? `${w.now.humidity}% humidity` : null,
+                      hm(w.today.sunset) ? `Sunset ${hm(w.today.sunset)}` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                </div>
+              ) : data.weatherMissing ? (
+                <p className="max-w-[30vw] text-right text-[2vw] text-stone-300">Add your address in SlipNote Settings for the weather.</p>
+              ) : null}
+            </div>
+
+            {s.showCalendar ? (
+              <div className="mx-[2.5vw] mb-[2.5vw] flex min-h-0 flex-1 flex-col overflow-hidden rounded-[2vw] bg-[#0c0b0a]/60">
+                <div className="grid shrink-0 grid-cols-7 border-b border-white/10 px-[1vw] py-[1.2vw] text-center text-[1.9vw] font-medium uppercase tracking-[0.18em] text-stone-400">
+                  {WEEKDAYS.map((d, i) => (
+                    <span key={d} className={weeks[0]?.[i]?.date === todayKey ? "text-amber-400" : ""}>
+                      {d}
+                    </span>
+                  ))}
+                </div>
+                {weeks.map((week, wi) => (
+                  <div key={week[0]!.date} className={`grid min-h-0 flex-1 grid-cols-7 px-[1vw] ${wi > 0 ? "border-t border-white/10" : ""}`}>
+                    {week.map((d, di) => {
+                      const showMonth = (wi === 0 && di === 0) || d.dayOfMonth === 1;
+                      const f = forecast(d.date);
+                      return (
+                        <div
+                          key={d.date}
+                          className={`min-w-0 overflow-hidden px-[0.6vw] pt-[1vw] ${d.isPast ? "opacity-40" : ""} ${di > 0 ? "border-l border-white/5" : ""} ${
+                            d.isToday ? "rounded-[1vw] bg-white/[0.06]" : ""
+                          }`}
+                        >
+                          <div className="mb-[0.8vw] flex items-center justify-between gap-[0.4vw]">
+                            {d.isToday ? (
+                              <span className="inline-flex h-[3.6vw] min-w-[3.6vw] items-center justify-center rounded-full bg-amber-500 px-[0.5vw] text-[2.2vw] font-semibold text-stone-950">
+                                {d.dayOfMonth}
+                              </span>
+                            ) : (
+                              <span className="text-[2.2vw] font-semibold leading-[3.6vw]">
+                                {showMonth ? `${MONTHS[Number(d.date.slice(5, 7)) - 1]} ${d.dayOfMonth}` : d.dayOfMonth}
+                              </span>
+                            )}
+                            {f && !d.isPast ? (
+                              <span className="shrink-0 text-right leading-none">
+                                <span className="block text-[2.4vw]">{f.icon}</span>
+                                <span className="block text-[1.5vw] text-stone-300">
+                                  {f.highF}°<span className="text-stone-500">/{f.lowF}°</span>
                                 </span>
-                                <span className="min-w-0 truncate text-[3.4vw]">{ev.title}</span>
+                              </span>
+                            ) : null}
+                          </div>
+                          <DayExtras d={d} />
+                          <ul className="space-y-[0.8vw]">
+                            {d.events.map((ev) => (
+                              <li key={ev.id} className="flex min-w-0 gap-[0.6vw] text-[1.75vw] leading-[1.25]">
+                                <span className="mt-[0.55vw] h-[1vw] w-[1vw] shrink-0 rounded-full" style={{ background: ev.color }} />
+                                <span className="min-w-0 break-words">
+                                  {ev.shortTime ? <span className="text-stone-400">{ev.shortTime} </span> : null}
+                                  {ev.title}
+                                </span>
                               </li>
                             ))}
                           </ul>
-                        ) : (
-                          d.isToday ? <p className="text-[2.8vw] text-stone-500">Nothing else today</p> : null
-                        )}
-                      </section>
-                    );
-                  })
-                : null}
-            </div>
-            {checklist.length ? (
-              <div className="grid shrink-0 grid-cols-2 gap-x-[4vw] gap-y-[0.8vw] border-t border-white/10 px-[4vw] py-[2vw] text-[2.6vw]">
-                {checklist.map((c) => (
-                  <span key={c.key} className={`truncate ${c.done ? "text-stone-500 line-through" : c.warn ? "text-rose-300" : ""}`}>
-                    {c.done ? "☑" : "☐"} {c.text}
-                  </span>
-                ))}
-              </div>
-            ) : null}
-          </div>
-          {wifiCard("top")}
-        {previewBadge}
-          {errorLine}
-        </div>
-      );
-    }
-
-    if (s.style === "frame") {
-      // Photo first: the whole screen is the photo, with one solid card of what matters.
-      const next = upcoming.flatMap((d) => d.events.map((e) => ({ ...e, day: dayTitle(d) }))).slice(0, 6);
-      return (
-        <div className="fixed inset-0 z-[1000] cursor-none overflow-hidden bg-black text-stone-100 select-none">
-          <Slideshow photos={data.photos} seconds={s.photoSeconds} fit={s.photoFit} photoUrl={photoUrl} />
-          <div className="absolute inset-0 bg-gradient-to-b from-black/50 via-transparent to-black/30" />
-          <div className="absolute inset-0" style={shiftStyle}>
-            <div className={`absolute left-[5vw] right-[5vw] top-[4vw] flex items-start justify-between ${flip} ${shadow}`}>
-              <div>
-                <p className="text-[17vw] font-extralight leading-none tracking-tight tabular-nums">{clock.time}</p>
-                <p className="text-[4vw] font-light">{clock.date}</p>
-              </div>
-              {w ? (
-                <p className="text-right text-[8vw] font-extralight leading-none">
-                  {w.now.icon} {w.now.tempF}°
-                  <span className="block text-[2.6vw] font-normal text-stone-200">
-                    H {w.today.highF}° · L {w.today.lowF}°
-                  </span>
-                </p>
-              ) : null}
-            </div>
-            <div className={`absolute inset-x-[4vw] ${swapped ? "top-[30vw]" : "bottom-[4vw]"} rounded-[3vw] bg-black/75 px-[4vw] py-[3.5vw]`}>
-              {s.showCalendar ? (
-                <ul className="space-y-[1.6vw]">
-                  {next.map((ev, i) => (
-                    <li key={ev.id} className="flex items-center gap-[2.5vw]">
-                      <span className="h-[5vw] w-[0.8vw] shrink-0 rounded-full" style={{ background: ev.color }} />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[3.6vw]">{ev.title}</span>
-                        <span className="block text-[2.4vw] text-stone-400">
-                          {next[i - 1]?.day === ev.day && i > 0 ? "" : `${ev.day} · `}
-                          {ev.allDay ? "All day" : ev.timeLabel}
-                        </span>
-                      </span>
-                    </li>
-                  ))}
-                  {next.length === 0 ? <li className="text-[3vw] text-stone-400">Nothing coming up</li> : null}
-                </ul>
-              ) : null}
-              {w ? (
-                <div className="mt-[3vw] flex justify-between border-t border-white/15 pt-[2.5vw] text-center">
-                  {w.days.slice(0, 5).map((d, i) => (
-                    <div key={d.date}>
-                      <p className="text-[2.3vw] text-stone-400">{i === 0 ? "Today" : WEEKDAYS[new Date(`${d.date}T12:00:00`).getDay()]}</p>
-                      <p className="text-[4.4vw] leading-tight">{d.icon}</p>
-                      <p className="text-[2.4vw]">
-                        {d.highF}° <span className="text-stone-500">{d.lowF}°</span>
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              ) : null}
-              {checklist.length ? (
-                <p className="mt-[2.5vw] border-t border-white/15 pt-[2vw] text-[2.5vw] text-stone-300">
-                  {checklist.map((c) => `${c.done ? "☑" : "☐"} ${c.text}`).join("    ")}
-                </p>
-              ) : null}
-            </div>
-          </div>
-          {wifiCard(swapped ? "top" : "middle")}
-        {previewBadge}
-          {errorLine}
-        </div>
-      );
-    }
-
-
-    // Month grid floating over a full-screen photo. Solid translucent panels, no blur: cheap on an older Pi.
-    const todayKey = monthDays.find((d) => d.isToday)?.date;
-    return (
-      <div className="fixed inset-0 z-[1000] cursor-none overflow-hidden bg-black text-stone-100 select-none">
-        {hasPhotos ? <Slideshow photos={data.photos} seconds={s.photoSeconds} fit={s.photoFit} photoUrl={photoUrl} /> : null}
-        <div className="absolute inset-0 bg-gradient-to-b from-black/45 via-black/10 to-black/40" />
-        <div className="absolute inset-0 flex flex-col" style={shiftStyle}>
-          <div className={`flex shrink-0 items-start justify-between px-[4vw] pb-[3vw] pt-[3.5vw] ${flip} ${shadow}`}>
-            <div className={swapped ? "text-right" : ""}>
-              <p className="text-[12vw] font-extralight leading-none tracking-tight tabular-nums">
-                {clock.time}
-                <span className="ml-[1vw] text-[3.4vw] font-light text-stone-200">{clock.ampm}</span>
-              </p>
-              <p className="mt-[0.8vw] text-[3.6vw] font-light">{clock.date}</p>
-            </div>
-            {w ? (
-              <div className={swapped ? "text-left" : "text-right"}>
-                <p className="text-[10vw] font-extralight leading-none">
-                  <span className="mr-[1.2vw] align-top text-[7vw]">{w.now.icon}</span>
-                  {w.now.tempF}°
-                </p>
-                <p className="mt-[0.8vw] text-[2.6vw] text-stone-100">
-                  {w.now.label}
-                  {w.now.feelsLikeF != null ? ` · Feels like ${w.now.feelsLikeF}°` : ""}
-                </p>
-                <p className="mt-[0.3vw] text-[2.2vw] text-stone-300">
-                  {[
-                    `H ${w.today.highF}° L ${w.today.lowF}°`,
-                    w.now.windMph != null ? `${w.now.windMph} mph ${w.now.windDir ?? ""}`.trim() : null,
-                    w.now.humidity != null ? `${w.now.humidity}% humidity` : null,
-                    hm(w.today.sunset) ? `Sunset ${hm(w.today.sunset)}` : null,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </p>
-              </div>
-            ) : data.weatherMissing ? (
-              <p className="max-w-[30vw] text-right text-[2vw] text-stone-300">Add your address in SlipNote Settings for the weather.</p>
-            ) : null}
-          </div>
-
-          {s.showCalendar ? (
-            <div className="mx-[2.5vw] mb-[2.5vw] flex min-h-0 flex-1 flex-col overflow-hidden rounded-[2vw] bg-[#0c0b0a]/60">
-              <div className="grid shrink-0 grid-cols-7 border-b border-white/10 px-[1vw] py-[1.2vw] text-center text-[1.9vw] font-medium uppercase tracking-[0.18em] text-stone-400">
-                {WEEKDAYS.map((d, i) => (
-                  <span key={d} className={weeks[0]?.[i]?.date === todayKey ? "text-amber-400" : ""}>
-                    {d}
-                  </span>
-                ))}
-              </div>
-              {weeks.map((week, wi) => (
-                <div key={week[0]!.date} className={`grid min-h-0 flex-1 grid-cols-7 px-[1vw] ${wi > 0 ? "border-t border-white/10" : ""}`}>
-                  {week.map((d, di) => {
-                    const showMonth = (wi === 0 && di === 0) || d.dayOfMonth === 1;
-                    const f = forecast(d.date);
-                    return (
-                      <div
-                        key={d.date}
-                        className={`min-w-0 overflow-hidden px-[0.6vw] pt-[1vw] ${d.isPast ? "opacity-40" : ""} ${di > 0 ? "border-l border-white/5" : ""} ${
-                          d.isToday ? "rounded-[1vw] bg-white/[0.06]" : ""
-                        }`}
-                      >
-                        <div className="mb-[0.8vw] flex items-center justify-between gap-[0.4vw]">
-                          {d.isToday ? (
-                            <span className="inline-flex h-[3.6vw] min-w-[3.6vw] items-center justify-center rounded-full bg-amber-500 px-[0.5vw] text-[2.2vw] font-semibold text-stone-950">
-                              {d.dayOfMonth}
-                            </span>
-                          ) : (
-                            <span className="text-[2.2vw] font-semibold leading-[3.6vw]">
-                              {showMonth ? `${MONTHS[Number(d.date.slice(5, 7)) - 1]} ${d.dayOfMonth}` : d.dayOfMonth}
-                            </span>
-                          )}
-                          {f && !d.isPast ? (
-                            <span className="shrink-0 text-right leading-none">
-                              <span className="block text-[2.4vw]">{f.icon}</span>
-                              <span className="block text-[1.5vw] text-stone-300">
-                                {f.highF}°<span className="text-stone-500">/{f.lowF}°</span>
-                              </span>
-                            </span>
-                          ) : null}
                         </div>
-                        <DayExtras d={d} />
-                        <ul className="space-y-[0.8vw]">
-                          {d.events.map((ev) => (
-                            <li key={ev.id} className="flex min-w-0 gap-[0.6vw] text-[1.75vw] leading-[1.25]">
-                              <span className="mt-[0.55vw] h-[1vw] w-[1vw] shrink-0 rounded-full" style={{ background: ev.color }} />
-                              <span className="min-w-0 break-words">
-                                {ev.shortTime ? <span className="text-stone-400">{ev.shortTime} </span> : null}
-                                {ev.title}
-                              </span>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    );
-                  })}
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="flex-1" />
-          )}
+                      );
+                    })}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="flex-1" />
+            )}
+          </div>
+          {wifiCard("bottom")}
+          {previewBadge}
+          {errorLine}
         </div>
-        {wifiCard("bottom")}
-        {previewBadge}
-        {errorLine}
+      );
+    }
+
+    return (
+      <div className="fixed inset-0 z-[1000] cursor-none overflow-hidden bg-[#0b0a09] text-stone-100 select-none">
+        <div className="absolute inset-[0.5vw] flex flex-col" style={shiftStyle}>
+          <div className={`flex min-h-0 flex-1 ${swapped ? "flex-row-reverse" : "flex-row"}`}>
+            {hasPhotos ? (
+              <div className="relative h-full w-[56%] shrink-0 overflow-hidden rounded-[0.6vw]">
+                <Slideshow photos={data.photos} seconds={s.photoSeconds} fit={s.photoFit} photoUrl={photoUrl} />
+              </div>
+            ) : null}
+            <div className="min-w-0 flex-1">{infoPanel}</div>
+          </div>
+          {weekStrip ? <div className="mt-[0.5vw] h-[27%] shrink-0 overflow-hidden rounded-[0.6vw]">{weekStrip}</div> : null}
+        </div>
+        {hasPhotos ? wifiCard(swapped ? "wideRight" : "wideLeft") : wifiCard("bottom")}
+        {!token ? (
+          <p className="absolute left-1/2 top-[0.6vw] -translate-x-1/2 rounded-full bg-amber-500/90 px-[1vw] py-[0.2vw] text-[0.8vw] font-medium text-stone-950">
+            Preview. Add your TV in Settings, TV hub.
+          </p>
+        ) : null}
+        {error ? (
+          <p className="absolute bottom-[0.6vw] left-1/2 -translate-x-1/2 text-[0.8vw] text-rose-300/80">{error}</p>
+        ) : null}
       </div>
     );
-  }
-
+  })();
+  const tilesHidden =
+    isQuietTime(clock.minuteOfDay, s.quietStart, s.quietEnd) ||
+    (s.showPhotos && data.photos.length > 0 && inPhotoBreak(clock.minuteOfHour, s.photoBreakMinutes));
   return (
-    <div className="fixed inset-0 z-[1000] cursor-none overflow-hidden bg-[#0b0a09] text-stone-100 select-none">
-      <div className="absolute inset-[0.5vw] flex flex-col" style={shiftStyle}>
-        <div className={`flex min-h-0 flex-1 ${swapped ? "flex-row-reverse" : "flex-row"}`}>
-          {hasPhotos ? (
-            <div className="relative h-full w-[56%] shrink-0 overflow-hidden rounded-[0.6vw]">
-              <Slideshow photos={data.photos} seconds={s.photoSeconds} fit={s.photoFit} photoUrl={photoUrl} />
-            </div>
-          ) : null}
-          <div className="min-w-0 flex-1">{infoPanel}</div>
-        </div>
-        {weekStrip ? <div className="mt-[0.5vw] h-[27%] shrink-0 overflow-hidden rounded-[0.6vw]">{weekStrip}</div> : null}
-      </div>
-      {hasPhotos ? wifiCard(swapped ? "wideRight" : "wideLeft") : wifiCard("bottom")}
-      {!token ? (
-        <p className="absolute left-1/2 top-[0.6vw] -translate-x-1/2 rounded-full bg-amber-500/90 px-[1vw] py-[0.2vw] text-[0.8vw] font-medium text-stone-950">
-          Preview. Add your TV in Settings, TV hub.
-        </p>
-      ) : null}
-      {error ? (
-        <p className="absolute bottom-[0.6vw] left-1/2 -translate-x-1/2 text-[0.8vw] text-rose-300/80">{error}</p>
-      ) : null}
-    </div>
+    <>
+      {content}
+      <CameraLayer q={q} camera={data.camera} doorbell={doorbell} size={s.cameraSize} side={tilesSide} tilesHidden={tilesHidden} />
+    </>
   );
 }

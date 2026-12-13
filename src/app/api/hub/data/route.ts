@@ -12,6 +12,8 @@ import { decryptAtRest } from "@/lib/crypto/secrets";
 import { dinnersByDate } from "@/lib/meals/tonight";
 import { fetchSchoolMenu, mealViewerSchool } from "@/lib/hub/school-menu";
 import { wifiPayload, wifiQrSvg } from "@/lib/hub/wifi";
+import { chosenCam, resolveCamQuick } from "@/lib/hub/cams";
+import { getNest } from "@/lib/hub/nest";
 
 /** Everything the TV hub draws, in one request. Screens poll this every minute. */
 export async function GET(req: Request) {
@@ -82,6 +84,26 @@ export async function GET(req: Request) {
     }
   }
 
+  // Live cam: the server finds the cam's current stream (cached for hours); the screen just embeds it.
+  const cam = chosenCam(settings.cameraId, settings.cameraUrl);
+  const camResult = cam ? await resolveCamQuick(cam.key, cam.src) : null;
+  const camera = cam && camResult?.ok ? { name: cam.name, embedUrl: camResult.embedUrl } : null;
+
+  // Doorbell: only whether to show it; events and video come from their own routes.
+  let doorbell: { label: string; alwaysOn: boolean; live: boolean; alerts: string[] } | null = null;
+  if (settings.doorbellEnabled) {
+    const nest = await getNest(householdId);
+    if (nest.deviceName) {
+      doorbell = {
+        label: nest.deviceLabel || "Front door",
+        // Older cameras without browser-friendly live video still flash the screen, just without the view.
+        alwaysOn: settings.doorbellAlwaysOn && nest.webrtc,
+        live: nest.webrtc,
+        alerts: settings.doorbellAlerts.split(",").filter(Boolean),
+      };
+    }
+  }
+
   return jsonOk({
     build: process.env.SLIPNOTE_BUILD ?? "dev",
     reloadVersion: settings.reloadVersion,
@@ -106,7 +128,10 @@ export async function GET(req: Request) {
       quietStart: settings.quietStart,
       quietEnd: settings.quietEnd,
       quietMode: settings.quietMode,
+      cameraSize: settings.cameraSize,
     },
+    camera,
+    doorbell,
     weather,
     weatherMissing: settings.showWeather && (household.weatherLat == null || household.weatherLon == null),
     calendar,
