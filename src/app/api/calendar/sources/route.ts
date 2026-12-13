@@ -25,6 +25,8 @@ export async function GET() {
       lastSyncAt: true,
       syncError: true,
       createdAt: true,
+      color: true,
+      showOnHub: true,
     },
     orderBy: { createdAt: "asc" },
   });

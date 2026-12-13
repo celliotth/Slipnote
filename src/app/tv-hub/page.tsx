@@ -2,9 +2,12 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ColorPicker } from "@/components/hub/ColorPicker";
+import { HUB_PALETTE } from "@/lib/hub/screen-care";
 import {
   clientApi,
   setCsrfToken,
+  type CalendarSourceWire,
   type HubDisplayWire,
   type HubSettingsResponse,
   type HubSettingsWire,
@@ -22,6 +25,47 @@ function Toggle({ label, hint, checked, onChange, disabled }: { label: string; h
       </span>
       <input type="checkbox" className="mt-1 h-5 w-5 accent-amber-500" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
     </label>
+  );
+}
+
+/** The hub page in a small frame, drawn at TV size and scaled down to fit. */
+function HubPreview({ portrait }: { portrait: boolean }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setWidth(el.clientWidth));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const tvW = portrait ? 1080 : 1920;
+  const tvH = portrait ? 1920 : 1080;
+  // A tall TV preview is kept narrower so it doesn't take the whole phone screen.
+  const maxW = portrait ? 300 : 640;
+  const w = Math.min(width, maxW);
+  const scale = w / tvW;
+  return (
+    <div ref={box} className="mt-3 w-full">
+      <a
+        href="/hub"
+        target="_blank"
+        rel="noopener"
+        aria-label="Open the TV preview full size"
+        className="relative mx-auto block overflow-hidden rounded-xl border border-[var(--line)] bg-black"
+        style={{ width: w || "100%", height: w ? tvH * scale : 200 }}
+      >
+        {w ? (
+          <iframe
+            src="/hub"
+            title="TV preview"
+            tabIndex={-1}
+            className="pointer-events-none absolute left-0 top-0 origin-top-left border-0"
+            style={{ width: tvW, height: tvH, transform: `scale(${scale})` }}
+          />
+        ) : null}
+      </a>
+    </div>
   );
 }
 
@@ -45,6 +89,9 @@ export default function TvHubPage() {
   const [uploading, setUploading] = useState(false);
   const [photos, setPhotos] = useState<{ id: string; ref: string }[]>([]);
   const fileRef = useRef<HTMLInputElement>(null);
+  const [calendars, setCalendars] = useState<CalendarSourceWire[]>([]);
+  // Bumped after each change so the preview below reloads and shows it.
+  const [previewKey, setPreviewKey] = useState(0);
 
   const load = useCallback(async () => {
     const me = await clientApi.me();
@@ -54,6 +101,7 @@ export default function TvHubPage() {
     setData(d);
     setDrive(d.settings.driveFolderUrl);
     setPhotos((await clientApi.hubPhotos()).photos);
+    setCalendars((await clientApi.calendarSources().catch(() => ({ sources: [] }))).sources);
   }, []);
 
   useEffect(() => {
@@ -70,6 +118,7 @@ export default function TvHubPage() {
     try {
       const r = await clientApi.patchHubSettings(patch);
       setData((cur) => (cur ? { ...cur, settings: r.settings } : cur));
+      setPreviewKey((k) => k + 1);
       if (r.driveCheck) {
         setMsg(r.driveCheck.error ? r.driveCheck.error : `Found ${r.driveCheck.count} photos in the Google Drive folder.`);
         await load();
@@ -129,9 +178,6 @@ export default function TvHubPage() {
         A wall screen with your calendars, the weather and family photos. Everything is set here, so the TV never needs touching.
       </p>
       <div className="mt-3 flex flex-wrap gap-2">
-        <Link href="/hub" className="rounded-lg border border-amber-500/50 px-3 py-1.5 text-sm">
-          Preview
-        </Link>
         {isAdmin ? (
           <button
             type="button"
@@ -149,6 +195,57 @@ export default function TvHubPage() {
       </div>
       {locked ? <p className="mt-3 text-xs text-[var(--muted)]">Only an admin can change these settings. You can add photos.</p> : null}
       {msg ? <p className="mt-3 rounded-lg bg-amber-500/10 px-3 py-2 text-sm text-amber-300" role="status">{msg}</p> : null}
+
+      <section className={`${card} mt-6`} aria-label="Preview">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="font-medium">Preview</h2>
+          <a href="/hub" target="_blank" rel="noopener" className="text-sm text-amber-400 underline-offset-2 hover:underline">
+            Open full size ↗
+          </a>
+        </div>
+        <p className="mt-1 text-xs text-[var(--muted)]">What the TV shows right now. It updates when you change something here.</p>
+        <HubPreview key={previewKey} portrait={data.settings.layout !== "landscape"} />
+      </section>
+
+      <section className={`${card} mt-6`} aria-label="Calendar colours">
+        <h2 className="font-medium">Calendar colours</h2>
+        <p className="mt-1 text-xs text-[var(--muted)]">
+          Tap a dot to pick any colour. These are the calendars you connected; add more on the{" "}
+          <Link href="/today" className="underline">
+            Today
+          </Link>{" "}
+          page.
+        </p>
+        {calendars.length ? (
+          <ul className="mt-2 divide-y divide-[var(--line)] text-sm">
+            {calendars.map((c, i) => (
+              <li key={c.id} className="flex items-center gap-3 py-2">
+                <ColorPicker
+                  label={c.label}
+                  value={c.color ?? ""}
+                  fallback={HUB_PALETTE[i % HUB_PALETTE.length]!}
+                  onChange={(color) => {
+                    setCalendars((cur) => cur.map((x) => (x.id === c.id ? { ...x, color } : x)));
+                    clientApi
+                      .patchCalendarSource(c.id, { color })
+                      .then(() => {
+                        setMsg("Colour saved. The TV updates within a minute.");
+                        setPreviewKey((k) => k + 1);
+                      })
+                      .catch((e) => setMsg(e.message));
+                  }}
+                />
+                <span className="min-w-0 flex-1 truncate">{c.label}</span>
+                <span className="shrink-0 text-xs text-[var(--muted)]">
+                  {c.visibility === "PRIVATE" ? "Private, not on TV" : (c.showOnHub ?? true) ? "On TV" : "Not on TV"}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-2 text-sm text-[var(--muted)]">No calendars yet. Connect one on the Today page.</p>
+        )}
+      </section>
 
       {isAdmin ? (
         <section className={`${card} mt-6`} aria-label="Screens">

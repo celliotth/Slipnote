@@ -1,5 +1,7 @@
 "use client";
 
+import { ColorPicker } from "@/components/hub/ColorPicker";
+import { HUB_PALETTE } from "@/lib/hub/screen-care";
 import { useCallback, useEffect, useState } from "react";
 import { QuickPrintButton } from "@/components/QuickPrintButton";
 import { VisibilityToggle, type VisibilityChoice } from "@/components/VisibilityToggle";
@@ -82,21 +84,17 @@ export default function TodayPage() {
           {sources.map((s) => (
             <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-stone-950 px-3 py-2">
               <span>
-                <label className="mr-1.5 inline-block align-middle" title="Colour on the TV hub">
-                  <input
-                    type="color"
-                    aria-label={`Colour for ${s.label}`}
-                    className="h-4 w-4 cursor-pointer rounded-full border-0 bg-transparent p-0"
-                    value={s.color || "#d97706"}
-                    onChange={(e) => {
-                      const color = e.target.value;
+                <span className="mr-2 inline-block align-middle">
+                  <ColorPicker
+                    label={s.label}
+                    value={s.color ?? ""}
+                    fallback={HUB_PALETTE[sources.indexOf(s) % HUB_PALETTE.length]!}
+                    onChange={(color) => {
                       setSources((cur) => cur.map((x) => (x.id === s.id ? { ...x, color } : x)));
+                      clientApi.patchCalendarSource(s.id, { color }).catch((err) => setMsg(err.message));
                     }}
-                    onBlur={(e) =>
-                      clientApi.patchCalendarSource(s.id, { color: e.target.value }).catch((err) => setMsg(err.message))
-                    }
                   />
-                </label>
+                </span>
                 {s.label} <span className="text-stone-500">({s.type})</span>
                 {s.visibility === "PRIVATE" ? " 🔒" : ""}
                 {s.syncError ? (
