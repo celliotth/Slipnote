@@ -371,6 +371,9 @@ model CalendarSource {
   color             String             @default("")
   /// Show this calendar's events on the TV hub (shared calendars only).
   showOnHub         Boolean            @default(true)
+  /// "" a normal calendar; "school" the school's calendar (breaks and half days mark the day);
+  /// "lunch" a school lunch menu, shown as each day's lunch on the TV hub.
+  hubKind           String             @default("")
   createdAt         DateTime           @default(now())
   events            CalendarEventCache[]
 
@@ -626,6 +629,20 @@ model HubSettings {
   showChores        Boolean   @default(true)
   /// Shopping list items in the checklist (portrait layout).
   showShopping      Boolean   @default(true)
+  /// Each day's planned dinner from the meal planner.
+  showDinner        Boolean   @default(true)
+  /// MealViewer school page (schools.mealviewer.com/school/<School>) for the school menu, or "".
+  schoolMenuUrl     String    @default("")
+  /// Which school meals to show, comma separated: "lunch", "breakfast".
+  schoolMeals       String    @default("lunch")
+  /// Guest Wi-Fi QR code (it moves around the screen so it can't burn in).
+  showWifi          Boolean   @default(false)
+  wifiSsid          String    @default("")
+  /// The Wi-Fi password, encrypted at rest. Never sent back to the settings page.
+  wifiSecretCiphertext String @default("")
+  /// "WPA", "WEP" or "nopass".
+  wifiSecurity      String    @default("WPA")
+  wifiHidden        Boolean   @default(false)
   /// Days shown in the week strip of the landscape layout (1-14).
   calendarDays      Int       @default(7)
   /// Weeks in the month grid of the portrait layout (1-6).

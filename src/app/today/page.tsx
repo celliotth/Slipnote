@@ -88,7 +88,7 @@ export default function TodayPage() {
                   <ColorPicker
                     label={s.label}
                     value={s.color ?? ""}
-                    fallback={HUB_PALETTE[sources.indexOf(s) % HUB_PALETTE.length]!}
+                    fallback={s.tvColor ?? HUB_PALETTE[0]!}
                     onChange={(color) => {
                       setSources((cur) => cur.map((x) => (x.id === s.id ? { ...x, color } : x)));
                       clientApi.patchCalendarSource(s.id, { color }).catch((err) => setMsg(err.message));

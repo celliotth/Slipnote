@@ -55,3 +55,10 @@ You shouldn't need to: everything comes from the server. To rerun the setup (for
 the TV on and off times), on the Pi run `sudo slipnote-tv writable`, reboot, paste the setup line again.
 
 `sudo slipnote-tv status` shows whether the screen is running and whether the card is locked.
+
+## School, dinner and guest Wi-Fi
+
+- **School menu.** Paste your school's MealViewer page link (`https://schools.mealviewer.com/school/YourSchool`) under TV hub, School, and pick Lunch and/or Breakfast (Lunch is the default). The menu shows on each day of the calendar. SlipNote asks MealViewer at most every six hours. If your school's menu is a calendar feed instead, connect it on the Today page and set it to "Lunch menu" under Calendar colours.
+- **Early release and no school.** A calendar event like "Early Release", "Early Dismissal", "No School" or "Teacher Work Day" marks that day with a badge. Set the school's own calendar to "School calendar" (TV hub, Calendar colours) and looser phrases like "Winter Break" and "Half Day" count too; on other calendars they are ignored, so a work "holiday break" doesn't mark a school day.
+- **Dinner.** Each day's dinner from the meal planner shows on that day (turn it off under What it shows).
+- **Guest Wi-Fi.** Enter the network name and password under Guest Wi-Fi and turn it on. The TV shows a QR code that phone cameras can scan to join. It moves to a new spot every ten minutes (each look has its own spots, clear of the calendar text) so it can't burn in, and it's hidden during night mode. The password is stored encrypted and is never sent back to the settings page.

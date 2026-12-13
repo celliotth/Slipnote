@@ -8,6 +8,10 @@ import { fetchHubWeather } from "@/lib/hub/weather";
 import { listHubPhotos } from "@/lib/hub/photos";
 import { choreDueToday } from "@/lib/kids/schedule";
 import { zonedDayRange } from "@/lib/calendar/local-day";
+import { decryptAtRest } from "@/lib/crypto/secrets";
+import { dinnersByDate } from "@/lib/meals/tonight";
+import { fetchSchoolMenu, mealViewerSchool } from "@/lib/hub/school-menu";
+import { wifiPayload, wifiQrSvg } from "@/lib/hub/wifi";
 
 /** Everything the TV hub draws, in one request. Screens poll this every minute. */
 export async function GET(req: Request) {
@@ -45,6 +49,39 @@ export async function GET(req: Request) {
       : [],
   ]);
 
+  // Extras on each day: the school menu and the planned dinner.
+  const allDays = [...(calendar?.days ?? []), ...(month?.days ?? [])];
+  const dates = [...new Set(allDays.map((d) => d.date))].sort();
+  const school = mealViewerSchool(settings.schoolMenuUrl);
+  const meals = settings.schoolMeals.split(",").filter(Boolean);
+  const [schoolMenu, dinners] = await Promise.all([
+    school && meals.length && dates.length
+      ? fetchSchoolMenu(school, dates[0]!, dates[dates.length - 1]!, meals)
+      : null,
+    settings.showDinner && dates.length ? dinnersByDate(householdId, dates) : null,
+  ]);
+  for (const d of allDays) {
+    const fromSchool = schoolMenu?.menu.get(d.date);
+    if (fromSchool?.length) d.schoolMeals = fromSchool;
+    d.dinner = dinners?.get(d.date) ?? null;
+  }
+
+  // Guest Wi-Fi: only the QR picture and the network name go to the screen.
+  let wifi: { ssid: string; svg: string } | null = null;
+  if (settings.showWifi && settings.wifiSsid) {
+    try {
+      const password = settings.wifiSecretCiphertext ? decryptAtRest(settings.wifiSecretCiphertext) : "";
+      if (password || settings.wifiSecurity === "nopass") {
+        wifi = {
+          ssid: settings.wifiSsid,
+          svg: await wifiQrSvg(wifiPayload(settings.wifiSsid, password, settings.wifiSecurity, settings.wifiHidden)),
+        };
+      }
+    } catch {
+      wifi = null;
+    }
+  }
+
   return jsonOk({
     build: process.env.SLIPNOTE_BUILD ?? "dev",
     reloadVersion: settings.reloadVersion,
@@ -58,6 +95,7 @@ export async function GET(req: Request) {
       showTodos: settings.showTodos,
       showChores: settings.showChores,
       showShopping: settings.showShopping,
+      showDinner: settings.showDinner,
       photoSeconds: settings.photoSeconds,
       layout: settings.layout,
       style: settings.style,
@@ -77,6 +115,8 @@ export async function GET(req: Request) {
     shopping,
     chores,
     photos: photos?.photos ?? [],
+    wifi,
+    schoolMenuError: schoolMenu?.error ?? null,
   });
 }
 

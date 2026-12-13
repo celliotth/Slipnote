@@ -390,8 +390,12 @@ export const clientApi = {
       body: JSON.stringify(body),
     }),
   hubSettings: () => api<HubSettingsResponse>("/api/hub/settings"),
-  patchHubSettings: (body: Partial<HubSettingsWire>) =>
-    api<{ settings: HubSettingsWire; driveCheck: { count: number; error: string | null } | null }>("/api/hub/settings", {
+  patchHubSettings: (body: Partial<Omit<HubSettingsWire, "wifiPasswordSet">> & { wifiPassword?: string }) =>
+    api<{
+      settings: HubSettingsWire;
+      driveCheck: { count: number; error: string | null } | null;
+      schoolCheck?: { days: number; error: string | null } | null;
+    }>("/api/hub/settings", {
       method: "PATCH",
       body: JSON.stringify(body),
     }),
@@ -413,7 +417,7 @@ export const clientApi = {
     }),
   patchCalendarSource: (
     id: string,
-    body: { label?: string; visibility?: "SHARED" | "PRIVATE"; color?: string; showOnHub?: boolean },
+    body: { label?: string; visibility?: "SHARED" | "PRIVATE"; color?: string; showOnHub?: boolean; hubKind?: "" | "lunch" | "school" },
   ) =>
     api<{ source: CalendarSourceWire }>(`/api/calendar/sources/${id}`, {
       method: "PATCH",
@@ -703,6 +707,9 @@ export interface CalendarSourceWire {
   syncError: string | null;
   color?: string;
   showOnHub?: boolean;
+  hubKind?: "" | "lunch" | "school";
+  /** The colour the TV uses for this calendar right now. */
+  tvColor?: string;
   eventCount?: number;
 }
 
@@ -791,6 +798,15 @@ export interface HubSettingsWire {
   quietEnd: string;
   quietMode: "clock" | "black";
   reloadVersion: number;
+  showDinner: boolean;
+  schoolMenuUrl: string;
+  schoolMeals: string;
+  showWifi: boolean;
+  wifiSsid: string;
+  wifiSecurity: "WPA" | "WEP" | "nopass";
+  wifiHidden: boolean;
+  /** Read-only: whether a Wi-Fi password is saved (the password itself is never sent). */
+  wifiPasswordSet: boolean;
 }
 
 export interface HubDisplayWire {

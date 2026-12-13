@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { jsonOk } from "@/lib/api";
 import { requireApiAuth } from "@/lib/auth/guard";
+import { hubColorsFor } from "@/lib/hub/calendar";
 import { googleCalendarConfig } from "@/config/google-calendar";
 import { countUpcomingBySource, fetchTodayCalendarEventsForUser } from "@/lib/calendar/today-query";
 import { fetchTodayOpenItems } from "@/lib/todos/today-items";
@@ -37,18 +38,22 @@ export async function GET() {
         syncError: true,
         color: true,
         showOnHub: true,
+        hubKind: true,
       },
       orderBy: { createdAt: "asc" },
     }),
   ]);
 
-  const counts = await countUpcomingBySource(sources.map((x) => x.id));
+  const [counts, tvColors] = await Promise.all([
+    countUpcomingBySource(sources.map((x) => x.id)),
+    hubColorsFor(auth.session!.householdId, sources.map((x) => x.id)),
+  ]);
 
   return jsonOk({
     localDate,
     timeZone: household.timeZone,
     googleCalendarEnabled: googleCalendarConfig.enabled,
-    sources: sources.map((x) => ({ ...x, eventCount: counts[x.id] ?? 0 })),
+    sources: sources.map((x) => ({ ...x, eventCount: counts[x.id] ?? 0, tvColor: tvColors[x.id] })),
     events,
     todos: todos.map((t) => ({
       ...t,

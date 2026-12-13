@@ -38,7 +38,12 @@ async function upsertParsedEvents(
   await prisma.calendarEventCache.deleteMany({
     where: {
       sourceId,
-      OR: [{ endAt: { lt: windowStart } }, { startAt: { gt: windowEnd } }],
+      OR: [
+        { endAt: { lt: windowStart } },
+        { startAt: { gt: windowEnd } },
+        // Inside the window but no longer in the feed: deleted or cancelled upstream.
+        { externalUid: { notIn: events.map((e) => e.uid) } },
+      ],
     },
   });
   for (const ev of events) {
@@ -118,7 +123,7 @@ async function fetchGoogleEvents(secret: GoogleTokenSecret, timeMin: Date, timeM
   };
   const items: GoogleItem[] = [];
   // Follow nextPageToken so a busy calendar over the whole window isn't cut off at 250 events.
-  for (let page = 0; page < 10; page++) {
+  for (let page = 0; page < 20; page++) {
     const url = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(secret.calendarId)}/events?${params}`;
     const res = await fetch(url, {
       headers: { Authorization: `Bearer ${secret.accessToken}` },

@@ -74,3 +74,11 @@ export const HUB_PALETTE = [
 export function calendarColor(saved: string, index: number): string {
   return /^#[0-9a-fA-F]{6}$/.test(saved) ? saved : HUB_PALETTE[index % HUB_PALETTE.length]!;
 }
+
+/**
+ * Which of the Wi-Fi card's four spots to use, changing every ten minutes, so the same pixels
+ * never hold a sharp black-and-white pattern for long. Each look has its own set of spots.
+ */
+export function wifiSpot(epochMs: number, spots = 4): number {
+  return Math.floor(epochMs / 600_000) % spots;
+}

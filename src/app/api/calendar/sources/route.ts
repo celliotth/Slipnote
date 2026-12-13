@@ -2,6 +2,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { jsonError, jsonOk } from "@/lib/api";
 import { requireApiAuth } from "@/lib/auth/guard";
+import { hubColorsFor } from "@/lib/hub/calendar";
 import { assertSafeIcsUrl } from "@/lib/calendar/ics-fetch";
 import { countUpcomingBySource } from "@/lib/calendar/today-query";
 import { encryptIcsSecret, syncCalendarSource } from "@/lib/calendar/sync";
@@ -27,11 +28,15 @@ export async function GET() {
       createdAt: true,
       color: true,
       showOnHub: true,
+      hubKind: true,
     },
     orderBy: { createdAt: "asc" },
   });
-  const counts = await countUpcomingBySource(sources.map((x) => x.id));
-  return jsonOk({ sources: sources.map((x) => ({ ...x, eventCount: counts[x.id] ?? 0 })) });
+  const [counts, tvColors] = await Promise.all([
+    countUpcomingBySource(sources.map((x) => x.id)),
+    hubColorsFor(auth.session!.householdId, sources.map((x) => x.id)),
+  ]);
+  return jsonOk({ sources: sources.map((x) => ({ ...x, eventCount: counts[x.id] ?? 0, tvColor: tvColors[x.id] })) });
 }
 
 export async function POST(req: Request) {

@@ -7,6 +7,7 @@ import {
   nightClockPosition,
   pixelShiftOffset,
   sidesSwapped,
+  wifiSpot,
 } from "@/lib/hub/screen-care";
 
 interface HubEvent {
@@ -29,6 +30,9 @@ interface HubDay {
   isToday: boolean;
   isPast: boolean;
   events: HubEvent[];
+  schoolMeals: { meal: string; items: string }[];
+  school: "early" | "closed" | null;
+  dinner: string | null;
 }
 interface HubData {
   build: string;
@@ -42,6 +46,7 @@ interface HubData {
     showTodos: boolean;
     showChores: boolean;
     showShopping: boolean;
+    showDinner: boolean;
     photoSeconds: number;
     layout: "auto" | "portrait" | "landscape";
     style: "classic" | "agenda" | "frame";
@@ -76,6 +81,7 @@ interface HubData {
   shopping: { id: string; title: string }[];
   chores: { name: string; chores: { id: string; title: string; done: boolean }[] }[];
   photos: { id: string; name: string }[];
+  wifi: { ssid: string; svg: string } | null;
 }
 
 const POLL_MS = 60_000;
@@ -212,6 +218,71 @@ function Slideshow({
   );
 }
 
+const SCHOOL_LABEL = { early: "Early release", closed: "No school" } as const;
+const MEAL_ICON = (meal: string) => (/breakfast/i.test(meal) ? "🥞" : "🍎");
+
+/** School day note, school meals and dinner for one day, small for the month grid or big for the list. */
+function DayExtras({ d, big, wide }: { d: HubDay; big?: boolean; wide?: boolean }) {
+  if (!d.school && !d.schoolMeals.length && !d.dinner) return null;
+  // wide: the week strip of a landscape TV, where 1vw is much larger.
+  const text = big ? "text-[2.6vw]" : wide ? "text-[0.8vw] leading-[1.25]" : "text-[1.55vw] leading-[1.25]";
+  return (
+    <div className={big ? "mb-[1.2vw] space-y-[0.5vw]" : wide ? "mb-[0.4vw] space-y-[0.2vw]" : "mb-[0.8vw] space-y-[0.4vw]"}>
+      {d.school ? (
+        <span
+          className={`inline-block rounded-full px-[0.8vw] font-semibold ${big ? "text-[2.3vw]" : wide ? "text-[0.75vw]" : "text-[1.4vw]"} ${
+            d.school === "closed" ? "bg-rose-400/90 text-stone-950" : "bg-amber-400/90 text-stone-950"
+          }`}
+        >
+          {SCHOOL_LABEL[d.school]}
+        </span>
+      ) : null}
+      {d.schoolMeals.map((m) => (
+        <p key={m.meal} className={`${text} text-stone-300 ${big ? "truncate" : "line-clamp-2"}`}>
+          {MEAL_ICON(m.meal)} {big ? `${m.meal}: ` : ""}
+          {m.items}
+        </p>
+      ))}
+      {d.dinner ? (
+        <p className={`${text} text-stone-200 ${big ? "truncate" : "line-clamp-2"}`}>
+          🍽️ {big ? "Dinner: " : ""}
+          {d.dinner}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * Guest Wi-Fi QR. A sharp black-and-white square is the worst thing for burn-in, so it moves to a
+ * new spot along the bottom every ten minutes (on top of the usual pixel nudge).
+ */
+const WIFI_SPOTS = {
+  // Month grid: along the bottom, over the farthest-out week.
+  bottom: ["bottom-[1.5%] left-[3%]", "bottom-[1.5%] left-[27%]", "bottom-[1.5%] right-[27%]", "bottom-[1.5%] right-[3%]"],
+  // Big print: across the top of the photo, clear of the clock and the checklist.
+  top: ["top-[2%] left-[3%]", "top-[2%] left-[30%]", "top-[2%] right-[30%]", "top-[2%] right-[3%]"],
+  // Wide TV: over the photo panel (left or right, depending on the side swap).
+  wideLeft: ["top-[3%] left-[2%]", "top-[3%] left-[40%]", "top-[45%] left-[2%]", "top-[45%] left-[40%]"],
+  wideRight: ["top-[3%] right-[2%]", "top-[3%] right-[40%]", "top-[45%] right-[2%]", "top-[45%] right-[40%]"],
+  // Photo frame: down the sides of the photo, between the clock and the card.
+  middle: ["top-[17%] left-[3%]", "top-[27%] right-[3%]", "top-[27%] left-[3%]", "top-[17%] right-[3%]"],
+};
+
+function WifiCard({ wifi, epoch, place }: { wifi: { ssid: string; svg: string }; epoch: number; place: keyof typeof WIFI_SPOTS }) {
+  const spots = WIFI_SPOTS[place];
+  return (
+    <div
+      className={`absolute z-20 rounded-[1.2vmin] bg-white/90 p-[0.8vmin] text-center text-stone-900 shadow-lg ${spots[wifiSpot(epoch, spots.length)]}`}
+      style={{ width: "min(13vw, 13vh)" }}
+    >
+      <div className="[&>svg]:block [&>svg]:h-auto [&>svg]:w-full" dangerouslySetInnerHTML={{ __html: wifi.svg }} />
+      <p className="mt-[0.4vmin] truncate text-[1.3vmin] font-semibold leading-tight">Guest Wi-Fi</p>
+      <p className="truncate text-[1.1vmin] leading-tight text-stone-600">{wifi.ssid}</p>
+    </div>
+  );
+}
+
 function EventLine({ ev, big }: { ev: HubEvent; big?: boolean }) {
   return (
     <li className="flex min-w-0 items-stretch gap-[0.6vw]">
@@ -303,6 +374,7 @@ export function HubScreen({ token }: { token: string | null }) {
 
   const s = data.settings;
   const epoch = clock.now.getTime();
+  const wifiCard = (place: keyof typeof WIFI_SPOTS) => (data.wifi ? <WifiCard wifi={data.wifi} epoch={epoch} place={place} /> : null);
   const quiet = isQuietTime(clock.minuteOfDay, s.quietStart, s.quietEnd);
   const hasPhotos = s.showPhotos && data.photos.length > 0;
   const photoBreak = hasPhotos && inPhotoBreak(clock.minuteOfHour, s.photoBreakMinutes);
@@ -437,6 +509,7 @@ export function HubScreen({ token }: { token: string | null }) {
                   </span>
                 ) : null}
               </div>
+              <DayExtras d={d} wide />
               <ul className="space-y-[0.45vw]">
                 {d.events.slice(0, 4).map((ev) => (
                   <EventLine key={ev.id} ev={ev} />
@@ -548,7 +621,8 @@ export function HubScreen({ token }: { token: string | null }) {
                     if (shown >= budget) return null;
                     const list = d.events.slice(0, Math.max(0, budget - shown));
                     shown += list.length + 1;
-                    if (!list.length && !d.isToday) return null;
+                    const extras = Boolean(d.school || d.schoolMeals.length || d.dinner);
+                    if (!list.length && !d.isToday && !extras) return null;
                     const f = forecast(d.date);
                     return (
                       <section key={d.date} className="mb-[2.4vw]">
@@ -560,6 +634,7 @@ export function HubScreen({ token }: { token: string | null }) {
                             </span>
                           ) : null}
                         </h2>
+                        <DayExtras d={d} big />
                         {list.length ? (
                           <ul className="space-y-[1.1vw]">
                             {list.map((ev) => (
@@ -573,7 +648,7 @@ export function HubScreen({ token }: { token: string | null }) {
                             ))}
                           </ul>
                         ) : (
-                          <p className="text-[2.8vw] text-stone-500">Nothing else today</p>
+                          d.isToday ? <p className="text-[2.8vw] text-stone-500">Nothing else today</p> : null
                         )}
                       </section>
                     );
@@ -590,7 +665,8 @@ export function HubScreen({ token }: { token: string | null }) {
               </div>
             ) : null}
           </div>
-          {previewBadge}
+          {wifiCard("top")}
+        {previewBadge}
           {errorLine}
         </div>
       );
@@ -656,7 +732,8 @@ export function HubScreen({ token }: { token: string | null }) {
               ) : null}
             </div>
           </div>
-          {previewBadge}
+          {wifiCard(swapped ? "top" : "middle")}
+        {previewBadge}
           {errorLine}
         </div>
       );
@@ -744,6 +821,7 @@ export function HubScreen({ token }: { token: string | null }) {
                             </span>
                           ) : null}
                         </div>
+                        <DayExtras d={d} />
                         <ul className="space-y-[0.8vw]">
                           {d.events.map((ev) => (
                             <li key={ev.id} className="flex min-w-0 gap-[0.6vw] text-[1.75vw] leading-[1.25]">
@@ -765,6 +843,7 @@ export function HubScreen({ token }: { token: string | null }) {
             <div className="flex-1" />
           )}
         </div>
+        {wifiCard("bottom")}
         {previewBadge}
         {errorLine}
       </div>
@@ -784,6 +863,7 @@ export function HubScreen({ token }: { token: string | null }) {
         </div>
         {weekStrip ? <div className="mt-[0.5vw] h-[27%] shrink-0 overflow-hidden rounded-[0.6vw]">{weekStrip}</div> : null}
       </div>
+      {hasPhotos ? wifiCard(swapped ? "wideRight" : "wideLeft") : wifiCard("bottom")}
       {!token ? (
         <p className="absolute left-1/2 top-[0.6vw] -translate-x-1/2 rounded-full bg-amber-500/90 px-[1vw] py-[0.2vw] text-[0.8vw] font-medium text-stone-950">
           Preview. Add your TV in Settings, TV hub.

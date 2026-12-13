@@ -1,5 +1,6 @@
 -- AlterTable
 ALTER TABLE "CalendarSource" ADD COLUMN     "color" TEXT NOT NULL DEFAULT '',
+ADD COLUMN     "hubKind" TEXT NOT NULL DEFAULT '',
 ADD COLUMN     "showOnHub" BOOLEAN NOT NULL DEFAULT true;
 
 -- CreateTable
@@ -11,6 +12,14 @@ CREATE TABLE "HubSettings" (
     "showTodos" BOOLEAN NOT NULL DEFAULT true,
     "showChores" BOOLEAN NOT NULL DEFAULT true,
     "showShopping" BOOLEAN NOT NULL DEFAULT true,
+    "showDinner" BOOLEAN NOT NULL DEFAULT true,
+    "schoolMenuUrl" TEXT NOT NULL DEFAULT '',
+    "schoolMeals" TEXT NOT NULL DEFAULT 'lunch',
+    "showWifi" BOOLEAN NOT NULL DEFAULT false,
+    "wifiSsid" TEXT NOT NULL DEFAULT '',
+    "wifiSecretCiphertext" TEXT NOT NULL DEFAULT '',
+    "wifiSecurity" TEXT NOT NULL DEFAULT 'WPA',
+    "wifiHidden" BOOLEAN NOT NULL DEFAULT false,
     "calendarDays" INTEGER NOT NULL DEFAULT 7,
     "calendarWeeks" INTEGER NOT NULL DEFAULT 4,
     "layout" TEXT NOT NULL DEFAULT 'auto',

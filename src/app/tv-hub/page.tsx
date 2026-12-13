@@ -10,7 +10,6 @@ import {
   type CalendarSourceWire,
   type HubDisplayWire,
   type HubSettingsResponse,
-  type HubSettingsWire,
 } from "@/lib/client-api";
 
 const card = "rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-4";
@@ -86,6 +85,9 @@ export default function TvHubPage() {
   const [tvOn, setTvOn] = useState("");
   const [tvOff, setTvOff] = useState("");
   const [drive, setDrive] = useState("");
+  const [schoolUrl, setSchoolUrl] = useState("");
+  const [wifiSsid, setWifiSsid] = useState("");
+  const [wifiPassword, setWifiPassword] = useState("");
   const [uploading, setUploading] = useState(false);
   const [photos, setPhotos] = useState<{ id: string; ref: string }[]>([]);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -100,6 +102,8 @@ export default function TvHubPage() {
     const d = await clientApi.hubSettings();
     setData(d);
     setDrive(d.settings.driveFolderUrl);
+    setSchoolUrl(d.settings.schoolMenuUrl);
+    setWifiSsid(d.settings.wifiSsid);
     setPhotos((await clientApi.hubPhotos()).photos);
     setCalendars((await clientApi.calendarSources().catch(() => ({ sources: [] }))).sources);
   }, []);
@@ -113,18 +117,28 @@ export default function TvHubPage() {
     return () => clearTimeout(t);
   }, [load]);
 
-  async function save(patch: Partial<HubSettingsWire>, okText = "Saved. The TV updates within a minute.") {
+  async function save(patch: Parameters<typeof clientApi.patchHubSettings>[0], okText = "Saved. The TV updates within a minute."): Promise<boolean> {
     setMsg(null);
     try {
       const r = await clientApi.patchHubSettings(patch);
       setData((cur) => (cur ? { ...cur, settings: r.settings } : cur));
       setPreviewKey((k) => k + 1);
-      if (r.driveCheck) {
+      if (r.schoolCheck) {
+        setMsg(
+          r.schoolCheck.error
+            ? `Saved, but the school menu didn't load: ${r.schoolCheck.error}`
+            : r.schoolCheck.days
+              ? `Found the school menu for ${r.schoolCheck.days} of the next 14 days.`
+              : "Saved. MealViewer has no menu for the next two weeks yet.",
+        );
+      } else if (r.driveCheck) {
         setMsg(r.driveCheck.error ? r.driveCheck.error : `Found ${r.driveCheck.count} photos in the Google Drive folder.`);
         await load();
       } else setMsg(okText);
+      return true;
     } catch (e) {
       setMsg(e instanceof Error ? e.message : "Couldn't save");
+      return false;
     }
   }
 
@@ -165,7 +179,7 @@ export default function TvHubPage() {
   const s = data.settings;
   const origin = typeof window !== "undefined" ? window.location.origin : "";
   const link = created ? `${origin}/hub/${created.token}` : "";
-  const timesOk = (!tvOn && !tvOff) || (/^\d{1,2}:\d{2}$/.test(tvOn) && /^\d{1,2}:\d{2}$/.test(tvOff));
+  const timesOk = (!tvOn && !tvOff) || (/^([01]?\d|2[0-3]):[0-5]\d$/.test(tvOn) && /^([01]?\d|2[0-3]):[0-5]\d$/.test(tvOff));
   const command = created
     ? `curl -fsSL ${origin}/pi/slipnote-tv-setup.sh | sudo bash -s -- '${link}'${tvOn && tvOff && timesOk ? ` --tv-on ${tvOn} --tv-off ${tvOff}` : ""}`
     : "";
@@ -218,12 +232,12 @@ export default function TvHubPage() {
         </p>
         {calendars.length ? (
           <ul className="mt-2 divide-y divide-[var(--line)] text-sm">
-            {calendars.map((c, i) => (
+            {calendars.map((c) => (
               <li key={c.id} className="flex items-center gap-3 py-2">
                 <ColorPicker
                   label={c.label}
                   value={c.color ?? ""}
-                  fallback={HUB_PALETTE[i % HUB_PALETTE.length]!}
+                  fallback={c.tvColor ?? HUB_PALETTE[0]!}
                   onChange={(color) => {
                     setCalendars((cur) => cur.map((x) => (x.id === c.id ? { ...x, color } : x)));
                     clientApi
@@ -236,6 +250,26 @@ export default function TvHubPage() {
                   }}
                 />
                 <span className="min-w-0 flex-1 truncate">{c.label}</span>
+                <select
+                  aria-label={`What ${c.label} is`}
+                  className="shrink-0 rounded-lg border border-[var(--line)] bg-[var(--background)] px-1.5 py-1 text-xs"
+                  value={c.hubKind ?? ""}
+                  onChange={(e) => {
+                    const hubKind = e.target.value as "" | "lunch" | "school";
+                    setCalendars((cur) => cur.map((x) => (x.id === c.id ? { ...x, hubKind } : x)));
+                    clientApi
+                      .patchCalendarSource(c.id, { hubKind })
+                      .then(() => {
+                        setMsg("Saved. The TV updates within a minute.");
+                        setPreviewKey((k) => k + 1);
+                      })
+                      .catch((err) => setMsg(err.message));
+                  }}
+                >
+                  <option value="">Events</option>
+                  <option value="school">School calendar</option>
+                  <option value="lunch">Lunch menu</option>
+                </select>
                 <span className="shrink-0 text-xs text-[var(--muted)]">
                   {c.visibility === "PRIVATE" ? "Private, not on TV" : (c.showOnHub ?? true) ? "On TV" : "Not on TV"}
                 </span>
@@ -351,6 +385,7 @@ export default function TvHubPage() {
           <Toggle label="To-dos" hint="Today's and overdue tasks from shared lists" checked={s.showTodos} disabled={locked} onChange={(v) => save({ showTodos: v })} />
           <Toggle label="Shopping list" hint="Shown as a checklist on a tall screen" checked={s.showShopping} disabled={locked} onChange={(v) => save({ showShopping: v })} />
           <Toggle label="Kids' chores" checked={s.showChores} disabled={locked} onChange={(v) => save({ showChores: v })} />
+          <Toggle label="Dinner" hint="Each day's dinner from the meal planner" checked={s.showDinner} disabled={locked} onChange={(v) => save({ showDinner: v })} />
           <label className="flex items-center justify-between gap-4 py-2">
             <span>
               <span className="block text-[15px]">Screen shape</span>
@@ -415,6 +450,119 @@ export default function TvHubPage() {
             Weather address
           </Link>
         </p>
+      </section>
+
+      <section className={`${card} mt-6`} aria-label="School">
+        <h2 className="font-medium">School</h2>
+        <p className="mt-1 text-xs text-[var(--muted)]">
+          The school menu shows on each day. Find your school on MealViewer and paste the link to its page. Early release and no-school days are
+          spotted from your calendars (events like &ldquo;Early Release&rdquo; or &ldquo;No School&rdquo;) and marked on the day. Set the
+          school&rsquo;s own calendar to &ldquo;School calendar&rdquo; under Calendar colours so &ldquo;Winter Break&rdquo; and &ldquo;Half Day&rdquo; count too.
+        </p>
+        <label className="mt-3 block text-sm">
+          MealViewer school link
+          <input
+            className={`${input} mt-1`}
+            disabled={locked}
+            placeholder="https://schools.mealviewer.com/school/YourSchool"
+            value={schoolUrl}
+            onChange={(e) => setSchoolUrl(e.target.value)}
+          />
+        </label>
+        {!locked ? (
+          <div className="mt-2 flex gap-2">
+            <button type="button" className="rounded-lg bg-amber-500 px-3 py-1.5 text-sm font-medium text-stone-950" onClick={() => save({ schoolMenuUrl: schoolUrl.trim() })}>
+              Save and check
+            </button>
+            {s.schoolMenuUrl ? (
+              <button type="button" className="rounded-lg border border-[var(--line)] px-3 py-1.5 text-sm" onClick={() => { setSchoolUrl(""); void save({ schoolMenuUrl: "" }); }}>
+                Remove
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+        <div className="mt-3 flex gap-5 text-sm">
+          {(["lunch", "breakfast"] as const).map((meal) => {
+            const chosen = s.schoolMeals.split(",").filter(Boolean);
+            const on = chosen.includes(meal);
+            return (
+              <label key={meal} className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  className="h-5 w-5 accent-amber-500"
+                  disabled={locked}
+                  checked={on}
+                  onChange={(e) => {
+                    const next = (["lunch", "breakfast"] as const).filter((m) => (m === meal ? e.target.checked : chosen.includes(m)));
+                    void save({ schoolMeals: next.join(",") });
+                  }}
+                />
+                {meal === "lunch" ? "Lunch" : "Breakfast"}
+              </label>
+            );
+          })}
+        </div>
+        <p className="mt-2 text-xs text-[var(--muted)]">
+          School not on MealViewer? If its menu is a calendar, connect it on the Today page and set it to &ldquo;Lunch menu&rdquo; under Calendar colours.
+        </p>
+      </section>
+
+      <section className={`${card} mt-6`} aria-label="Guest Wi-Fi">
+        <h2 className="font-medium">Guest Wi-Fi</h2>
+        <p className="mt-1 text-xs text-[var(--muted)]">
+          A QR code guests can scan with their phone camera to join. It moves to a new spot on the screen every 10 minutes so it can&rsquo;t burn
+          in. The password is stored encrypted and never shown again here.
+        </p>
+        <Toggle label="Show on the TV" checked={s.showWifi} disabled={locked} onChange={(v) => save({ showWifi: v })} />
+        <label className="mt-1 block text-sm">
+          Network name
+          <input className={`${input} mt-1`} disabled={locked} maxLength={32} value={wifiSsid} onChange={(e) => setWifiSsid(e.target.value)} />
+        </label>
+        {s.wifiSecurity !== "nopass" ? (
+          <label className="mt-2 block text-sm">
+            Password
+            <input
+              className={`${input} mt-1`}
+              disabled={locked}
+              type="password"
+              autoComplete="new-password"
+              maxLength={63}
+              placeholder={s.wifiPasswordSet ? "Saved. Type a new one to change it." : ""}
+              value={wifiPassword}
+              onChange={(e) => setWifiPassword(e.target.value)}
+            />
+          </label>
+        ) : null}
+        <label className="mt-2 flex items-center justify-between gap-4 text-sm">
+          <span>Security</span>
+          <select
+            className="rounded-lg border border-[var(--line)] bg-[var(--background)] px-2 py-1 text-sm"
+            disabled={locked}
+            value={s.wifiSecurity}
+            onChange={(e) => save({ wifiSecurity: e.target.value as "WPA" | "WEP" | "nopass" })}
+          >
+            <option value="WPA">WPA / WPA2 / WPA3 (most networks)</option>
+            <option value="WEP">WEP (old)</option>
+            <option value="nopass">No password</option>
+          </select>
+        </label>
+        <Toggle label="Hidden network" checked={s.wifiHidden} disabled={locked} onChange={(v) => save({ wifiHidden: v })} />
+        {!locked ? (
+          <button
+            type="button"
+            className="mt-2 rounded-lg bg-amber-500 px-3 py-1.5 text-sm font-medium text-stone-950"
+            onClick={() => {
+              void save({ wifiSsid: wifiSsid.trim(), ...(wifiPassword ? { wifiPassword } : {}) }, "Wi-Fi saved. The TV updates within a minute.").then((ok) => {
+                if (ok) setWifiPassword("");
+              });
+            }}
+          >
+            Save Wi-Fi
+          </button>
+        ) : null}
+        {s.showWifi && (!s.wifiSsid || (s.wifiSecurity !== "nopass" && !s.wifiPasswordSet)) ? (
+          <p className="mt-2 text-xs text-amber-300">Add the network name{s.wifiSecurity !== "nopass" ? " and password" : ""} to show the code.</p>
+        ) : null}
       </section>
 
       <section className={`${card} mt-6`} aria-label="Photos">

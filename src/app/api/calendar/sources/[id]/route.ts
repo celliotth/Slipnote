@@ -8,6 +8,7 @@ const patchSchema = z.object({
   visibility: z.enum(["SHARED", "PRIVATE"]).optional(),
   color: z.string().regex(/^(#[0-9a-fA-F]{6})?$/).optional(),
   showOnHub: z.boolean().optional(),
+  hubKind: z.enum(["", "lunch", "school"]).optional(),
 });
 
 export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
@@ -34,6 +35,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
       syncError: true,
       color: true,
       showOnHub: true,
+      hubKind: true,
     },
   });
   return jsonOk({ source });

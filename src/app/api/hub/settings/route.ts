@@ -2,15 +2,19 @@ import { prisma } from "@/lib/db";
 import { jsonError, jsonOk } from "@/lib/api";
 import { requireApiAuth } from "@/lib/auth/guard";
 import { requireAdminApi } from "@/lib/auth/admin";
+import { encryptAtRest } from "@/lib/crypto/secrets";
+import { DateTime } from "luxon";
+import { fetchSchoolMenu, mealViewerSchool } from "@/lib/hub/school-menu";
 import { getHubSettings, hubSettingsPatch } from "@/lib/hub/settings";
 import { listHubPhotos } from "@/lib/hub/photos";
 import { driveFolderId, listDriveFolderImages } from "@/lib/hub/drive-folder";
 
+/** Settings for the page. The Wi-Fi password never leaves the server; the page only learns it's set. */
 function shape(s: Awaited<ReturnType<typeof getHubSettings>>) {
-  const { householdId: _h, updatedAt: _u, ...rest } = s;
+  const { householdId: _h, updatedAt: _u, wifiSecretCiphertext, ...rest } = s;
   void _h;
   void _u;
-  return rest;
+  return { ...rest, wifiPasswordSet: wifiSecretCiphertext !== "" };
 }
 
 /** TV hub settings plus what the settings page needs to explain them. */
@@ -42,13 +46,21 @@ export async function PATCH(req: Request) {
   const parsed = hubSettingsPatch.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return jsonError("Those settings don't look right", 400);
   const data = parsed.data;
+  if (data.schoolMenuUrl && !mealViewerSchool(data.schoolMenuUrl)) {
+    return jsonError("That doesn't look like a MealViewer school link (schools.mealviewer.com/school/…).", 400);
+  }
   if (data.driveFolderUrl !== undefined && data.driveFolderUrl.trim()) {
     if (!driveFolderId(data.driveFolderUrl)) return jsonError("That doesn't look like a Google Drive folder link.", 400);
   }
   await getHubSettings(auth.session.householdId);
+  const { wifiPassword, ...rest } = data;
   const settings = await prisma.hubSettings.update({
     where: { householdId: auth.session.householdId },
-    data: { ...data, ...(data.driveFolderUrl !== undefined ? { driveFolderUrl: data.driveFolderUrl.trim() } : {}) },
+    data: {
+      ...rest,
+      ...(data.driveFolderUrl !== undefined ? { driveFolderUrl: data.driveFolderUrl.trim() } : {}),
+      ...(wifiPassword !== undefined ? { wifiSecretCiphertext: wifiPassword ? encryptAtRest(wifiPassword) : "" } : {}),
+    },
   });
   let driveCheck: { count: number; error: string | null } | null = null;
   const folderId = driveFolderId(settings.driveFolderUrl);
@@ -56,5 +68,21 @@ export async function PATCH(req: Request) {
     const { files, error } = await listDriveFolderImages(folderId, { force: true });
     driveCheck = { count: files.length, error };
   }
-  return jsonOk({ settings: shape(settings), driveCheck });
+  // A new school link: try it now, so the page can say whether it worked.
+  let schoolCheck: { days: number; error: string | null } | null = null;
+  const school = mealViewerSchool(settings.schoolMenuUrl);
+  const meals = settings.schoolMeals.split(",").filter(Boolean);
+  if ((data.schoolMenuUrl !== undefined || data.schoolMeals !== undefined) && school && meals.length) {
+    const tz = (await prisma.household.findUniqueOrThrow({ where: { id: auth.session.householdId }, select: { timeZone: true } })).timeZone;
+    const today = DateTime.now().setZone(tz).startOf("day");
+    const { menu, error } = await fetchSchoolMenu(
+      school,
+      today.toISODate()!,
+      today.plus({ days: 13 }).toISODate()!,
+      meals,
+      { force: true },
+    );
+    schoolCheck = { days: menu.size, error };
+  }
+  return jsonOk({ settings: shape(settings), driveCheck, schoolCheck });
 }

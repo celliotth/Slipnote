@@ -22,6 +22,28 @@ async function loadGoogleSource(id: string, userId: string) {
   return { source, secret };
 }
 
+/** Google calendar ids this person has already added ("primary" counts as the account's main one). */
+async function addedCalendarIds(userId: string, calendars: { id: string; primary?: boolean }[]) {
+  const mine = await prisma.calendarSource.findMany({
+    where: { userId, type: "GOOGLE" },
+    select: { secretCiphertext: true },
+  });
+  const added = new Set(
+    mine.map((m) => {
+      try {
+        return (JSON.parse(decryptAtRest(m.secretCiphertext)) as GoogleTokenSecret).calendarId;
+      } catch {
+        return "";
+      }
+    }),
+  );
+  if (added.has("primary")) {
+    const primary = calendars.find((c) => c.primary);
+    if (primary) added.add(primary.id);
+  }
+  return added;
+}
+
 /** The calendars this connected Google account can see, and which are already added. */
 export async function GET(_req: Request, { params }: Params) {
   const auth = await requireApiAuth();
@@ -31,25 +53,7 @@ export async function GET(_req: Request, { params }: Params) {
     const found = await loadGoogleSource(id, auth.session!.userId);
     if (!found) return jsonError("Not found", 404);
     const calendars = await listGoogleCalendars(found.secret);
-    // Calendars already added from this person's Google sources (same account or not, the id is unique).
-    const mine = await prisma.calendarSource.findMany({
-      where: { userId: auth.session!.userId, type: "GOOGLE" },
-      select: { secretCiphertext: true },
-    });
-    const added = new Set(
-      mine.map((m) => {
-        try {
-          return (JSON.parse(decryptAtRest(m.secretCiphertext)) as GoogleTokenSecret).calendarId;
-        } catch {
-          return "";
-        }
-      }),
-    );
-    // "primary" is how the first connection stores the account's main calendar.
-    if (added.has("primary")) {
-      const primary = calendars.find((c) => c.primary);
-      if (primary) added.add(primary.id);
-    }
+    const added = await addedCalendarIds(auth.session!.userId, calendars);
     return jsonOk({ calendars: calendars.map((c) => ({ ...c, added: added.has(c.id) })) });
   } catch (e) {
     return jsonError(e instanceof Error ? e.message : "Could not list Google calendars", 502);
@@ -75,6 +79,9 @@ export async function POST(req: Request, { params }: Params) {
     const calendars = await listGoogleCalendars(found.secret);
     if (!calendars.some((c) => c.id === parsed.data.calendarId)) {
       return jsonError("That calendar isn't in this Google account", 400);
+    }
+    if ((await addedCalendarIds(auth.session!.userId, calendars)).has(parsed.data.calendarId)) {
+      return jsonError("That calendar is already added", 409);
     }
     const source = await prisma.calendarSource.create({
       data: {

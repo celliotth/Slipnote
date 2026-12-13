@@ -2,6 +2,7 @@ import { DateTime } from "luxon";
 import { prisma } from "@/lib/db";
 import { formatEventTimeInZone } from "@/lib/calendar/local-day";
 import { calendarColor } from "./screen-care";
+import type { SchoolMeal } from "./school-menu";
 
 export interface HubEvent {
   id: string;
@@ -27,6 +28,52 @@ export interface HubDay {
   isToday: boolean;
   isPast: boolean;
   events: HubEvent[];
+  /** School meals: from MealViewer, or from a calendar marked "Lunch menu". */
+  schoolMeals: SchoolMeal[];
+  /** "early" for an early-release day, "closed" for no school, from event titles. */
+  school: SchoolDay;
+  /** Planned dinner from the meal planner (filled in by the data route), or null. */
+  dinner: string | null;
+}
+
+export type SchoolDay = "early" | "closed" | null;
+
+// Clear school phrases: safe to look for on any calendar.
+const NO_SCHOOL_STRICT =
+  /\b(no school|no classes|schools? (is |are )?closed|student holiday|teacher (work|planning|in-?service) day|professional (development|learning) day)\b/i;
+const EARLY_STRICT = /\b(early (release|dismissal)|early-release)\b/i;
+// Looser phrases ("Winter Break", "Half Day") that adults' calendars use too: only on school calendars.
+const NO_SCHOOL_LOOSE = /\b((winter|spring|fall|thanksgiving|christmas|holiday) break|holiday)\b/i;
+const EARLY_LOOSE = /\b(half[- ]day|minimum day|early out)\b/i;
+
+/**
+ * Whether a day says school lets out early or is closed. Closed wins. Titles from calendars marked
+ * "School calendar" are read with looser phrases; others only with clearly school-only ones.
+ */
+export function schoolDayFromTitles(titles: string[], schoolTitles: string[] = []): SchoolDay {
+  if (titles.some((t) => NO_SCHOOL_STRICT.test(t)) || schoolTitles.some((t) => NO_SCHOOL_STRICT.test(t) || NO_SCHOOL_LOOSE.test(t))) return "closed";
+  if (titles.some((t) => EARLY_STRICT.test(t)) || schoolTitles.some((t) => EARLY_STRICT.test(t) || EARLY_LOOSE.test(t))) return "early";
+  return null;
+}
+
+/** Which calendars the TV shows, in the order that decides their automatic colours. */
+function hubSourcesWhere(householdId: string) {
+  return { householdId, visibility: "SHARED" as const, showOnHub: true };
+}
+
+/**
+ * The colour the TV uses for each calendar, by id, so pickers can show the same colour while none
+ * has been picked. Calendars that aren't on the TV get the first palette colour.
+ */
+export async function hubColorsFor(householdId: string, ids: string[]): Promise<Record<string, string>> {
+  const onTv = await prisma.calendarSource.findMany({
+    where: hubSourcesWhere(householdId),
+    orderBy: { createdAt: "asc" },
+    select: { id: true, color: true },
+  });
+  const index = new Map(onTv.map((s, i) => [s.id, i]));
+  const saved = new Map(onTv.map((s) => [s.id, s.color]));
+  return Object.fromEntries(ids.map((id) => [id, calendarColor(saved.get(id) ?? "", index.get(id) ?? 0)]));
 }
 
 /** "6p", "10:30a": short enough for a month grid on a portrait TV. */
@@ -49,10 +96,12 @@ export async function hubCalendarDays(
   opts: { fromWeekStart?: boolean } = {},
 ) {
   const sources = await prisma.calendarSource.findMany({
-    where: { householdId, visibility: "SHARED", showOnHub: true },
+    where: hubSourcesWhere(householdId),
     orderBy: { createdAt: "asc" },
-    select: { id: true, label: true, color: true },
+    select: { id: true, label: true, color: true, hubKind: true },
   });
+  const lunchIds = new Set(sources.filter((s) => s.hubKind === "lunch").map((s) => s.id));
+  const schoolIds = new Set(sources.filter((s) => s.hubKind === "school" || s.hubKind === "lunch").map((s) => s.id));
   const colorOf = new Map(sources.map((s, i) => [s.id, calendarColor(s.color, i)]));
   const labelOf = new Map(sources.map((s) => [s.id, s.label]));
   const colorSetOf = new Map(sources.map((s) => [s.id, /^#[0-9a-fA-F]{6}$/.test(s.color)]));
@@ -68,7 +117,7 @@ export async function hubCalendarDays(
           endAt: { gt: first.toUTC().toJSDate() },
         },
         orderBy: [{ startAt: "asc" }],
-        take: 600,
+        take: 3000,
       })
     : [];
 
@@ -76,8 +125,10 @@ export async function hubCalendarDays(
   for (let i = 0; i < days; i++) {
     const dayStart = first.plus({ days: i });
     const dayEnd = dayStart.plus({ days: 1 });
-    const events = rows
-      .filter((r) => r.startAt < dayEnd.toUTC().toJSDate() && r.endAt > dayStart.toUTC().toJSDate())
+    const onDay = rows.filter((r) => r.startAt < dayEnd.toUTC().toJSDate() && r.endAt > dayStart.toUTC().toJSDate());
+    const lunchItems = onDay.filter((r) => lunchIds.has(r.sourceId)).map((r) => r.title.trim()).filter(Boolean);
+    const events = onDay
+      .filter((r) => !lunchIds.has(r.sourceId))
       .map((r) => ({
         id: `${r.id}:${i}`,
         title: r.title,
@@ -100,10 +151,16 @@ export async function hubCalendarDays(
       isToday: offset === 0,
       isPast: offset < 0,
       events,
+      schoolMeals: lunchItems.length ? [{ meal: "Lunch", items: [...new Set(lunchItems)].join(", ") }] : [],
+      school: schoolDayFromTitles(
+        onDay.filter((r) => !schoolIds.has(r.sourceId)).map((r) => r.title),
+        onDay.filter((r) => schoolIds.has(r.sourceId)).map((r) => r.title),
+      ),
+      dinner: null,
     });
   }
   return {
     days: out,
-    calendars: sources.map((s) => ({ name: s.label, color: colorOf.get(s.id)! })),
+    calendars: sources.filter((s) => !lunchIds.has(s.id)).map((s) => ({ name: s.label, color: colorOf.get(s.id)! })),
   };
 }
