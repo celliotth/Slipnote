@@ -115,8 +115,9 @@ They are stored encrypted in the database. Nothing needs to be set in the contai
 
 **TV hub.** A DAKboard-style wall screen: clock, weather, shared Google or iCal calendars in colour, a photo
 slideshow from a shared Google Drive folder or phone uploads, to-dos and chores, with burn-in protection and a
-night mode. Add a screen in **More, TV hub**: a Raspberry Pi gets one copy-paste setup line and then never needs
-its memory card touched again. See [docs/tv-hub.md](docs/tv-hub.md).
+night mode. **More, TV hub, Set up a new screen** is a step-by-step guide: a Raspberry Pi gets one short setup line
+and then never needs its memory card touched again, and any other screen just opens `/tv`. The TV shows a
+code; type it in the app to connect. See [docs/tv-hub.md](docs/tv-hub.md).
 
 **HTTPS.** The microphone button and push notifications need a secure address. See [docs/https.md](docs/https.md) for three ways to get one.
 

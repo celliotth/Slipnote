@@ -9,6 +9,7 @@ import {
   sidesSwapped,
   wifiSpot,
 } from "@/lib/hub/screen-care";
+import { forgetSavedScreen } from "@/lib/hub/saved-screen";
 
 interface HubEvent {
   id: string;
@@ -313,7 +314,17 @@ export function HubScreen({ token }: { token: string | null }) {
         // calendar and lists right away instead of leaving the last copy up.
         if (res.status === 401 || res.status === 403) {
           setData(null);
-          setError("This screen isn't connected to SlipNote. Add it again in More, then TV hub.");
+          if (!token) {
+            setError("Sign in to SlipNote to see the preview.");
+            return;
+          }
+          // This browser connected itself through /tv and the screen was removed since: start again
+          // there, which shows a new code.
+          if (forgetSavedScreen(token)) {
+            window.location.replace("/tv");
+            return;
+          }
+          setError("This screen isn't connected to SlipNote. To connect it, open SlipNote on your phone: More, TV hub, Set up a new screen.");
           return;
         }
         setError(body.error ?? "SlipNote isn't answering");
@@ -332,7 +343,7 @@ export function HubScreen({ token }: { token: string | null }) {
       // Keep showing what we have; the next poll tries again.
       setError((e) => e ?? null);
     }
-  }, [q]);
+  }, [q, token]);
 
   useEffect(() => {
     const first = setTimeout(() => void load(), 0);

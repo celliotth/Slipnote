@@ -29,16 +29,29 @@ the TV itself never needs touching after the first setup.
 
 ## Adding a screen
 
-**More, TV hub, Add a screen.** SlipNote shows two things, once:
+**More, TV hub, Set up a new screen** walks through it one step at a time, in plain words, for both kinds
+of screen. It is written so someone who has never used a Raspberry Pi can follow it.
 
-1. **A line for a Raspberry Pi.** Put Raspberry Pi OS Lite on a memory card with Raspberry Pi Imager
-   (set the Wi-Fi and a user there), start the Pi, sign in, and paste the line. It installs a minimal
-   full-screen browser, starts SlipNote on boot, restarts the browser at 3:30 every night, and locks the
-   memory card read-only so power cuts can't damage it. Optional: fill in TV on and off times to have the
-   Pi switch the TV over HDMI-CEC.
-2. **A link** for any other screen: a tablet, a smart TV browser or a laptop.
+Every new screen shows a big six-letter code. Type that code under **More, TV hub, Connect a screen** (or at
+the last step of the guide) and the screen is connected within a few seconds. Codes last 30 minutes; the
+screen shows a fresh one when a code runs out.
 
-The link holds the screen's secret, so treat it like a key. **Remove** a screen to cancel its link.
+1. **A Raspberry Pi.** Put Raspberry Pi OS Lite on a memory card with Raspberry Pi Imager (the guide lists
+   each setting), start the Pi, sign in, and type the one line the guide shows, such as
+   `curl -fsSL http://your-server:43123/pi | sudo bash -s -- --rotate 90` (leave out `--rotate 90` for a TV
+   that hangs wide). It installs a minimal full-screen browser, starts SlipNote on boot, restarts the
+   browser at 3:30 every night, and locks the memory card read-only so power cuts can't damage it. The code
+   shows on the screen right at the start of the setup; once it's typed, the install carries on by itself.
+   Optional: fill in TV on and off times to have the Pi switch the TV over
+   HDMI-CEC.
+2. **A smart TV, Fire TV Stick, tablet or laptop.** Open its web browser, go to `http://your-server:43123/tv`
+   and the code appears.
+
+SlipNote makes each screen's secret itself and hands it over once the code is typed, so nobody can plant a
+link of their own on your TV. The Pi keeps it in `/etc/slipnote-hub-url`, a browser in its local storage,
+and the server only keeps a fingerprint of it. **Remove** a screen to disconnect it: a TV browser then shows
+a new code by itself, and a Pi needs its setup line run again (see below). **Advanced: make a screen link by hand** still makes a ready-made link, for screens where typing
+a code isn't possible.
 
 Changes to the layout, calendars and photos reach the TV within a minute. **Reload TVs** forces a fresh
 start, and every TV also reloads itself when SlipNote is updated.
@@ -52,7 +65,8 @@ A Pi 4 or 5 is noticeably smoother.
 ### Changing the Pi later
 
 You shouldn't need to: everything comes from the server. To rerun the setup (for example to change
-the TV on and off times), on the Pi run `sudo slipnote-tv writable`, reboot, paste the setup line again.
+the TV on and off times), on the Pi run `sudo slipnote-tv writable`, reboot, and type the setup line again.
+The Pi keeps its link while SlipNote still knows it, so it stays connected (a removed Pi shows a new code).
 
 `sudo slipnote-tv status` shows whether the screen is running and whether the card is locked.
 

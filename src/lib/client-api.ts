@@ -402,6 +402,8 @@ export const clientApi = {
   reloadHubScreens: () => api<{ reloadVersion: number }>("/api/hub/reload", { method: "POST" }),
   addHubDisplay: (name: string) =>
     api<{ display: HubDisplayWire; token: string }>("/api/hub/displays", { method: "POST", body: JSON.stringify({ name }) }),
+  claimHubScreen: (code: string, name: string) =>
+    api<{ display: { id: string; name: string } }>("/api/hub/pair/claim", { method: "POST", body: JSON.stringify({ code, name }) }),
   removeHubDisplay: (id: string) => api<{ ok: boolean }>(`/api/hub/displays/${id}`, { method: "DELETE" }),
   hubPhotos: () =>
     api<{ photos: { id: string; ref: string; width: number; height: number; createdAt: string }[] }>("/api/hub/photos"),

@@ -1,11 +1,15 @@
 #!/bin/bash
 # SlipNote TV hub: turns a Raspberry Pi into a full-screen SlipNote screen.
 #
-# Run once on a fresh Raspberry Pi OS Lite, with the line SlipNote shows you in
-# Settings > TV hub > Add a screen. It looks like:
+# Run once on a fresh Raspberry Pi OS Lite. The easy way is the short line SlipNote shows in
+# More > TV hub > Set up a new screen, which looks like:
+#   curl -fsSL http://SERVER:43123/pi | sudo bash
+# The screen then shows a code; type it into SlipNote to connect it, and the setup carries on.
+#
+# You can also pass a screen link made by hand (older setups):
 #   curl -fsSL http://SERVER:43123/pi/slipnote-tv-setup.sh | sudo bash -s -- 'http://SERVER:43123/hub/SECRET'
 #
-# Options (after the link):
+# Options:
 #   --tv-on HH:MM --tv-off HH:MM   turn the TV on and off over HDMI (needs a TV with HDMI-CEC)
 #   --no-read-only                 leave the memory card writable (read-only is the default)
 #   --rotate 90|180|270            the TV is mounted on its side or upside down
@@ -20,6 +24,8 @@ die() { printf '\n\033[1;31mSetup stopped: %s\033[0m\n' "$*" >&2; exit 1; }
 
 [ "$(id -u)" = 0 ] || die "run it with sudo (the line from SlipNote already does)."
 
+# Filled in by SlipNote when the script is fetched from /pi (its own address, e.g. http://192.168.1.20:43123).
+SLIPNOTE_SERVER="${SLIPNOTE_SERVER:-}"
 URL=""; TV_ON=""; TV_OFF=""; READ_ONLY=1; ROTATE=0
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -31,8 +37,12 @@ while [ $# -gt 0 ]; do
     *) die "I don't know the option '$1'." ;;
   esac
 done
-[ -n "$URL" ] || die "the screen's link is missing. Copy the whole line from SlipNote."
-case "$URL" in */hub/*) ;; *) die "that link isn't a SlipNote TV hub link (it should contain /hub/)." ;; esac
+if [ -z "$URL" ]; then
+  [ -n "$SLIPNOTE_SERVER" ] || die "the SlipNote address is missing. Type the whole line from SlipNote."
+  case "$SLIPNOTE_SERVER" in http://*|https://*) ;; *) die "the SlipNote address should start with http:// or https://." ;; esac
+else
+  case "$URL" in */hub/*) ;; *) die "that link isn't a SlipNote TV hub link (it should contain /hub/)." ;; esac
+fi
 case "$ROTATE" in 0|90|180|270) ;; *) die "--rotate must be 90, 180 or 270." ;; esac
 valid_hm() { [[ "$1" =~ ^([01]?[0-9]|2[0-3]):[0-5][0-9]$ ]]; }
 if [ -n "$TV_ON$TV_OFF" ]; then
@@ -41,6 +51,62 @@ fi
 
 if findmnt -n -o FSTYPE / | grep -q overlay; then
   die "the memory card is locked (read-only). Run: sudo slipnote-tv writable, reboot, then run this again."
+fi
+
+# Pull one "name":"value" out of SlipNote's short JSON answers (values are letters, digits, - and _).
+json_field() { printf '%s' "$2" | sed -n "s/.*\"$1\":\"\([A-Za-z0-9_-]*\)\".*/\1/p"; }
+
+pair_url() {
+  curl -fsS --max-time 15 -X POST -H 'Content-Type: application/json' -d "$1" "$SLIPNOTE_SERVER/api/hub/pair"
+}
+
+# Show a code on this screen until someone types it into SlipNote, then keep the link SlipNote
+# makes for this screen. SlipNote makes every secret itself, so nobody can plant one ahead of time.
+connect_screen() {
+  local resp secret code state token
+  while :; do
+    resp="$(pair_url '{}')" || die "this Pi can't reach SlipNote at $SLIPNOTE_SERVER. Check the Pi is on the home Wi-Fi and SlipNote is running."
+    secret="$(json_field secret "$resp")"; code="$(json_field code "$resp")"
+    [ -n "$secret" ] && [ -n "$code" ] || die "SlipNote didn't give a code. Try again in a minute."
+    printf '\n\033[1;33mOn your phone, open SlipNote, tap More, then TV hub, then Connect a screen,\nand type this code:\033[0m\n\n'
+    printf '        \033[1;37m%s  %s\033[0m\n\n' "${code:0:3}" "${code:3:3}"
+    echo "Waiting for the code to be typed (it works for 30 minutes)..."
+    while :; do
+      sleep 4
+      resp="$(pair_url "{\"secret\":\"$secret\"}")" || continue
+      state="$(json_field state "$resp")"
+      if [ "$state" = paired ]; then
+        token="$(json_field token "$resp")"
+        [ -n "$token" ] || die "SlipNote didn't send this screen's link. Run the line again."
+        URL="$SLIPNOTE_SERVER/hub/$token"
+        echo "Connected!"
+        return
+      fi
+      if [ "$state" = expired ]; then echo "That code ran out. Here is a new one."; break; fi
+    done
+  done
+}
+
+if [ -z "$URL" ]; then
+  # Set up before? Keep this Pi's link while SlipNote still knows it, so it stays connected.
+  OLD="$(cat /etc/slipnote-hub-url 2>/dev/null || true)"
+  case "$OLD" in
+    "$SLIPNOTE_SERVER"/hub/*)
+      # Only a clear "not connected" answer means a new code; a slow or restarting server doesn't.
+      case "$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "$SLIPNOTE_SERVER/api/hub/data?display=${OLD##*/hub/}" || true)" in
+        401|403) ;;
+        *) URL="$OLD" ;;
+      esac ;;
+  esac
+  if [ -n "$URL" ]; then
+    say "This Pi is already connected to SlipNote; keeping that"
+  else
+    say "Connecting this screen to SlipNote"
+    connect_screen
+    # Keep the link right away, so running the line again after a problem doesn't ask for a new code.
+    echo "$URL" > /etc/slipnote-hub-url
+    chmod 644 /etc/slipnote-hub-url
+  fi
 fi
 
 KUSER="${SUDO_USER:-}"

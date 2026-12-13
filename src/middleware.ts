@@ -17,7 +17,10 @@ export function middleware(req: NextRequest) {
     pathname.startsWith("/_next") ||
     pathname.startsWith("/api/auth/login") ||
     pathname.startsWith("/api/reveal/") ||
-    publicPaths.some((p) => pathname.startsWith(p))
+    publicPaths.some((p) => pathname.startsWith(p)) ||
+    // Short addresses typed on a TV or a Raspberry Pi (exact, so /tv-hub still needs sign-in).
+    pathname === "/tv" ||
+    pathname === "/pi"
   ) {
     return forward();
   }
