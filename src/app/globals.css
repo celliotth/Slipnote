@@ -192,3 +192,23 @@ input[type="checkbox"],
 input[type="radio"] {
   accent-color: var(--accent);
 }
+
+/* TV hub screensaver: slow zoom and drift on full-screen photos. */
+@keyframes slipnote-kenburns {
+  from {
+    transform: scale(1);
+  }
+  to {
+    transform: scale(1.12) translate(var(--px, 0), var(--py, 0));
+  }
+}
+
+/* TV hub screensaver: a photo dealt onto the pile, flying in from off screen. */
+@keyframes slipnote-deal {
+  from {
+    transform: translate(var(--fx), var(--fy)) rotate(calc(var(--r) * 4));
+  }
+  to {
+    transform: translate(0, 0) rotate(var(--r));
+  }
+}

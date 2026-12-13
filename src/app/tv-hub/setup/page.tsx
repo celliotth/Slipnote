@@ -526,6 +526,50 @@ export default function TvSetupPage() {
                   </li>
                 </ul>
               </Step>
+
+              <Step n={5} title="Optional: an old tablet on the wall">
+                <p>
+                  For a Fire tablet or other Android tablet that should stay on
+                  by itself and wake when someone walks up, use{" "}
+                  <b>Fully Kiosk Browser</b> instead of Silk (download it on the
+                  tablet from{" "}
+                  <a
+                    className="text-amber-400 underline"
+                    href="https://www.fully-kiosk.com/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    fully-kiosk.com
+                  </a>
+                  ). In its settings:
+                </p>
+                <Settings
+                  rows={[
+                    ["Start URL", <span key="a" className="font-mono">{tvAddress}</span>],
+                    ["Device Management", <><b>Keep Screen On</b>: on</>],
+                    [
+                      "Motion Detection",
+                      <>
+                        <b>Enable Visual Motion Detection</b>: on (uses the
+                        tablet&apos;s front camera, on the tablet only)
+                      </>,
+                    ],
+                    [
+                      "Advanced Web Settings",
+                      <>
+                        <b>Enable JavaScript Interface</b>: on
+                      </>,
+                    ],
+                  ]}
+                />
+                <p className="text-sm text-[var(--muted)]">
+                  Motion detection and the JavaScript interface need Fully&apos;s
+                  one-time PLUS license for that tablet. Without it the tablet
+                  still works; it just stays awake. Then, in SlipNote, open TV
+                  hub, Screens, <b>Customize</b> next to the tablet, pick{" "}
+                  <b>Small tablet</b> and turn <b>Wake on motion</b> on.
+                </p>
+              </Step>
             </>
           ) : null}
 

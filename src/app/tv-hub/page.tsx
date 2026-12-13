@@ -5,6 +5,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ColorPicker } from "@/components/hub/ColorPicker";
 import { ConnectScreen } from "@/components/hub/ConnectScreen";
 import { CamsSettings } from "@/components/hub/CamsSettings";
+import { PresenceSettings } from "@/components/hub/PresenceSettings";
+import { ScreenSettings } from "@/components/hub/ScreenSettings";
 import { HUB_PALETTE } from "@/lib/hub/screen-care";
 import {
   clientApi,
@@ -80,6 +82,7 @@ function ago(iso: string | null): string {
 
 export default function TvHubPage() {
   const [data, setData] = useState<HubSettingsResponse | null>(null);
+  const [openScreen, setOpenScreen] = useState<string | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [newName, setNewName] = useState("Living room TV");
@@ -288,11 +291,23 @@ export default function TvHubPage() {
           <h2 className="font-medium">Screens</h2>
           <ul className="mt-2 divide-y divide-[var(--line)] text-sm">
             {data.displays.map((d) => (
-              <li key={d.id} className="flex items-center justify-between gap-3 py-2">
+              <li key={d.id} className="py-2">
+                <div className="flex items-center justify-between gap-3">
                 <span>
                   {d.name}
-                  <span className="block text-xs text-[var(--muted)]">{ago(d.lastSeenAt)}</span>
+                  <span className="block text-xs text-[var(--muted)]">
+                    {ago(d.lastSeenAt)}
+                    {Object.keys(d.overrides ?? {}).length ? " · own settings" : ""}
+                  </span>
                 </span>
+                <span className="flex items-center gap-3">
+                <button
+                  type="button"
+                  className="text-xs text-amber-400"
+                  onClick={() => setOpenScreen(openScreen === d.id ? null : d.id)}
+                >
+                  {openScreen === d.id ? "Close" : "Customize"}
+                </button>
                 <button
                   type="button"
                   className="text-xs text-[var(--muted)]"
@@ -303,6 +318,14 @@ export default function TvHubPage() {
                 >
                   Remove
                 </button>
+                </span>
+                </div>
+                {openScreen === d.id ? (
+                  <ScreenSettings
+                    display={d}
+                    onSaved={(nd) => setData((cur) => (cur ? { ...cur, displays: cur.displays.map((x) => (x.id === nd.id ? nd : x)) } : cur))}
+                  />
+                ) : null}
               </li>
             ))}
             {data.displays.length === 0 ? <li className="py-2 text-[var(--muted)]">No screens yet.</li> : null}
@@ -583,6 +606,7 @@ export default function TvHubPage() {
       </section>
 
       <CamsSettings s={s} locked={locked} save={save} />
+      <PresenceSettings s={s} locked={locked} save={save} />
 
       <section className={`${card} mt-6`} aria-label="Photos">
         <h2 className="font-medium">Photos</h2>

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { jsonError, jsonOk } from "@/lib/api";
 import { hubViewer } from "@/lib/hub/auth";
-import { getHubSettings } from "@/lib/hub/settings";
+import { getScreenSettings } from "@/lib/hub/display-overrides";
 import { makeLimiter } from "@/lib/hub/pairing";
 import { NestError, extendDoorStream, getNest, startDoorStream, stopDoorStream } from "@/lib/hub/nest";
 
@@ -23,7 +23,7 @@ export async function POST(req: Request) {
   if (!viewer) return jsonError("This screen isn't connected", 401);
   const parsed = schema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return jsonError("Bad request", 400);
-  const settings = await getHubSettings(viewer.householdId);
+  const settings = await getScreenSettings(viewer.householdId, viewer.displayId);
   if (!settings.doorbellEnabled) return jsonError("The doorbell is turned off in TV hub settings", 409);
   const row = await getNest(viewer.householdId);
   const who = viewer.displayId ?? `user:${viewer.householdId}`;

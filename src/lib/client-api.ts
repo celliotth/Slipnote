@@ -414,6 +414,8 @@ export const clientApi = {
   claimHubScreen: (code: string, name: string) =>
     api<{ display: { id: string; name: string } }>("/api/hub/pair/claim", { method: "POST", body: JSON.stringify({ code, name }) }),
   removeHubDisplay: (id: string) => api<{ ok: boolean }>(`/api/hub/displays/${id}`, { method: "DELETE" }),
+  updateHubDisplay: (id: string, body: { name?: string; overrides?: HubScreenOverrides }) =>
+    api<{ display: HubDisplayWire }>(`/api/hub/displays/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   hubPhotos: () =>
     api<{ photos: { id: string; ref: string; width: number; height: number; createdAt: string }[] }>("/api/hub/photos"),
   removeHubPhoto: (id: string) => api<{ ok: boolean }>(`/api/hub/photos/${id}`, { method: "DELETE" }),
@@ -824,6 +826,10 @@ export interface HubSettingsWire {
   doorbellEnabled: boolean;
   doorbellAlwaysOn: boolean;
   doorbellAlerts: string;
+  presenceEnabled: boolean;
+  presenceIdleMinutes: number;
+  screensaverStyle: "pile" | "photos" | "scenery";
+  screensaverEffect: "pan" | "fade";
 }
 
 export interface HubCamWire {
@@ -853,7 +859,40 @@ export interface HubDisplayWire {
   name: string;
   lastSeenAt: string | null;
   createdAt: string;
+  /** This screen's own choices on top of the main settings (missing when just made). */
+  overrides?: HubScreenOverrides;
 }
+
+/** What one screen may set for itself (see src/lib/hub/display-overrides.ts). */
+export type HubScreenOverrides = Partial<
+  Pick<
+    HubSettingsWire,
+    | "showPhotos"
+    | "showWeather"
+    | "showCalendar"
+    | "showTodos"
+    | "showChores"
+    | "showShopping"
+    | "showDinner"
+    | "showWifi"
+    | "calendarDays"
+    | "calendarWeeks"
+    | "layout"
+    | "style"
+    | "photoSeconds"
+    | "photoFit"
+    | "photoBreakMinutes"
+    | "quietMode"
+    | "cameraId"
+    | "cameraSize"
+    | "doorbellEnabled"
+    | "doorbellAlwaysOn"
+    | "presenceEnabled"
+    | "presenceIdleMinutes"
+    | "screensaverStyle"
+    | "screensaverEffect"
+  >
+>;
 
 export interface HubSettingsResponse {
   settings: HubSettingsWire;

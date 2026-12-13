@@ -5,6 +5,7 @@ import { requireAdminApi } from "@/lib/auth/admin";
 import { encryptAtRest } from "@/lib/crypto/secrets";
 import { DateTime } from "luxon";
 import { fetchSchoolMenu, mealViewerSchool } from "@/lib/hub/school-menu";
+import { readOverrides } from "@/lib/hub/display-overrides";
 import { getHubSettings, hubSettingsPatch } from "@/lib/hub/settings";
 import { listHubPhotos } from "@/lib/hub/photos";
 import { driveFolderId, listDriveFolderImages } from "@/lib/hub/drive-folder";
@@ -30,14 +31,14 @@ export async function GET() {
     prisma.hubDisplay.findMany({
       where: { householdId },
       orderBy: { createdAt: "asc" },
-      select: { id: true, name: true, lastSeenAt: true, createdAt: true },
+      select: { id: true, name: true, lastSeenAt: true, createdAt: true, overrides: true },
     }),
   ]);
   const photos = await listHubPhotos(householdId, settings.driveFolderUrl);
   return jsonOk({
     settings: shape(settings),
     weatherPlace: household.weatherLat != null ? (household.weatherPlace ?? "Set") : null,
-    displays,
+    displays: displays.map((d) => ({ ...d, overrides: readOverrides(d.overrides) })),
     photos: { driveCount: photos.driveCount, uploadCount: photos.uploadCount, driveError: photos.driveError },
   });
 }

@@ -1,0 +1,315 @@
+"use client";
+
+import type React from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { nightClockPosition } from "@/lib/hub/screen-care";
+import { Slideshow } from "./Slideshow";
+
+export type ScreensaverStyle = "pile" | "photos" | "scenery";
+export type ScreensaverEffect = "pan" | "fade";
+
+const MOTION_KEY = "slipnote-hub-last-motion";
+/** Fully Kiosk Browser's JavaScript interface (Fire tablets and other Android tablets). */
+type Fully = { bind?: (event: string, code: string) => void };
+
+/**
+ * Watches for someone nearby. On a PC or Pi with a USB webcam, the page itself compares small,
+ * low-resolution frames (64 by 48, grey) for change; on a tablet in Fully Kiosk Browser, it uses
+ * Fully's own motion detection. Nothing is recorded or sent anywhere: the frames never leave the
+ * browser. Returns whether a camera is working and when someone was last seen.
+ */
+export function usePresence(enabled: boolean): { available: boolean | null; lastMotion: number } {
+  const [available, setAvailable] = useState<boolean | null>(null);
+  // Kept across the 15-minute reloads, so a reload doesn't wake the screen up.
+  // 0 until the page is running in the browser (the page is prerendered, where there's no clock).
+  const [lastMotion, setLastMotion] = useState(0);
+  const shown = useRef(0);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      const saved = Number(window.sessionStorage.getItem(MOTION_KEY));
+      const start = Number.isFinite(saved) && saved > 0 ? saved : Date.now();
+      shown.current = start;
+      setLastMotion(start);
+    }, 0);
+    return () => clearTimeout(t);
+  }, []);
+
+  useEffect(() => {
+    if (!enabled) return;
+    let stopped = false;
+    let stream: MediaStream | null = null;
+    let timer: ReturnType<typeof setInterval> | undefined;
+
+    const seen = () => {
+      const now = Date.now();
+      window.sessionStorage.setItem(MOTION_KEY, String(now));
+      // Redraw at most every 20 seconds while someone moves about; the idle wait is minutes.
+      if (now - shown.current > 20_000) {
+        shown.current = now;
+        setLastMotion(now);
+      }
+    };
+
+    const fully = (window as unknown as { fully?: Fully }).fully;
+    if (fully?.bind) {
+      // Fully Kiosk: its motion detection calls back into the page.
+      // Counted as working only once Fully reports motion: if its motion detection is off, the
+      // screen just stays awake instead of falling asleep for good.
+      (window as unknown as { __slipnoteMotion?: () => void }).__slipnoteMotion = () => {
+        if (stopped) return;
+        setAvailable(true);
+        seen();
+      };
+      fully.bind("onMotion", "window.__slipnoteMotion && window.__slipnoteMotion();");
+      return () => {
+        stopped = true;
+        (window as unknown as { __slipnoteMotion?: () => void }).__slipnoteMotion = undefined;
+      };
+    }
+
+    if (!navigator.mediaDevices?.getUserMedia) {
+      const t = setTimeout(() => setAvailable(false), 0);
+      return () => clearTimeout(t);
+    }
+    const video = document.createElement("video");
+    video.muted = true;
+    video.playsInline = true;
+    const canvas = document.createElement("canvas");
+    const W = 64;
+    const H = 48;
+    canvas.width = W;
+    canvas.height = H;
+    const g = canvas.getContext("2d", { willReadFrequently: true });
+    let prev: Float32Array | null = null;
+    let prevMean = 0;
+    let streak = 0;
+
+    navigator.mediaDevices
+      .getUserMedia({ video: { width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 5 } }, audio: false })
+      .then((s) => {
+        if (stopped) {
+          s.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        stream = s;
+        video.srcObject = s;
+        void video.play().catch(() => undefined);
+        setAvailable(true);
+        timer = setInterval(() => {
+          if (!g || video.readyState < 2) return;
+          g.drawImage(video, 0, 0, W, H);
+          const d = g.getImageData(0, 0, W, H).data;
+          const grey = new Float32Array(W * H);
+          let sum = 0;
+          for (let i = 0; i < W * H; i++) {
+            grey[i] = (d[i * 4]! * 3 + d[i * 4 + 1]! * 6 + d[i * 4 + 2]!) / 10;
+            sum += grey[i]!;
+          }
+          // Each frame is compared after taking out its overall brightness, so the room getting
+          // lighter or darker (the screen's own photos changing, a lamp) isn't taken for someone moving.
+          const mean = sum / (W * H);
+          let changed = 0;
+          if (prev) {
+            for (let i = 0; i < W * H; i++) {
+              if (Math.abs(grey[i]! - mean - (prev[i]! - prevMean)) > 28) changed++;
+            }
+          }
+          prev = grey;
+          prevMean = mean;
+          // Two changed frames in a row, so camera noise or a flicker doesn't count.
+          streak = changed > W * H * 0.015 ? streak + 1 : 0;
+          if (streak >= 2) seen();
+        }, 400);
+      })
+      .catch(() => {
+        if (!stopped) setAvailable(false);
+      });
+
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+      stream?.getTracks().forEach((t) => t.stop());
+    };
+  }, [enabled]);
+
+  return { available: enabled ? available : null, lastMotion };
+}
+
+interface Card {
+  key: number;
+  url: string;
+  left: number;
+  top: number;
+  rot: number;
+  fx: string;
+  fy: string;
+}
+
+const MAX_CARDS = 36;
+const sameUrl = (u: string) => u;
+
+/** Photos dealt onto the screen one at a time, from any side, into a growing pile. */
+function Pile({ urls, seconds, leaving }: { urls: string[]; seconds: number; leaving: boolean }) {
+  const [cards, setCards] = useState<Card[]>([]);
+  const next = useRef(0);
+
+  useEffect(() => {
+    if (!urls.length || leaving) return;
+    let cancelled = false;
+    const deal = () => {
+      const n = next.current++;
+      const url = urls[n % urls.length]!;
+      const img = new Image();
+      img.onload = () => {
+        if (cancelled) return;
+        // Fly in from a random side, from well off screen.
+        const side = Math.floor(Math.random() * 4);
+        const fx = side === 0 ? "-120vw" : side === 1 ? "120vw" : `${Math.round(Math.random() * 120 - 60)}vw`;
+        const fy = side === 2 ? "-120vh" : side === 3 ? "120vh" : `${Math.round(Math.random() * 120 - 60)}vh`;
+        setCards((cur) =>
+          [
+            ...cur,
+            { key: n, url, left: 12 + Math.random() * 76, top: 12 + Math.random() * 76, rot: Math.round(Math.random() * 30 - 15), fx, fy },
+          ].slice(-MAX_CARDS),
+        );
+      };
+      img.src = url;
+    };
+    deal();
+    const t = setInterval(deal, Math.max(3, Math.min(seconds, 12)) * 1000);
+    return () => {
+      cancelled = true;
+      clearInterval(t);
+    };
+  }, [urls, seconds, leaving]);
+
+  return (
+    <div className="absolute inset-0 overflow-hidden">
+      {cards.map((c) => (
+        <div
+          key={c.key}
+          className="absolute"
+          style={{
+            left: `${c.left}%`,
+            top: `${c.top}%`,
+            // On waking, the left half slides away left and the right half right, like opening curtains.
+            transform: leaving ? `translate(${c.left < 50 ? "-150vw" : "150vw"}, -50%)` : "translate(-50%, -50%)",
+            transition: leaving ? "transform 1s cubic-bezier(0.6, 0, 0.8, 0.4)" : undefined,
+          }}
+        >
+          <div
+            className="bg-[#f6f1e7] p-[1.1vmin] pb-[3.2vmin] shadow-[0_1.2vmin_3vmin_rgba(0,0,0,0.6)]"
+            style={
+              {
+                "--fx": c.fx,
+                "--fy": c.fy,
+                "--r": `${c.rot}deg`,
+                transform: `rotate(${c.rot}deg)`,
+                animation: "slipnote-deal 1.4s cubic-bezier(0.2, 0.8, 0.3, 1)",
+              } as React.CSSProperties
+            }
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={c.url} alt="" className="block max-h-[38vmin] max-w-[38vmin] object-cover" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Free HD scenery from Lorem Picsum (Unsplash photos, free to use), sized for this screen. */
+export function sceneryUrls(day: string): string[] {
+  const dpr = typeof window === "undefined" ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+  const w = typeof window === "undefined" ? 1080 : Math.min(1920, Math.round(window.innerWidth * dpr));
+  const h = typeof window === "undefined" ? 1920 : Math.min(1920, Math.round(window.innerHeight * dpr));
+  return Array.from({ length: 40 }, (_, i) => `https://picsum.photos/seed/slipnote-${day}-${i}/${w}/${h}`);
+}
+
+/**
+ * The screensaver: shown when nobody has been near the screen for a while. On waking, the pile
+ * wipes away like curtains opening; the other styles fade.
+ */
+export function Screensaver({
+  active,
+  style,
+  effect,
+  photoUrls,
+  seconds,
+  fit,
+  time,
+  epoch,
+  day,
+}: {
+  active: boolean;
+  style: ScreensaverStyle;
+  effect: ScreensaverEffect;
+  /** The family's photos; with none, the scenery is used. */
+  photoUrls: string[];
+  seconds: number;
+  fit: "cover" | "contain";
+  time: string;
+  epoch: number;
+  day: string;
+}) {
+  const [mounted, setMounted] = useState(active);
+  const [leaving, setLeaving] = useState(false);
+
+  useEffect(() => {
+    if (active) {
+      const t = setTimeout(() => {
+        setLeaving(false);
+        setMounted(true);
+      }, 0);
+      return () => clearTimeout(t);
+    }
+    if (!mounted) return;
+    const start = setTimeout(() => setLeaving(true), 0);
+    const end = setTimeout(() => {
+      setMounted(false);
+      setLeaving(false);
+    }, 1100);
+    return () => {
+      clearTimeout(start);
+      clearTimeout(end);
+    };
+  }, [active, mounted]);
+
+  const useScenery = style === "scenery" || !photoUrls.length;
+  const photoKey = photoUrls.join("|");
+  // Stable between redraws (the clock redraws every minute), so the pile and slideshow keep going.
+  const urls = useMemo(() => (useScenery ? sceneryUrls(day) : photoKey.split("|")), [useScenery, day, photoKey]);
+  const slides = useMemo(() => urls.map((u) => ({ id: u })), [urls]);
+
+  if (!mounted) return null;
+  // The pile wipes away on waking; everything else (scenery included, when there are no photos) fades.
+  const pile = style === "pile" && !useScenery;
+  const pos = nightClockPosition(epoch);
+  return (
+    <div
+      data-hold-reload
+      className="fixed inset-0 z-[1040] cursor-none overflow-hidden bg-[#0b0a09]"
+      style={pile ? undefined : { opacity: leaving ? 0 : 1, transition: "opacity 1s ease-in-out" }}
+    >
+      {pile ? (
+        <Pile urls={urls} seconds={seconds} leaving={leaving} />
+      ) : (
+        <Slideshow
+          photos={slides}
+          seconds={seconds}
+          fit={useScenery ? "cover" : fit}
+          photoUrl={sameUrl}
+          pan={effect === "pan"}
+        />
+      )}
+      {/* A small clock that moves each minute, so it never burns in. */}
+      <p
+        className="absolute z-10 rounded-full bg-black/45 px-[1.4vmin] py-[0.4vmin] text-[3.2vmin] font-light tabular-nums text-white/75"
+        style={{ left: `${pos.left}%`, top: `${pos.top}%`, opacity: leaving ? 0 : 1, transition: "opacity 0.5s" }}
+      >
+        {time}
+      </p>
+    </div>
+  );
+}

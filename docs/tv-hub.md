@@ -133,3 +133,37 @@ away from the swapped panel, and moves with it so it doesn't burn in.
 - **Disconnect.** The guide's Disconnect button ends the Google sign-in, deletes the subscription and
   turns the door off on every TV. The project details stay, so connecting again is quick.
 - The settings preview never opens the door view (each view is a Google session); only paired TVs do.
+
+## Wake when someone is near (webcam)
+
+Under TV hub, **Wake when someone is near**. With a USB webcam plugged into the TV box (or a
+tablet's own camera in Fully Kiosk Browser), the calendar shows while people are around. After a
+while with nobody seen (15 minutes by default; 1 to 60), the screen becomes a photo frame, and the
+first movement brings the calendar back.
+
+- **How it sees.** The page looks at a tiny grey picture (64 by 48) a couple of times a second and
+  counts changed spots, after taking out the room getting lighter or darker (so the frame's own
+  photos don't wake it). Nothing is recorded, saved or sent anywhere. If the camera isn't working,
+  the screen just stays awake.
+- **Photo frame styles.** *Photo pile*: family photos are dealt onto the screen one at a time from
+  any side, into a growing pile; on waking they slide away left and right like curtains opening.
+  *Family photos, full screen* and *Free HD scenery* (Lorem Picsum, free Unsplash photos, new each
+  day) either cross-fade or slowly zoom and drift. With no family photos, scenery is used. A small
+  clock moves each minute. Night mode still wins at night.
+- **TV boxes.** Run the setup line again after turning this on (boxes set up before this was
+  added): it lets the TV browser use the camera on the SlipNote page only, never the microphone.
+- **Fire and other Android tablets.** Use Fully Kiosk Browser (Start URL = the screen's link, Keep
+  Screen On, Enable Visual Motion Detection, Enable JavaScript Interface; motion detection and the
+  JavaScript Interface need Fully's PLUS license). The screen sleeps only after Fully has reported
+  motion once, so if motion detection is off it stays awake.
+
+## Each screen its own way
+
+Under TV hub, Screens, **Customize** on any screen. Anything left on "Same as main settings"
+follows the rest of the page; the rest is just for that screen: what shows, weeks and days of
+calendar, the look, photos, the cam, the doorbell, and wake on motion. Two ready-made choices:
+
+- **Small tablet: two weeks, time and weather** (a two-week grid, no photos or lists).
+- **Calendar and doorbell only** (needs the doorbell connected).
+
+Disconnecting the doorbell turns it off on every screen, including ones set to show it.
