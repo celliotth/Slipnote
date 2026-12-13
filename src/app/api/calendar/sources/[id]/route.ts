@@ -6,6 +6,9 @@ import { requireApiAuth } from "@/lib/auth/guard";
 const patchSchema = z.object({
   label: z.string().min(1).max(80).optional(),
   visibility: z.enum(["SHARED", "PRIVATE"]).optional(),
+  color: z.string().regex(/^(#[0-9a-fA-F]{6})?$/).optional(),
+  showOnHub: z.boolean().optional(),
+  hubKind: z.enum(["", "lunch", "school"]).optional(),
 });
 
 export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
@@ -30,6 +33,9 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
       visibility: true,
       lastSyncAt: true,
       syncError: true,
+      color: true,
+      showOnHub: true,
+      hubKind: true,
     },
   });
   return jsonOk({ source });

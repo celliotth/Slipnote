@@ -112,3 +112,41 @@ export async function refreshGoogleAccessToken(secret: GoogleTokenSecret): Promi
     expiryDate: Date.now() + (data.expires_in ?? 3600) * 1000,
   };
 }
+
+export interface GoogleCalendarListEntry {
+  id: string;
+  name: string;
+  color: string;
+  primary: boolean;
+}
+
+/** Every calendar this Google account can see (its own, shared with it, and subscribed). */
+export async function listGoogleCalendars(secret: GoogleTokenSecret): Promise<GoogleCalendarListEntry[]> {
+  const out: GoogleCalendarListEntry[] = [];
+  let pageToken: string | undefined;
+  for (let page = 0; page < 10; page++) {
+    const params = new URLSearchParams({ maxResults: "250", minAccessRole: "reader" });
+    if (pageToken) params.set("pageToken", pageToken);
+    const res = await fetch(`https://www.googleapis.com/calendar/v3/users/me/calendarList?${params}`, {
+      headers: { Authorization: `Bearer ${secret.accessToken}` },
+      signal: AbortSignal.timeout(10_000),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      items?: Array<{ id: string; summary?: string; summaryOverride?: string; backgroundColor?: string; primary?: boolean }>;
+      nextPageToken?: string;
+      error?: { message?: string };
+    };
+    if (!res.ok) throw new Error(data.error?.message ?? "Google Calendar API error");
+    for (const c of data.items ?? []) {
+      out.push({
+        id: c.id,
+        name: c.summaryOverride || c.summary || c.id,
+        color: /^#[0-9a-fA-F]{6}$/.test(c.backgroundColor ?? "") ? c.backgroundColor! : "",
+        primary: Boolean(c.primary),
+      });
+    }
+    pageToken = data.nextPageToken;
+    if (!pageToken) break;
+  }
+  return out;
+}

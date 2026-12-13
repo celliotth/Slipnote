@@ -23,8 +23,9 @@ describe("recurrence", () => {
     );
     expect(patches).toHaveLength(1);
     expect(patches[0]?.status).toBe("TODO");
+    // A week after the given time, not relative to whenever the test happens to run.
     expect(nextOccurrence(new Date("2026-11-30T12:00:00Z"), "weekly").getTime()).toBeGreaterThan(
-      Date.now() - 86_400_000,
+      new Date("2026-12-06T12:00:00Z").getTime(),
     );
   });
 });

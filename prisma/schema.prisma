@@ -45,6 +45,9 @@ model Household {
   inboundSms    InboundSmsConfig?
   apiTokens     ApiToken[]
   guestLinks    GuestLink[]
+  hubSettings   HubSettings?
+  hubDisplays   HubDisplay[]
+  hubPhotos     HubPhoto[]
 }
 
 model DailyPrintLog {
@@ -365,6 +368,13 @@ model CalendarSource {
   secretCiphertext  String
   lastSyncAt        DateTime?
   syncError         String?
+  /// Hex colour for this calendar on the TV hub ("" picks one automatically).
+  color             String             @default("")
+  /// Show this calendar's events on the TV hub (shared calendars only).
+  showOnHub         Boolean            @default(true)
+  /// "" a normal calendar; "school" the school's calendar (breaks and half days mark the day);
+  /// "lunch" a school lunch menu, shown as each day's lunch on the TV hub.
+  hubKind           String             @default("")
   createdAt         DateTime           @default(now())
   events            CalendarEventCache[]
 
@@ -608,4 +618,85 @@ model PrintJob {
   purgedAt    DateTime?
   createdAt   DateTime       @default(now())
   updatedAt   DateTime       @updatedAt
+}
+/// How the TV hub (the DAKboard-style wall screen) looks and behaves. One row per household.
+model HubSettings {
+  householdId       String    @id
+  household         Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  showPhotos        Boolean   @default(true)
+  showWeather       Boolean   @default(true)
+  showCalendar      Boolean   @default(true)
+  showTodos         Boolean   @default(true)
+  showChores        Boolean   @default(true)
+  /// Shopping list items in the checklist (portrait layout).
+  showShopping      Boolean   @default(true)
+  /// Each day's planned dinner from the meal planner.
+  showDinner        Boolean   @default(true)
+  /// MealViewer school page (schools.mealviewer.com/school/<School>) for the school menu, or "".
+  schoolMenuUrl     String    @default("")
+  /// Which school meals to show, comma separated: "lunch", "breakfast".
+  schoolMeals       String    @default("lunch")
+  /// Guest Wi-Fi QR code (it moves around the screen so it can't burn in).
+  showWifi          Boolean   @default(false)
+  wifiSsid          String    @default("")
+  /// The Wi-Fi password, encrypted at rest. Never sent back to the settings page.
+  wifiSecretCiphertext String @default("")
+  /// "WPA", "WEP" or "nopass".
+  wifiSecurity      String    @default("WPA")
+  wifiHidden        Boolean   @default(false)
+  /// Days shown in the week strip of the landscape layout (1-14).
+  calendarDays      Int       @default(7)
+  /// Weeks in the month grid of the portrait layout (1-6).
+  calendarWeeks     Int       @default(4)
+  /// "auto" picks by the screen's shape; "portrait" or "landscape" forces one.
+  layout            String    @default("auto")
+  /// Look of the tall (portrait) screen: "classic" month grid, "agenda" big-print list, "frame" photo first.
+  style             String    @default("classic")
+  /// Seconds each photo stays up.
+  photoSeconds      Int       @default(20)
+  /// A Google Drive folder shared as "anyone with the link"; its photos join the slideshow.
+  driveFolderUrl    String    @default("")
+  /// "cover" fills the frame (may crop); "contain" shows the whole photo.
+  photoFit          String    @default("cover")
+  /// Move the whole layout a few pixels every few minutes.
+  pixelShift        Boolean   @default(true)
+  /// Swap the photo and calendar sides every this many hours (0 = never).
+  swapHours         Int       @default(3)
+  /// Full-screen photos for this many minutes at the top of each hour (0 = never).
+  photoBreakMinutes Int       @default(3)
+  /// Quiet hours, household time, "HH:mm". Equal values = no quiet hours.
+  quietStart        String    @default("00:00")
+  quietEnd          String    @default("05:30")
+  /// "clock" = small dim drifting clock, "black" = blank screen.
+  quietMode         String    @default("clock")
+  /// Bumped by the Reload TV button; screens reload when it changes.
+  reloadVersion     Int       @default(0)
+  updatedAt         DateTime  @updatedAt
+}
+
+/// A screen allowed to show the TV hub. It signs in with a long secret in its link, not a password.
+model HubDisplay {
+  id          String    @id @default(cuid())
+  householdId String
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  name        String
+  tokenHash   String    @unique
+  lastSeenAt  DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([householdId])
+}
+
+/// A photo uploaded for the TV hub slideshow (photos in the server folder are not stored here).
+model HubPhoto {
+  id          String    @id @default(cuid())
+  householdId String
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  fileName    String
+  width       Int
+  height      Int
+  uploadedBy  String?
+  createdAt   DateTime  @default(now())
+
+  @@index([householdId])
 }

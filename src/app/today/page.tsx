@@ -1,8 +1,11 @@
 "use client";
 
+import { ColorPicker } from "@/components/hub/ColorPicker";
+import { HUB_PALETTE } from "@/lib/hub/screen-care";
 import { useCallback, useEffect, useState } from "react";
 import { QuickPrintButton } from "@/components/QuickPrintButton";
 import { VisibilityToggle, type VisibilityChoice } from "@/components/VisibilityToggle";
+import { GoogleCalendarPicker } from "@/components/hub/GoogleCalendarPicker";
 import { clientApi, setCsrfToken, type CalendarSourceWire, type TodayEventWire } from "@/lib/client-api";
 
 export default function TodayPage() {
@@ -81,6 +84,17 @@ export default function TodayPage() {
           {sources.map((s) => (
             <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-stone-950 px-3 py-2">
               <span>
+                <span className="mr-2 inline-block align-middle">
+                  <ColorPicker
+                    label={s.label}
+                    value={s.color ?? ""}
+                    fallback={s.tvColor ?? HUB_PALETTE[0]!}
+                    onChange={(color) => {
+                      setSources((cur) => cur.map((x) => (x.id === s.id ? { ...x, color } : x)));
+                      clientApi.patchCalendarSource(s.id, { color }).catch((err) => setMsg(err.message));
+                    }}
+                  />
+                </span>
                 {s.label} <span className="text-stone-500">({s.type})</span>
                 {s.visibility === "PRIVATE" ? " 🔒" : ""}
                 {s.syncError ? (
@@ -124,6 +138,21 @@ export default function TodayPage() {
                 >
                   {s.visibility === "SHARED" ? "Make private" : "Share"}
                 </button>
+                {s.visibility === "SHARED" ? (
+                  <button
+                    type="button"
+                    className="text-xs text-amber-400"
+                    title="Show this calendar on the TV hub"
+                    onClick={() =>
+                      clientApi
+                        .patchCalendarSource(s.id, { showOnHub: !(s.showOnHub ?? true) })
+                        .then(load)
+                        .catch((e) => setMsg(e.message))
+                    }
+                  >
+                    {(s.showOnHub ?? true) ? "On TV ✓" : "Not on TV"}
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   className="text-xs text-stone-500"
@@ -132,6 +161,11 @@ export default function TodayPage() {
                   Remove
                 </button>
               </span>
+              {s.type === "GOOGLE" ? (
+                <div className="w-full">
+                  <GoogleCalendarPicker sourceId={s.id} onAdded={load} />
+                </div>
+              ) : null}
               {tests[s.id] && tests[s.id] !== "busy" ? (
                 (() => {
                   const r = tests[s.id] as Awaited<ReturnType<typeof clientApi.testCalendar>>;

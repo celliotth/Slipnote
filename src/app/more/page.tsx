@@ -18,6 +18,7 @@ const GROUPS: { title: string; links: { href: string; label: string; hint: strin
     title: "Around the house",
     links: [
       { href: "/today", label: "Today", hint: "Calendar events and tasks" },
+      { href: "/tv-hub", label: "TV hub", hint: "Calendar, weather and photos on the TV", hideForChild: true },
       { href: "/shopping", label: "Shopping", hint: "The shared grocery list" },
       { href: "/meals", label: "Meals", hint: "Dinner plan for the week" },
       { href: "/kids", label: "Kids' chores", hint: "Chores and streaks" },
