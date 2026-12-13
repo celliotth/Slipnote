@@ -687,6 +687,20 @@ model HubDisplay {
   @@index([householdId])
 }
 
+/// A screen waiting to be connected: it shows `code`, and only the screen knows the secret behind
+/// `secretHash`. Once an admin types the code, `displayToken` holds the new screen's link secret
+/// (encrypted) until the screen collects it; then the row is deleted. Rows expire after 30 minutes.
+model HubPairing {
+  id           String   @id @default(cuid())
+  code         String   @unique
+  secretHash   String   @unique
+  displayToken String?
+  expiresAt    DateTime
+  createdAt    DateTime @default(now())
+
+  @@index([expiresAt])
+}
+
 /// A photo uploaded for the TV hub slideshow (photos in the server folder are not stored here).
 model HubPhoto {
   id          String    @id @default(cuid())

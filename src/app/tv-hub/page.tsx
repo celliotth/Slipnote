@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ColorPicker } from "@/components/hub/ColorPicker";
+import { ConnectScreen } from "@/components/hub/ConnectScreen";
 import { HUB_PALETTE } from "@/lib/hub/screen-care";
 import {
   clientApi,
@@ -306,61 +307,76 @@ export default function TvHubPage() {
             {data.displays.length === 0 ? <li className="py-2 text-[var(--muted)]">No screens yet.</li> : null}
           </ul>
 
+          <div className="mt-4 space-y-3 border-t border-[var(--line)] pt-4">
+            <Link href="/tv-hub/setup" className="block rounded-xl bg-amber-500 px-4 py-3 text-center font-semibold text-stone-950">
+              Set up a new screen
+            </Link>
+            <p className="text-xs text-[var(--muted)]">Step by step, for a Raspberry Pi, a smart TV, a Fire TV Stick or a tablet.</p>
+            <details>
+              <summary className="cursor-pointer text-sm font-medium">Connect a screen (it shows a code)</summary>
+              <div className="mt-3">
+                <ConnectScreen onConnected={() => void load()} />
+              </div>
+            </details>
+            <details>
+              <summary className="cursor-pointer text-sm text-[var(--muted)]">Advanced: make a screen link by hand</summary>
           {created ? (
-            <div className="mt-4 space-y-3 border-t border-[var(--line)] pt-4 text-sm">
-              <p className="font-medium">{created.display.name} is ready. Copy these now: the link is only shown once.</p>
-              <div>
-                <p className="text-xs text-[var(--muted)]">
-                  <b>Raspberry Pi:</b> on a fresh Raspberry Pi OS Lite card, sign in on the Pi and paste this one line. It installs everything,
-                  locks the memory card so it can&apos;t wear out, and restarts into SlipNote.
-                </p>
-                <div className="mt-2 grid grid-cols-2 gap-2">
-                  <label className="text-xs text-[var(--muted)]">
-                    Turn TV on (optional)
-                    <input className={input} placeholder="05:30" value={tvOn} onChange={(e) => setTvOn(e.target.value.trim())} />
-                  </label>
-                  <label className="text-xs text-[var(--muted)]">
-                    Turn TV off (optional)
-                    <input className={input} placeholder="00:00" value={tvOff} onChange={(e) => setTvOff(e.target.value.trim())} />
-                  </label>
+              <div className="mt-4 space-y-3 border-t border-[var(--line)] pt-4 text-sm">
+                <p className="font-medium">{created.display.name} is ready. Copy these now: the link is only shown once.</p>
+                <div>
+                  <p className="text-xs text-[var(--muted)]">
+                    <b>Raspberry Pi:</b> on a fresh Raspberry Pi OS Lite card, sign in on the Pi and paste this one line. It installs everything,
+                    locks the memory card so it can&apos;t wear out, and restarts into SlipNote.
+                  </p>
+                  <div className="mt-2 grid grid-cols-2 gap-2">
+                    <label className="text-xs text-[var(--muted)]">
+                      Turn TV on (optional)
+                      <input className={input} placeholder="05:30" value={tvOn} onChange={(e) => setTvOn(e.target.value.trim())} />
+                    </label>
+                    <label className="text-xs text-[var(--muted)]">
+                      Turn TV off (optional)
+                      <input className={input} placeholder="00:00" value={tvOff} onChange={(e) => setTvOff(e.target.value.trim())} />
+                    </label>
+                  </div>
+                  {!timesOk ? <p className="mt-1 text-xs text-rose-400">Fill in both times, like 05:30 and 00:00.</p> : null}
+                  <p className="mt-1 text-xs text-[var(--muted)]">Only works if the TV supports HDMI-CEC. Leave empty to keep using your timer.</p>
+                  <textarea readOnly className={`${input} mt-2 h-24 font-mono text-xs`} value={command} onFocus={(e) => e.currentTarget.select()} />
+                  <button type="button" className="mt-1 text-xs text-amber-400" onClick={() => navigator.clipboard?.writeText(command).then(() => setMsg("Copied."))}>
+                    Copy the Pi line
+                  </button>
                 </div>
-                {!timesOk ? <p className="mt-1 text-xs text-rose-400">Fill in both times, like 05:30 and 00:00.</p> : null}
-                <p className="mt-1 text-xs text-[var(--muted)]">Only works if the TV supports HDMI-CEC. Leave empty to keep using your timer.</p>
-                <textarea readOnly className={`${input} mt-2 h-24 font-mono text-xs`} value={command} onFocus={(e) => e.currentTarget.select()} />
-                <button type="button" className="mt-1 text-xs text-amber-400" onClick={() => navigator.clipboard?.writeText(command).then(() => setMsg("Copied."))}>
-                  Copy the Pi line
+                <div>
+                  <p className="text-xs text-[var(--muted)]">
+                    <b>Tablet, smart TV browser or laptop:</b> open this link and make the browser full screen.
+                  </p>
+                  <input readOnly className={`${input} mt-1 font-mono text-xs`} value={link} onFocus={(e) => e.currentTarget.select()} />
+                </div>
+                <button type="button" className="text-xs text-[var(--muted)]" onClick={() => setCreated(null)}>
+                  Done
                 </button>
               </div>
-              <div>
-                <p className="text-xs text-[var(--muted)]">
-                  <b>Tablet, smart TV browser or laptop:</b> open this link and make the browser full screen.
-                </p>
-                <input readOnly className={`${input} mt-1 font-mono text-xs`} value={link} onFocus={(e) => e.currentTarget.select()} />
+            ) : (
+              <div className="mt-4 flex gap-2 border-t border-[var(--line)] pt-4">
+                <input className={input} value={newName} onChange={(e) => setNewName(e.target.value)} aria-label="Screen name" />
+                <button
+                  type="button"
+                  className="shrink-0 rounded-lg bg-amber-500 px-3 py-2 text-sm font-medium text-stone-950"
+                  onClick={() =>
+                    clientApi
+                      .addHubDisplay(newName)
+                      .then(async (r) => {
+                        setCreated(r);
+                        await load();
+                      })
+                      .catch((e) => setMsg(e.message))
+                  }
+                >
+                  Add a screen
+                </button>
               </div>
-              <button type="button" className="text-xs text-[var(--muted)]" onClick={() => setCreated(null)}>
-                Done
-              </button>
-            </div>
-          ) : (
-            <div className="mt-4 flex gap-2 border-t border-[var(--line)] pt-4">
-              <input className={input} value={newName} onChange={(e) => setNewName(e.target.value)} aria-label="Screen name" />
-              <button
-                type="button"
-                className="shrink-0 rounded-lg bg-amber-500 px-3 py-2 text-sm font-medium text-stone-950"
-                onClick={() =>
-                  clientApi
-                    .addHubDisplay(newName)
-                    .then(async (r) => {
-                      setCreated(r);
-                      await load();
-                    })
-                    .catch((e) => setMsg(e.message))
-                }
-              >
-                Add a screen
-              </button>
-            </div>
-          )}
+            )}
+            </details>
+          </div>
         </section>
       ) : null}
 
