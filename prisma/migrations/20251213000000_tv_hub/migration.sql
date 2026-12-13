@@ -14,7 +14,7 @@ CREATE TABLE "HubSettings" (
     "calendarDays" INTEGER NOT NULL DEFAULT 7,
     "calendarWeeks" INTEGER NOT NULL DEFAULT 4,
     "layout" TEXT NOT NULL DEFAULT 'auto',
-    "style" TEXT NOT NULL DEFAULT 'agenda',
+    "style" TEXT NOT NULL DEFAULT 'classic',
     "photoSeconds" INTEGER NOT NULL DEFAULT 20,
     "driveFolderUrl" TEXT NOT NULL DEFAULT '',
     "photoFit" TEXT NOT NULL DEFAULT 'cover',

@@ -108,7 +108,7 @@ export function shapeHubWeather(data: OpenMeteoResponse, place: string | null, n
       sunset: data.daily?.sunset?.[0] ?? null,
     },
     hours,
-    days: days.slice(0, 5).map((date, i) => {
+    days: days.slice(0, 14).map((date, i) => {
       const d = describeWeatherCode(data.daily?.weather_code?.[i] ?? 0);
       return {
         date,
@@ -148,7 +148,7 @@ export async function fetchHubWeather(
   url.searchParams.set("daily", "temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max,sunrise,sunset");
   url.searchParams.set("temperature_unit", "fahrenheit");
   url.searchParams.set("timezone", "auto");
-  url.searchParams.set("forecast_days", "5");
+  url.searchParams.set("forecast_days", "14");
   try {
     const res = await fetch(url, { signal: AbortSignal.timeout(8000), cache: "no-store" });
     if (!res.ok) return hit?.value ?? null;

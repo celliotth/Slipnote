@@ -622,7 +622,7 @@ export function HubScreen({ token }: { token: string | null }) {
               ) : null}
               {w ? (
                 <div className="mt-[3vw] flex justify-between border-t border-white/15 pt-[2.5vw] text-center">
-                  {w.days.map((d, i) => (
+                  {w.days.slice(0, 5).map((d, i) => (
                     <div key={d.date}>
                       <p className="text-[2.3vw] text-stone-400">{i === 0 ? "Today" : WEEKDAYS[new Date(`${d.date}T12:00:00`).getDay()]}</p>
                       <p className="text-[4.4vw] leading-tight">{d.icon}</p>
@@ -647,100 +647,95 @@ export function HubScreen({ token }: { token: string | null }) {
     }
 
 
+    // Month grid floating over a full-screen photo. Solid translucent panels, no blur: cheap on an older Pi.
+    const todayKey = monthDays.find((d) => d.isToday)?.date;
     return (
       <div className="fixed inset-0 z-[1000] cursor-none overflow-hidden bg-black text-stone-100 select-none">
+        {hasPhotos ? <Slideshow photos={data.photos} seconds={s.photoSeconds} fit={s.photoFit} photoUrl={photoUrl} /> : null}
+        <div className="absolute inset-0 bg-gradient-to-b from-black/45 via-black/10 to-black/40" />
         <div className="absolute inset-0 flex flex-col" style={shiftStyle}>
-          <div className="relative h-[25%] shrink-0 overflow-hidden bg-[#1a2a44]">
-            {hasPhotos ? <Slideshow photos={data.photos} seconds={s.photoSeconds} fit={s.photoFit} photoUrl={photoUrl} /> : null}
-            <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-transparent to-black/60" />
-            <div className={`absolute inset-x-[2.5vw] top-[1.5vw] flex items-start justify-between ${flip} ${shadow}`}>
-              <div className={swapped ? "text-right" : ""}>
-                <p className="text-[11vw] font-light leading-none tabular-nums">
-                  {clock.time}
-                  <span className="ml-[0.8vw] text-[3.2vw]">{clock.ampm}</span>
+          <div className={`flex shrink-0 items-start justify-between px-[4vw] pb-[3vw] pt-[3.5vw] ${flip} ${shadow}`}>
+            <div className={swapped ? "text-right" : ""}>
+              <p className="text-[12vw] font-extralight leading-none tracking-tight tabular-nums">
+                {clock.time}
+                <span className="ml-[1vw] text-[3.4vw] font-light text-stone-200">{clock.ampm}</span>
+              </p>
+              <p className="mt-[0.8vw] text-[3.6vw] font-light">{clock.date}</p>
+            </div>
+            {w ? (
+              <div className={swapped ? "text-left" : "text-right"}>
+                <p className="text-[10vw] font-extralight leading-none">
+                  <span className="mr-[1.2vw] align-top text-[7vw]">{w.now.icon}</span>
+                  {w.now.tempF}°
                 </p>
-                <p className="mt-[0.4vw] text-[3.4vw]">{clock.date}</p>
+                <p className="mt-[0.8vw] text-[2.6vw] text-stone-100">
+                  {w.now.label}
+                  {w.now.feelsLikeF != null ? ` · Feels like ${w.now.feelsLikeF}°` : ""}
+                </p>
+                <p className="mt-[0.3vw] text-[2.2vw] text-stone-300">
+                  {[
+                    `H ${w.today.highF}° L ${w.today.lowF}°`,
+                    w.now.windMph != null ? `${w.now.windMph} mph ${w.now.windDir ?? ""}`.trim() : null,
+                    w.now.humidity != null ? `${w.now.humidity}% humidity` : null,
+                    hm(w.today.sunset) ? `Sunset ${hm(w.today.sunset)}` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </p>
               </div>
-              {w ? (
-                <div className={swapped ? "text-left" : "text-right"}>
-                  <p className="text-[9vw] font-light leading-none">
-                    {w.now.tempF}°<span className="ml-[1vw] align-top text-[7vw]">{w.now.icon}</span>
-                  </p>
-                  <p className="mt-[0.6vw] flex flex-wrap justify-end gap-x-[2vw] text-[2.2vw] text-stone-200">
-                    {hm(w.today.sunset) ? <span>☀︎↓ {hm(w.today.sunset)}</span> : null}
-                    {w.now.windMph != null ? <span>{w.now.windMph} mph {w.now.windDir}</span> : null}
-                    {w.now.humidity != null ? <span>{w.now.humidity}% 💧</span> : null}
-                    {w.now.pressureHpa != null ? <span>{w.now.pressureHpa}</span> : null}
-                  </p>
-                  {w.now.feelsLikeF != null ? <p className="mt-[0.3vw] text-[2.4vw]">Feels like {w.now.feelsLikeF}°</p> : null}
-                </div>
-              ) : data.weatherMissing ? (
-                <p className="max-w-[30vw] text-right text-[2vw] text-stone-300">Add your address in SlipNote Settings for the weather.</p>
-              ) : null}
-            </div>
-            <div className={`absolute inset-x-[2.5vw] bottom-[1.4vw] flex items-end justify-between gap-[3vw] ${flip} ${shadow}`}>
-              <ul className="min-w-0 max-w-[38vw] space-y-[0.3vw] text-[2.3vw]">
-                {checklist.map((c) => (
-                  <li key={c.key} className={`truncate ${c.done ? "text-stone-400 line-through" : c.warn ? "text-rose-200" : ""}`}>
-                    <span className="mr-[0.8vw] inline-block h-[1.9vw] w-[1.9vw] translate-y-[0.2vw] rounded-[0.3vw] border-2 border-current text-center text-[1.5vw] leading-[1.5vw]">
-                      {c.done ? "✓" : ""}
-                    </span>
-                    {c.text}
-                  </li>
-                ))}
-              </ul>
-              {w ? (
-                <div className="flex shrink-0 gap-[3.2vw] text-center">
-                  {w.days.map((d, i) => (
-                    <div key={d.date} className="w-[8vw]">
-                      <p className="text-[2.5vw]">{i === 0 ? "Today" : WEEKDAYS[new Date(`${d.date}T12:00:00`).getDay()]}</p>
-                      <p className="my-[0.4vw] text-[4.6vw] leading-none">{d.icon}</p>
-                      <p className="text-[1.8vw] text-stone-300">💧{d.rainChance ?? 0}%</p>
-                      <p className="text-[2.5vw]">
-                        {d.highF} <span className="text-stone-300">{d.lowF}</span>
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              ) : null}
-            </div>
+            ) : data.weatherMissing ? (
+              <p className="max-w-[30vw] text-right text-[2vw] text-stone-300">Add your address in SlipNote Settings for the weather.</p>
+            ) : null}
           </div>
 
           {s.showCalendar ? (
-            <div className="flex min-h-0 flex-1 flex-col">
-              <div className="grid shrink-0 grid-cols-7 bg-[#1f2633] px-[0.6vw] py-[0.3vw] text-[2vw] text-stone-200">
+            <div className="mx-[2.5vw] mb-[2.5vw] flex min-h-0 flex-1 flex-col overflow-hidden rounded-[2vw] bg-[#0c0b0a]/60">
+              <div className="grid shrink-0 grid-cols-7 border-b border-white/10 px-[1vw] py-[1.2vw] text-center text-[1.9vw] font-medium uppercase tracking-[0.18em] text-stone-400">
                 {WEEKDAYS.map((d, i) => (
-                  <span key={d} className={weeks[0]?.[i]?.isToday ? "font-semibold text-white" : ""}>
+                  <span key={d} className={weeks[0]?.[i]?.date === todayKey ? "text-amber-400" : ""}>
                     {d}
                   </span>
                 ))}
               </div>
               {weeks.map((week, wi) => (
-                <div key={week[0]!.date} className="grid min-h-0 flex-1 grid-cols-7 border-b border-sky-300/50 px-[0.6vw]">
+                <div key={week[0]!.date} className={`grid min-h-0 flex-1 grid-cols-7 px-[1vw] ${wi > 0 ? "border-t border-white/10" : ""}`}>
                   {week.map((d, di) => {
                     const showMonth = (wi === 0 && di === 0) || d.dayOfMonth === 1;
+                    const f = forecast(d.date);
                     return (
-                      <div key={d.date} className={`min-w-0 overflow-hidden pr-[0.6vw] pt-[0.9vw] ${d.isPast ? "opacity-50" : ""}`}>
-                        <p className="mb-[0.7vw] h-[3.4vw] text-[2.1vw] font-semibold leading-[3.4vw]">
+                      <div
+                        key={d.date}
+                        className={`min-w-0 overflow-hidden px-[0.6vw] pt-[1vw] ${d.isPast ? "opacity-40" : ""} ${di > 0 ? "border-l border-white/5" : ""} ${
+                          d.isToday ? "rounded-[1vw] bg-white/[0.06]" : ""
+                        }`}
+                      >
+                        <div className="mb-[0.8vw] flex items-center justify-between gap-[0.4vw]">
                           {d.isToday ? (
-                            <span className="inline-flex h-[3.4vw] min-w-[3.4vw] items-center justify-center rounded-full bg-sky-300/80 px-[0.4vw] text-stone-950">
+                            <span className="inline-flex h-[3.6vw] min-w-[3.6vw] items-center justify-center rounded-full bg-amber-500 px-[0.5vw] text-[2.2vw] font-semibold text-stone-950">
                               {d.dayOfMonth}
                             </span>
-                          ) : showMonth ? (
-                            `${MONTHS[Number(d.date.slice(5, 7)) - 1]} ${d.dayOfMonth}`
                           ) : (
-                            d.dayOfMonth
+                            <span className="text-[2.2vw] font-semibold leading-[3.6vw]">
+                              {showMonth ? `${MONTHS[Number(d.date.slice(5, 7)) - 1]} ${d.dayOfMonth}` : d.dayOfMonth}
+                            </span>
                           )}
-                        </p>
-                        <ul className="space-y-[0.7vw]">
+                          {f && !d.isPast ? (
+                            <span className="shrink-0 text-right leading-none">
+                              <span className="block text-[2.4vw]">{f.icon}</span>
+                              <span className="block text-[1.5vw] text-stone-300">
+                                {f.highF}°<span className="text-stone-500">/{f.lowF}°</span>
+                              </span>
+                            </span>
+                          ) : null}
+                        </div>
+                        <ul className="space-y-[0.8vw]">
                           {d.events.map((ev) => (
-                            <li
-                              key={ev.id}
-                              className="break-words text-[1.75vw] leading-[1.2]"
-                              style={ev.colorSet ? { color: ev.color } : undefined}
-                            >
-                              {ev.shortTime ? `${ev.shortTime} ` : ""}
-                              {ev.title}
+                            <li key={ev.id} className="flex min-w-0 gap-[0.6vw] text-[1.75vw] leading-[1.25]">
+                              <span className="mt-[0.55vw] h-[1vw] w-[1vw] shrink-0 rounded-full" style={{ background: ev.color }} />
+                              <span className="min-w-0 break-words">
+                                {ev.shortTime ? <span className="text-stone-400">{ev.shortTime} </span> : null}
+                                {ev.title}
+                              </span>
                             </li>
                           ))}
                         </ul>
@@ -754,12 +749,8 @@ export function HubScreen({ token }: { token: string | null }) {
             <div className="flex-1" />
           )}
         </div>
-        {!token ? (
-          <p className="absolute left-1/2 top-[26%] -translate-x-1/2 rounded-full bg-amber-500/90 px-[2vw] py-[0.4vw] text-[1.8vw] font-medium text-stone-950">
-            Preview. Add your TV in Settings, TV hub.
-          </p>
-        ) : null}
-        {error ? <p className="absolute bottom-[1vw] left-1/2 -translate-x-1/2 text-[1.6vw] text-rose-300/80">{error}</p> : null}
+        {previewBadge}
+        {errorLine}
       </div>
     );
   }

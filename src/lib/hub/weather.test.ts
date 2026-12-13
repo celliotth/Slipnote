@@ -49,7 +49,7 @@ describe("hub weather", () => {
     expect(w?.now).toMatchObject({ feelsLikeF: 47, humidity: 69, windMph: 10, windDir: "SE", pressureHpa: 1022.3 });
     expect(w?.hours[0]?.time).toBe("2026-12-13T15:00");
     expect(w?.hours.map((h) => h.time.slice(11))).toEqual(["15:00", "17:00", "19:00", "21:00", "23:00"]);
-    expect(w?.days).toHaveLength(5);
+    expect(w?.days).toHaveLength(6);
     expect(w?.days[2]?.label).toBe("Rain");
   });
 

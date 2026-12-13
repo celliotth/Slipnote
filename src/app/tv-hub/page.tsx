@@ -258,9 +258,9 @@ export default function TvHubPage() {
             <div className="mt-2 grid gap-2">
               {(
                 [
+                  ["classic", "Month grid", "Photo fills the screen, with the weeks of calendar and each day's weather floating over it."],
                   ["agenda", "Big print", "Photo and clock on top, then the coming days as a large, easy-to-read list."],
                   ["frame", "Photo frame", "The photo fills the screen, with one card for the next events and the forecast."],
-                  ["classic", "Month grid", "Like DAKboard: photo with weather on top, four weeks of calendar below."],
                 ] as const
               ).map(([value, title, hint]) => (
                 <label

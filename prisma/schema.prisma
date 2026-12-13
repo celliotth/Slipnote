@@ -634,7 +634,7 @@ model HubSettings {
   /// "auto" picks by the screen's shape; "portrait" or "landscape" forces one.
   layout            String    @default("auto")
   /// Look of the tall (portrait) screen: "classic" month grid, "agenda" big-print list, "frame" photo first.
-  style             String    @default("agenda")
+  style             String    @default("classic")
   /// Seconds each photo stays up.
   photoSeconds      Int       @default(20)
   /// A Google Drive folder shared as "anyone with the link"; its photos join the slideshow.
