@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ColorPicker } from "@/components/hub/ColorPicker";
 import { ConnectScreen } from "@/components/hub/ConnectScreen";
+import { CamsSettings } from "@/components/hub/CamsSettings";
 import { HUB_PALETTE } from "@/lib/hub/screen-care";
 import {
   clientApi,
@@ -580,6 +581,8 @@ export default function TvHubPage() {
           <p className="mt-2 text-xs text-amber-300">Add the network name{s.wifiSecurity !== "nopass" ? " and password" : ""} to show the code.</p>
         ) : null}
       </section>
+
+      <CamsSettings s={s} locked={locked} save={save} />
 
       <section className={`${card} mt-6`} aria-label="Photos">
         <h2 className="font-medium">Photos</h2>

@@ -390,6 +390,15 @@ export const clientApi = {
       body: JSON.stringify(body),
     }),
   hubSettings: () => api<HubSettingsResponse>("/api/hub/settings"),
+  hubCams: () => api<{ cams: HubCamWire[] }>("/api/hub/cams"),
+  testHubCam: (cameraId: string, cameraUrl: string) =>
+    api<{ embedUrl: string; name: string }>("/api/hub/cams", { method: "POST", body: JSON.stringify({ cameraId, cameraUrl }) }),
+  hubNest: () => api<{ nest: HubNestWire }>("/api/hub/nest"),
+  patchHubNest: (body: { clientId?: string; clientSecret?: string; projectId?: string; cloudProjectId?: string }) =>
+    api<{ nest: HubNestWire }>("/api/hub/nest", { method: "PATCH", body: JSON.stringify(body) }),
+  hubNestSignInUrl: () => api<{ url: string }>("/api/hub/nest/connect", { method: "POST", body: "{}" }),
+  finishHubNest: (pasted: string) => api<{ nest: HubNestWire }>("/api/hub/nest/finish", { method: "POST", body: JSON.stringify({ pasted }) }),
+  disconnectHubNest: () => api<{ nest: HubNestWire }>("/api/hub/nest", { method: "DELETE" }),
   patchHubSettings: (body: Partial<Omit<HubSettingsWire, "wifiPasswordSet">> & { wifiPassword?: string }) =>
     api<{
       settings: HubSettingsWire;
@@ -809,6 +818,34 @@ export interface HubSettingsWire {
   wifiHidden: boolean;
   /** Read-only: whether a Wi-Fi password is saved (the password itself is never sent). */
   wifiPasswordSet: boolean;
+  cameraId: string;
+  cameraUrl: string;
+  cameraSize: "small" | "medium" | "large";
+  doorbellEnabled: boolean;
+  doorbellAlwaysOn: boolean;
+  doorbellAlerts: string;
+}
+
+export interface HubCamWire {
+  id: string;
+  name: string;
+  group: string;
+}
+
+export interface HubNestWire {
+  clientId: string;
+  clientSecretSet: boolean;
+  projectId: string;
+  cloudProjectId: string;
+  signedIn: boolean;
+  deviceLabel: string;
+  hasDoorbell: boolean;
+  liveVideo: boolean;
+  topic: string;
+  eventsReady: boolean;
+  lastEventType: string;
+  lastEventAt: string | null;
+  lastError: string;
 }
 
 export interface HubDisplayWire {

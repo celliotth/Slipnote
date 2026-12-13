@@ -1,0 +1,165 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const db = vi.hoisted(() => ({ updates: [] as Array<Record<string, unknown>>, current: null as Record<string, unknown> | null }));
+vi.mock("@/lib/db", () => ({
+  prisma: {
+    hubNest: {
+      update: async ({ data }: { data: Record<string, unknown> }) => {
+        db.updates.push(data);
+        return data;
+      },
+      findUnique: async () => db.current,
+      updateMany: async ({ data }: { data: Record<string, unknown> }) => {
+        db.updates.push(data);
+        return { count: 1 };
+      },
+    },
+  },
+}));
+
+process.env.SLIPNOTE_SESSION_SECRET ??= "test-secret-for-nest-0123456789";
+
+import { encryptAtRest } from "@/lib/crypto/secrets";
+import {
+  codeFromPasted,
+  nestAuthUrl,
+  newerDoorEvent,
+  parseNestEvent,
+  pickDoorbell,
+  pullNestEvents,
+  saveTokens,
+  setUpNestEvents,
+  type NestRow,
+} from "./nest";
+
+const DEVICE = "enterprises/p1/devices/bell";
+
+function row(extra: Partial<NestRow> = {}): NestRow {
+  return {
+    householdId: "h1",
+    clientId: "123-abc.apps.googleusercontent.com",
+    clientSecretCiphertext: encryptAtRest("shh"),
+    projectId: "1a2b3c4d-5e6f-4a1b-9c8d-0123456789ab",
+    cloudProjectId: "slipnote-home",
+    tokenCiphertext: saveTokens({ accessToken: "at", refreshToken: "rt", expiryDate: Date.now() + 3_600_000 }),
+    deviceName: DEVICE,
+    deviceLabel: "Front door",
+    webrtc: true,
+    topic: "",
+    subscription: "projects/slipnote-home/subscriptions/slipnote-doorbell",
+    lastEventId: "",
+    lastEventType: "",
+    lastEventAt: null,
+    lastError: "",
+    updatedAt: new Date(),
+    ...extra,
+  };
+}
+
+function msg(events: Record<string, object>, timestamp = new Date().toISOString(), name = DEVICE) {
+  return { eventId: "e1", timestamp, resourceUpdate: { name, events } };
+}
+
+describe("Nest doorbell", () => {
+  beforeEach(() => {
+    db.updates = [];
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("builds Google's sign-in link for the doorbell", () => {
+    const url = new URL(nestAuthUrl(row()));
+    expect(url.origin + url.pathname).toBe("https://nestservices.google.com/partnerconnections/1a2b3c4d-5e6f-4a1b-9c8d-0123456789ab/auth");
+    expect(url.searchParams.get("redirect_uri")).toBe("https://www.google.com");
+    expect(url.searchParams.get("scope")).toContain("https://www.googleapis.com/auth/sdm.service");
+    expect(url.searchParams.get("scope")).toContain("https://www.googleapis.com/auth/pubsub");
+    expect(url.searchParams.get("access_type")).toBe("offline");
+    expect(() => nestAuthUrl(row({ projectId: "" }))).toThrow(/Device Access/);
+  });
+
+  it("reads the code from whatever was pasted", () => {
+    expect(codeFromPasted("https://www.google.com/?code=4/0Ab_CdEf-123456&scope=x")).toBe("4/0Ab_CdEf-123456");
+    expect(codeFromPasted("www.google.com/?code=4/0Ab_CdEf-123456")).toBe("4/0Ab_CdEf-123456");
+    expect(codeFromPasted("4/0Ab_CdEf-123456")).toBe("4/0Ab_CdEf-123456");
+    expect(codeFromPasted("https://www.google.com/?error=access_denied")).toBeNull();
+    expect(codeFromPasted("")).toBeNull();
+    expect(codeFromPasted("<script>")).toBeNull();
+  });
+
+  it("finds the doorbell among the devices", () => {
+    const cam = { name: "d/cam", type: "sdm.devices.types.CAMERA", traits: { "sdm.devices.traits.CameraLiveStream": { supportedProtocols: ["WEB_RTC"] } } };
+    const bell = {
+      name: "d/bell",
+      type: "sdm.devices.types.DOORBELL",
+      traits: { "sdm.devices.traits.CameraLiveStream": { supportedProtocols: ["WEB_RTC"] } },
+      parentRelations: [{ displayName: "Porch" }],
+    };
+    expect(pickDoorbell([cam, bell])).toEqual({ name: "d/bell", label: "Porch", webrtc: true });
+    expect(pickDoorbell([cam])?.name).toBe("d/cam");
+    expect(pickDoorbell([{ name: "t", type: "sdm.devices.types.THERMOSTAT" }])).toBeNull();
+  });
+
+  it("turns Nest messages into alerts, ring first", () => {
+    const both = parseNestEvent(
+      msg({
+        "sdm.devices.events.CameraMotion.Motion": { eventSessionId: "s1" },
+        "sdm.devices.events.DoorbellChime.Chime": { eventSessionId: "s1" },
+      }),
+      DEVICE,
+    );
+    expect(both).toMatchObject({ id: "s1", type: "ring" });
+    expect(parseNestEvent(msg({ "sdm.devices.events.CameraPerson.Person": { eventSessionId: "s2" } }), DEVICE)?.type).toBe("person");
+    expect(parseNestEvent(msg({ "sdm.devices.events.CameraClipPreview.ClipPreview": {} }), DEVICE)).toBeNull();
+    expect(parseNestEvent(msg({ "sdm.devices.events.DoorbellChime.Chime": {} }, undefined, "enterprises/p1/devices/other"), DEVICE)).toBeNull();
+    expect(parseNestEvent({ relationUpdate: {} }, DEVICE)).toBeNull();
+  });
+
+  it("sets up the events topic and lets Nest publish to it", async () => {
+    const calls: Array<{ url: string; method: string; body: unknown }> = [];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      calls.push({ url, method: init.method ?? "GET", body: init.body ? JSON.parse(String(init.body)) : undefined });
+      if (url.endsWith(":getIamPolicy")) return new Response(JSON.stringify({ etag: "E" }), { status: 200 });
+      if (init.method === "PUT" && url.includes("/topics/")) return new Response("{}", { status: 409 });
+      return new Response("{}", { status: 200 });
+    });
+    const r = await setUpNestEvents("slipnote-home", "at");
+    expect(r).toEqual({ topic: "projects/slipnote-home/topics/slipnote-doorbell", subscription: "projects/slipnote-home/subscriptions/slipnote-doorbell" });
+    const policy = calls.find((c) => c.url.endsWith(":setIamPolicy"))?.body as { policy: { bindings: Array<{ role: string; members: string[] }>; etag: string } };
+    expect(policy.policy).toEqual({ bindings: [{ role: "roles/pubsub.publisher", members: ["group:sdm-publisher@googlegroups.com"] }], etag: "E" });
+    expect(calls.find((c) => c.method === "PUT" && c.url.includes("/subscriptions/"))?.body).toMatchObject({ topic: r.topic, expirationPolicy: {} });
+  });
+
+  it("pulls events, keeps the newest for this doorbell, and acknowledges them", async () => {
+    const now = Date.now();
+    const data = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64");
+    const acked: string[] = [];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      if (url.endsWith(":pull")) {
+        return new Response(
+          JSON.stringify({
+            receivedMessages: [
+              { ackId: "a1", message: { data: data(msg({ "sdm.devices.events.CameraMotion.Motion": { eventSessionId: "old" } }, new Date(now - 5000).toISOString())) } },
+              { ackId: "a2", message: { data: data(msg({ "sdm.devices.events.DoorbellChime.Chime": { eventSessionId: "new" } }, new Date(now).toISOString())) } },
+              { ackId: "a3", message: { data: "not json" } },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith(":acknowledge")) acked.push(...(JSON.parse(String(init.body)) as { ackIds: string[] }).ackIds);
+      return new Response("{}", { status: 200 });
+    });
+    db.current = row();
+    db.updates.length = 0;
+    await pullNestEvents(row());
+    expect(acked).toEqual(["a1", "a2", "a3"]);
+    expect(db.updates.at(-1)).toMatchObject({ lastEventId: "new", lastEventType: "ring" });
+  });
+
+  it("keeps one alert per visit: a person seen after the ring doesn't flash again", () => {
+    const at = new Date();
+    const ring = { id: "s1", type: "ring" as const, at };
+    expect(newerDoorEvent(ring, { id: "s1", type: "person", at: new Date(at.getTime() + 2000) })).toBe(ring);
+    expect(newerDoorEvent({ id: "s1", type: "motion", at }, { id: "s1", type: "ring", at: new Date(at.getTime() + 2000) })).toMatchObject({ id: "s1", type: "ring", at });
+    expect(newerDoorEvent(ring, { id: "s2", type: "motion", at: new Date(at.getTime() + 60_000) })).toMatchObject({ id: "s2" });
+  });
+});

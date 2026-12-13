@@ -45,6 +45,7 @@ model Household {
   apiTokens     ApiToken[]
   guestLinks    GuestLink[]
   hubSettings   HubSettings?
+  hubNest       HubNest?
   hubDisplays   HubDisplay[]
   hubPhotos     HubPhoto[]
 }
@@ -668,9 +669,52 @@ model HubSettings {
   quietEnd          String    @default("05:30")
   /// "clock" = small dim drifting clock, "black" = blank screen.
   quietMode         String    @default("clock")
+  /// Live cam tile: a preset id from the cam list, "custom" for `cameraUrl`, or "" for none.
+  cameraId          String    @default("")
+  /// A YouTube link pasted by the family (used when cameraId is "custom").
+  cameraUrl         String    @default("")
+  /// Size of the cam and door tiles: "small", "medium" or "large".
+  cameraSize        String    @default("medium")
+  /// Show the Nest doorbell (needs the Google connection in HubNest).
+  doorbellEnabled   Boolean   @default(false)
+  /// Keep a small live door view up all day (wired doorbells), not just when something happens.
+  doorbellAlwaysOn  Boolean   @default(true)
+  /// What flashes the screen and pops up the door view, comma separated: "ring", "person", "motion".
+  doorbellAlerts    String    @default("ring,person")
   /// Bumped by the Reload TV button; screens reload when it changes.
   reloadVersion     Int       @default(0)
   updatedAt         DateTime  @updatedAt
+}
+
+/// The household's Google Nest connection (Device Access) for the doorbell on the TV hub.
+model HubNest {
+  householdId            String    @id
+  household              Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  /// Google OAuth client made in the family's own Google Cloud project.
+  clientId               String    @default("")
+  /// Encrypted at rest. Never sent back to the settings page.
+  clientSecretCiphertext String    @default("")
+  /// Device Access project ID (from the Device Access Console).
+  projectId              String    @default("")
+  /// Google Cloud project ID that holds the Pub/Sub topic for doorbell events.
+  cloudProjectId         String    @default("")
+  /// Encrypted JSON: access and refresh tokens.
+  tokenCiphertext        String    @default("")
+  /// The doorbell: enterprises/<project>/devices/<id>, and its room name.
+  deviceName             String    @default("")
+  deviceLabel            String    @default("")
+  /// Whether the doorbell offers WebRTC live video (the only kind a browser can show).
+  webrtc                 Boolean   @default(true)
+  /// Pub/Sub topic and pull subscription SlipNote made for doorbell events.
+  topic                  String    @default("")
+  subscription           String    @default("")
+  /// Latest doorbell event: its session id, "ring" | "person" | "motion", and when it happened.
+  lastEventId            String    @default("")
+  lastEventType          String    @default("")
+  lastEventAt            DateTime?
+  /// Last problem talking to Google, shown on the settings page.
+  lastError              String    @default("")
+  updatedAt              DateTime  @updatedAt
 }
 
 /// A screen allowed to show the TV hub. It signs in with a long secret in its link, not a password.

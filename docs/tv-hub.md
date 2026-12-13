@@ -76,3 +76,29 @@ The Pi keeps its link while SlipNote still knows it, so it stays connected (a re
 - **Early release and no school.** A calendar event like "Early Release", "Early Dismissal", "No School" or "Teacher Work Day" marks that day with a badge. Set the school's own calendar to "School calendar" (TV hub, Calendar colours) and looser phrases like "Winter Break" and "Half Day" count too; on other calendars they are ignored, so a work "holiday break" doesn't mark a school day.
 - **Dinner.** Each day's dinner from the meal planner shows on that day (turn it off under What it shows).
 - **Guest Wi-Fi.** Enter the network name and password under Guest Wi-Fi and turn it on. The TV shows a QR code that phone cameras can scan to join. It moves to a new spot every ten minutes (each look has its own spots, clear of the calendar text) so it can't burn in, and it's hidden during night mode. The password is stored encrypted and is never sent back to the settings page.
+
+## Live cam and front door
+
+Both are under TV hub, **Live cam and front door**. They sit in a bottom corner, on the side away from
+the swapped panel, and move with it so they don't burn in.
+
+- **Live cam.** Pick a bird feeder, wildlife, zoo, ocean or pet cam from the list, or choose
+  "My own YouTube link…" and paste any YouTube live link (watch, youtu.be, /live or channel link).
+  **Test** shows it right there. SlipNote only uses YouTube's own player (muted, no controls); the
+  server looks up the cam's current live video (live streams get new IDs when they restart) and
+  checks again every few hours. Pick a size (small, medium, large). On a Pi 2 or 3, small is
+  smoothest.
+- **Front door (Google Nest doorbell).** Click **Set up the doorbell** for a 9-step guide. It needs a
+  free Google Cloud project, Google's one-time $5 Device Access fee, and about 20 minutes. When it's
+  done, choose whether the door shows all the time (the "peephole", wired doorbells only) and which
+  events pop it up big: **ring**, **person** and/or **motion**. An alert shows the door full size
+  with a flashing border for 30 seconds; one visit flashes once (a ring after motion still gets
+  the ring message).
+- **How the door video works.** The TV makes a WebRTC offer; SlipNote's server asks Google for the
+  answer (Google's Smart Device Management API), and the video then comes straight from Google to the TV.
+  Google limits each view to 5 minutes; SlipNote renews it a minute early. Events come from a
+  Pub/Sub subscription in your own Google Cloud project (Google stopped hosting topics on
+  Nov 30 2026); the server waits on it in the background and the TVs check every 3 seconds.
+- **Disconnect.** The guide's Disconnect button ends the Google sign-in, deletes the subscription and
+  turns the door off on every TV. The project details stay, so connecting again is quick.
+- The settings preview never opens the door view (each view is a Google session); only paired TVs do.
