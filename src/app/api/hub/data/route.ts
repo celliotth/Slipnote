@@ -1,0 +1,114 @@
+import { DateTime } from "luxon";
+import { prisma } from "@/lib/db";
+import { jsonError, jsonOk } from "@/lib/api";
+import { hubViewer } from "@/lib/hub/auth";
+import { getHubSettings } from "@/lib/hub/settings";
+import { hubCalendarDays } from "@/lib/hub/calendar";
+import { fetchHubWeather } from "@/lib/hub/weather";
+import { listHubPhotos } from "@/lib/hub/photos";
+import { choreDueToday } from "@/lib/kids/schedule";
+import { zonedDayRange } from "@/lib/calendar/local-day";
+
+/** Everything the TV hub draws, in one request. Screens poll this every minute. */
+export async function GET(req: Request) {
+  const viewer = await hubViewer(req);
+  if (!viewer) return jsonError("This screen isn't paired. Add it in SlipNote: Settings, TV hub.", 401);
+  const { householdId } = viewer;
+  const now = new Date();
+  const [household, settings] = await Promise.all([
+    prisma.household.findUniqueOrThrow({
+      where: { id: householdId },
+      select: { name: true, timeZone: true, weatherEnabled: true, weatherLat: true, weatherLon: true, weatherPlace: true },
+    }),
+    getHubSettings(householdId),
+  ]);
+  const tz = household.timeZone;
+  const localIso = DateTime.fromJSDate(now, { zone: tz }).toFormat("yyyy-MM-dd'T'HH:mm");
+
+  const [calendar, weather, todos, chores, photos] = await Promise.all([
+    settings.showCalendar ? hubCalendarDays(householdId, tz, settings.calendarDays, now) : null,
+    settings.showWeather && household.weatherLat != null && household.weatherLon != null
+      ? fetchHubWeather(household.weatherLat, household.weatherLon, household.weatherPlace, localIso)
+      : null,
+    settings.showTodos ? hubTodos(householdId, tz, now) : [],
+    settings.showChores ? hubChores(householdId, tz, now) : [],
+    settings.showPhotos ? listHubPhotos(householdId, settings.driveFolderUrl) : null,
+  ]);
+
+  return jsonOk({
+    build: process.env.SLIPNOTE_BUILD ?? "dev",
+    reloadVersion: settings.reloadVersion,
+    serverTime: now.toISOString(),
+    timeZone: tz,
+    household: household.name,
+    settings: {
+      showPhotos: settings.showPhotos,
+      showWeather: settings.showWeather,
+      showCalendar: settings.showCalendar,
+      showTodos: settings.showTodos,
+      showChores: settings.showChores,
+      photoSeconds: settings.photoSeconds,
+      photoFit: settings.photoFit,
+      pixelShift: settings.pixelShift,
+      swapHours: settings.swapHours,
+      photoBreakMinutes: settings.photoBreakMinutes,
+      quietStart: settings.quietStart,
+      quietEnd: settings.quietEnd,
+      quietMode: settings.quietMode,
+    },
+    weather,
+    weatherMissing: settings.showWeather && (household.weatherLat == null || household.weatherLon == null),
+    calendar,
+    todos,
+    chores,
+    photos: photos?.photos ?? [],
+  });
+}
+
+/** Open tasks on shared lists (not the shopping list) that are due today, overdue, or undated. */
+async function hubTodos(householdId: string, timeZone: string, now: Date) {
+  const { startUtc, endUtc } = zonedDayRange(timeZone, now);
+  const items = await prisma.todoItem.findMany({
+    where: {
+      list: { householdId, visibility: "SHARED", kind: { not: "SHOPPING" } },
+      status: { not: "DONE" },
+      OR: [{ dueAt: null }, { dueAt: { lte: endUtc } }],
+    },
+    select: { id: true, title: true, dueAt: true },
+    take: 50,
+  });
+  return items
+    .map((t) => ({ id: t.id, title: t.title, overdue: Boolean(t.dueAt && t.dueAt < startUtc), due: t.dueAt?.getTime() ?? Number.MAX_SAFE_INTEGER }))
+    .sort((a, b) => Number(b.overdue) - Number(a.overdue) || a.due - b.due || a.title.localeCompare(b.title))
+    .slice(0, 12)
+    .map(({ due: _due, ...t }) => {
+      void _due;
+      return t;
+    });
+}
+
+async function hubChores(householdId: string, timeZone: string, now: Date) {
+  const kids = await prisma.childProfile.findMany({
+    where: { householdId },
+    orderBy: { createdAt: "asc" },
+    include: { chores: { where: { active: true }, orderBy: { createdAt: "asc" } } },
+  });
+  if (!kids.length) return [];
+  const { startUtc, endUtc } = zonedDayRange(timeZone, now);
+  const done = new Set(
+    (
+      await prisma.choreCompletion.findMany({
+        where: { child: { householdId }, completedAt: { gte: startUtc, lt: endUtc } },
+        select: { choreId: true },
+      })
+    ).map((c) => c.choreId),
+  );
+  return kids
+    .map((k) => ({
+      name: k.name,
+      chores: k.chores
+        .filter((c) => choreDueToday(c.days, timeZone, now))
+        .map((c) => ({ id: c.id, title: c.title, done: done.has(c.id) })),
+    }))
+    .filter((k) => k.chores.length > 0);
+}

@@ -72,7 +72,12 @@ async function syncIcsSource(source: CalendarSource, timeZone: string, now: Date
   await upsertParsedEvents(source.id, events, start, end);
 }
 
-async function fetchGoogleEvents(secret: GoogleTokenSecret, timeMin: Date, timeMax: Date) {
+/** A Google all-day date ("2026-12-13") as the start of that day in the household's time zone. */
+export function googleDateToHouseholdStart(date: string, timeZone: string): Date {
+  return DateTime.fromISO(date, { zone: timeZone }).startOf("day").toUTC().toJSDate();
+}
+
+async function fetchGoogleEvents(secret: GoogleTokenSecret, timeMin: Date, timeMax: Date, timeZone: string) {
   const params = new URLSearchParams({
     singleEvents: "true",
     orderBy: "startTime",
@@ -83,6 +88,7 @@ async function fetchGoogleEvents(secret: GoogleTokenSecret, timeMin: Date, timeM
   const url = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(secret.calendarId)}/events?${params}`;
   const res = await fetch(url, {
     headers: { Authorization: `Bearer ${secret.accessToken}` },
+    signal: AbortSignal.timeout(15_000),
   });
   const data = (await res.json().catch(() => ({}))) as {
     items?: Array<{
@@ -99,8 +105,15 @@ async function fetchGoogleEvents(secret: GoogleTokenSecret, timeMin: Date, timeM
   }
   return (data.items ?? []).map((item) => {
     const allDay = Boolean(item.start?.date);
-    const startAt = new Date(item.start?.dateTime ?? `${item.start?.date}T00:00:00Z`);
-    const endAt = new Date(item.end?.dateTime ?? `${item.end?.date}T23:59:59Z`);
+    // Google gives all-day events as dates with an exclusive end date. Store them like ICS all-day
+    // events: midnight in the household's time zone, so they land on the right day there.
+    const startAt = allDay
+      ? googleDateToHouseholdStart(item.start!.date!, timeZone)
+      : new Date(item.start?.dateTime ?? "");
+    let endAt = allDay
+      ? googleDateToHouseholdStart(item.end?.date ?? item.start!.date!, timeZone)
+      : new Date(item.end?.dateTime ?? item.start?.dateTime ?? "");
+    if (endAt <= startAt) endAt = DateTime.fromJSDate(startAt).plus({ days: 1 }).toJSDate();
     return {
       uid: item.id,
       baseUid: item.id,
@@ -117,7 +130,7 @@ async function syncGoogleSource(source: CalendarSource, timeZone: string, now: D
   let secret = JSON.parse(decryptAtRest(source.secretCiphertext)) as GoogleTokenSecret;
   secret = await refreshGoogleAccessToken(secret);
   const { start, end } = syncWindowForHousehold(timeZone, now);
-  const events = await fetchGoogleEvents(secret, start, end);
+  const events = await fetchGoogleEvents(secret, start, end, timeZone);
   await upsertParsedEvents(source.id, events, start, end);
   const reencrypted = encryptGoogleSecret(secret);
   if (reencrypted !== source.secretCiphertext) {

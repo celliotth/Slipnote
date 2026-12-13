@@ -389,7 +389,32 @@ export const clientApi = {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  patchCalendarSource: (id: string, body: { label?: string; visibility?: "SHARED" | "PRIVATE" }) =>
+  hubSettings: () => api<HubSettingsResponse>("/api/hub/settings"),
+  patchHubSettings: (body: Partial<HubSettingsWire>) =>
+    api<{ settings: HubSettingsWire; driveCheck: { count: number; error: string | null } | null }>("/api/hub/settings", {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  reloadHubScreens: () => api<{ reloadVersion: number }>("/api/hub/reload", { method: "POST" }),
+  addHubDisplay: (name: string) =>
+    api<{ display: HubDisplayWire; token: string }>("/api/hub/displays", { method: "POST", body: JSON.stringify({ name }) }),
+  removeHubDisplay: (id: string) => api<{ ok: boolean }>(`/api/hub/displays/${id}`, { method: "DELETE" }),
+  hubPhotos: () =>
+    api<{ photos: { id: string; ref: string; width: number; height: number; createdAt: string }[] }>("/api/hub/photos"),
+  removeHubPhoto: (id: string) => api<{ ok: boolean }>(`/api/hub/photos/${id}`, { method: "DELETE" }),
+  googleCalendarsFor: (id: string) =>
+    api<{ calendars: { id: string; name: string; color: string; added: boolean; primary: boolean }[] }>(
+      `/api/calendar/sources/${id}/google-calendars`,
+    ),
+  addGoogleCalendar: (id: string, body: { calendarId: string; label: string; color?: string }) =>
+    api<{ source: CalendarSourceWire }>(`/api/calendar/sources/${id}/google-calendars`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  patchCalendarSource: (
+    id: string,
+    body: { label?: string; visibility?: "SHARED" | "PRIVATE"; color?: string; showOnHub?: boolean },
+  ) =>
     api<{ source: CalendarSourceWire }>(`/api/calendar/sources/${id}`, {
       method: "PATCH",
       body: JSON.stringify(body),
@@ -676,6 +701,8 @@ export interface CalendarSourceWire {
   visibility: "SHARED" | "PRIVATE";
   lastSyncAt: string | null;
   syncError: string | null;
+  color?: string;
+  showOnHub?: boolean;
   eventCount?: number;
 }
 
@@ -741,4 +768,37 @@ export interface VoiceCheckWire {
 export interface VoiceSettingsWire {
   transcribe: { url: string; model: string; hasKey: boolean; source: "app" | "container" | "none"; effectiveModel: string };
   llm: { url: string; model: string; hasKey: boolean; source: "app" | "container" | "none"; effectiveModel: string };
+}
+
+export interface HubSettingsWire {
+  showPhotos: boolean;
+  showWeather: boolean;
+  showCalendar: boolean;
+  showTodos: boolean;
+  showChores: boolean;
+  calendarDays: number;
+  photoSeconds: number;
+  driveFolderUrl: string;
+  photoFit: "cover" | "contain";
+  pixelShift: boolean;
+  swapHours: number;
+  photoBreakMinutes: number;
+  quietStart: string;
+  quietEnd: string;
+  quietMode: "clock" | "black";
+  reloadVersion: number;
+}
+
+export interface HubDisplayWire {
+  id: string;
+  name: string;
+  lastSeenAt: string | null;
+  createdAt: string;
+}
+
+export interface HubSettingsResponse {
+  settings: HubSettingsWire;
+  weatherPlace: string | null;
+  displays: HubDisplayWire[];
+  photos: { driveCount: number; uploadCount: number; driveError: string | null };
 }

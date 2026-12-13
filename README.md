@@ -113,6 +113,11 @@ the app added to their phone's home screen with notifications allowed; otherwise
 **Voice and AI keys.** An admin can paste the speech-to-text and AI keys right in the app (**More, Troubleshooting, Voice notes and AI, Set up**).
 They are stored encrypted in the database. Nothing needs to be set in the container. Values set in the container are still used when nothing is saved in the app.
 
+**TV hub.** A DAKboard-style wall screen: clock, weather, shared Google or iCal calendars in colour, a photo
+slideshow from a shared Google Drive folder or phone uploads, to-dos and chores, with burn-in protection and a
+night mode. Add a screen in **More, TV hub**: a Raspberry Pi gets one copy-paste setup line and then never needs
+its memory card touched again. See [docs/tv-hub.md](docs/tv-hub.md).
+
 **HTTPS.** The microphone button and push notifications need a secure address. See [docs/https.md](docs/https.md) for three ways to get one.
 
 **Backups.** The single-container install saves an encrypted copy of the database every 6 hours and keeps the last 20, in the `backups`

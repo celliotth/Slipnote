@@ -60,6 +60,8 @@ export async function POST(req: Request) {
       visibility: true,
       lastSyncAt: true,
       syncError: true,
+      color: true,
+      showOnHub: true,
     },
   });
 

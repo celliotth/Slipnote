@@ -45,6 +45,9 @@ model Household {
   inboundSms    InboundSmsConfig?
   apiTokens     ApiToken[]
   guestLinks    GuestLink[]
+  hubSettings   HubSettings?
+  hubDisplays   HubDisplay[]
+  hubPhotos     HubPhoto[]
 }
 
 model DailyPrintLog {
@@ -365,6 +368,10 @@ model CalendarSource {
   secretCiphertext  String
   lastSyncAt        DateTime?
   syncError         String?
+  /// Hex colour for this calendar on the TV hub ("" picks one automatically).
+  color             String             @default("")
+  /// Show this calendar's events on the TV hub (shared calendars only).
+  showOnHub         Boolean            @default(true)
   createdAt         DateTime           @default(now())
   events            CalendarEventCache[]
 
@@ -608,4 +615,63 @@ model PrintJob {
   purgedAt    DateTime?
   createdAt   DateTime       @default(now())
   updatedAt   DateTime       @updatedAt
+}
+/// How the TV hub (the DAKboard-style wall screen) looks and behaves. One row per household.
+model HubSettings {
+  householdId       String    @id
+  household         Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  showPhotos        Boolean   @default(true)
+  showWeather       Boolean   @default(true)
+  showCalendar      Boolean   @default(true)
+  showTodos         Boolean   @default(true)
+  showChores        Boolean   @default(true)
+  /// Days shown in the week strip (1-14).
+  calendarDays      Int       @default(7)
+  /// Seconds each photo stays up.
+  photoSeconds      Int       @default(20)
+  /// A Google Drive folder shared as "anyone with the link"; its photos join the slideshow.
+  driveFolderUrl    String    @default("")
+  /// "cover" fills the frame (may crop); "contain" shows the whole photo.
+  photoFit          String    @default("cover")
+  /// Move the whole layout a few pixels every few minutes.
+  pixelShift        Boolean   @default(true)
+  /// Swap the photo and calendar sides every this many hours (0 = never).
+  swapHours         Int       @default(3)
+  /// Full-screen photos for this many minutes at the top of each hour (0 = never).
+  photoBreakMinutes Int       @default(3)
+  /// Quiet hours, household time, "HH:mm". Equal values = no quiet hours.
+  quietStart        String    @default("00:00")
+  quietEnd          String    @default("05:30")
+  /// "clock" = small dim drifting clock, "black" = blank screen.
+  quietMode         String    @default("clock")
+  /// Bumped by the Reload TV button; screens reload when it changes.
+  reloadVersion     Int       @default(0)
+  updatedAt         DateTime  @updatedAt
+}
+
+/// A screen allowed to show the TV hub. It signs in with a long secret in its link, not a password.
+model HubDisplay {
+  id          String    @id @default(cuid())
+  householdId String
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  name        String
+  tokenHash   String    @unique
+  lastSeenAt  DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([householdId])
+}
+
+/// A photo uploaded for the TV hub slideshow (photos in the server folder are not stored here).
+model HubPhoto {
+  id          String    @id @default(cuid())
+  householdId String
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  fileName    String
+  width       Int
+  height      Int
+  uploadedBy  String?
+  createdAt   DateTime  @default(now())
+
+  @@index([householdId])
 }

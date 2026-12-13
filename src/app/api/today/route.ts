@@ -35,6 +35,8 @@ export async function GET() {
         visibility: true,
         lastSyncAt: true,
         syncError: true,
+        color: true,
+        showOnHub: true,
       },
       orderBy: { createdAt: "asc" },
     }),

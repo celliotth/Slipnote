@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
-const publicPaths = ["/login", "/demo", "/manifest.webmanifest", "/icons", "/reveal"];
+// "/hub/" pages carry their own screen secret; "/pi/" is the Raspberry Pi setup script (no secrets in it).
+const publicPaths = ["/login", "/demo", "/manifest.webmanifest", "/icons", "/reveal", "/hub/", "/pi/"];
 
 export function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;

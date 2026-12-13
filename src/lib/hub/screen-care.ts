@@ -1,0 +1,76 @@
+/**
+ * Burn-in protection for the TV hub. Pure functions of the clock, so every screen behaves the same
+ * and the rules can be tested without a browser.
+ */
+
+export interface ScreenCareSettings {
+  pixelShift: boolean;
+  swapHours: number;
+  photoBreakMinutes: number;
+  quietStart: string;
+  quietEnd: string;
+}
+
+/** "HH:mm" to minutes after midnight, or null when it isn't a valid time. */
+export function parseHm(value: string): number | null {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(value.trim());
+  if (!m) return null;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  if (h > 23 || min > 59) return null;
+  return h * 60 + min;
+}
+
+/** True inside quiet hours. Handles ranges that cross midnight (e.g. 23:00 to 05:30). */
+export function isQuietTime(minuteOfDay: number, quietStart: string, quietEnd: string): boolean {
+  const start = parseHm(quietStart);
+  const end = parseHm(quietEnd);
+  if (start === null || end === null || start === end) return false;
+  return start < end
+    ? minuteOfDay >= start && minuteOfDay < end
+    : minuteOfDay >= start || minuteOfDay < end;
+}
+
+/** How far to nudge the whole layout, in pixels. Changes every 3 minutes and stays within ±maxPx. */
+export function pixelShiftOffset(epochMs: number, maxPx = 6): { x: number; y: number } {
+  const step = Math.floor(epochMs / (3 * 60_000));
+  // A small fixed walk around a circle: every position is visited, none twice in a row.
+  const angle = (step * 137.5 * Math.PI) / 180;
+  const radius = maxPx * (0.4 + 0.6 * ((step * 7) % 10) / 9);
+  return { x: Math.round(Math.cos(angle) * radius), y: Math.round(Math.sin(angle) * radius) };
+}
+
+/** Whether the photo and calendar sides are swapped right now. */
+export function sidesSwapped(epochMs: number, swapHours: number): boolean {
+  if (!swapHours || swapHours <= 0) return false;
+  return Math.floor(epochMs / (swapHours * 3_600_000)) % 2 === 1;
+}
+
+/** Full-screen photo break at the top of each hour, for photoBreakMinutes minutes. */
+export function inPhotoBreak(minuteOfHour: number, photoBreakMinutes: number): boolean {
+  return photoBreakMinutes > 0 && minuteOfHour < Math.min(photoBreakMinutes, 30);
+}
+
+/** Where the small night clock sits, in percent of the screen. Moves every minute. */
+export function nightClockPosition(epochMs: number): { left: number; top: number } {
+  const step = Math.floor(epochMs / 60_000);
+  return { left: 10 + ((step * 37) % 61), top: 10 + ((step * 53) % 71) };
+}
+
+/** Colours given to calendars that don't have one set. Chosen to read well on a dark screen. */
+export const HUB_PALETTE = [
+  "#f59e0b",
+  "#38bdf8",
+  "#a78bfa",
+  "#34d399",
+  "#f472b6",
+  "#fb7185",
+  "#facc15",
+  "#2dd4bf",
+  "#c084fc",
+  "#60a5fa",
+];
+
+export function calendarColor(saved: string, index: number): string {
+  return /^#[0-9a-fA-F]{6}$/.test(saved) ? saved : HUB_PALETTE[index % HUB_PALETTE.length]!;
+}

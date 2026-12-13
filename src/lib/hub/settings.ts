@@ -1,0 +1,35 @@
+import { z } from "zod";
+import { prisma } from "@/lib/db";
+
+const hm = z.string().regex(/^([01]?\d|2[0-3]):[0-5]\d$/);
+
+/** What an admin may change on the TV hub settings page. */
+export const hubSettingsPatch = z
+  .object({
+    showPhotos: z.boolean(),
+    showWeather: z.boolean(),
+    showCalendar: z.boolean(),
+    showTodos: z.boolean(),
+    showChores: z.boolean(),
+    calendarDays: z.number().int().min(1).max(14),
+    photoSeconds: z.number().int().min(5).max(600),
+    driveFolderUrl: z.string().max(500),
+    photoFit: z.enum(["cover", "contain"]),
+    pixelShift: z.boolean(),
+    swapHours: z.number().int().min(0).max(24),
+    photoBreakMinutes: z.number().int().min(0).max(30),
+    quietStart: hm,
+    quietEnd: hm,
+    quietMode: z.enum(["clock", "black"]),
+  })
+  .partial();
+
+export async function getHubSettings(householdId: string) {
+  return prisma.hubSettings.upsert({
+    where: { householdId },
+    create: { householdId },
+    update: {},
+  });
+}
+
+export type HubSettingsRow = Awaited<ReturnType<typeof getHubSettings>>;
