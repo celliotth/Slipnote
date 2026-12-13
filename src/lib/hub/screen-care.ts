@@ -40,6 +40,29 @@ export function pixelShiftOffset(epochMs: number, maxPx = 6): { x: number; y: nu
   return { x: Math.round(Math.cos(angle) * radius), y: Math.round(Math.sin(angle) * radius) };
 }
 
+/**
+ * A bigger, slower move on top of the 3-minute nudge: every 30 minutes the whole layout settles
+ * somewhere new within ±maxVmin (in vmin, so it scales with the screen), so clock digits and grid
+ * lines never sit on the same pixels for long.
+ */
+export function layoutDrift(epochMs: number, maxVmin = DRIFT_VMIN): { x: number; y: number } {
+  const step = Math.floor(epochMs / (30 * 60_000));
+  // Walk the corners and edge middles of a square in a scrambled order (never the same spot twice running).
+  const spots = [
+    [-1, -1], [1, 0], [0, 1], [-1, 0], [1, 1], [0, -1], [-1, 1], [1, -1], [0, 0],
+  ] as const;
+  const [x, y] = spots[((step % spots.length) + spots.length) % spots.length];
+  return { x: x * maxVmin, y: y * maxVmin };
+}
+
+/**
+ * How much the layout shrinks while it moves, so a moved edge never leaves the screen: shrinking by
+ * 3% frees 1.5% of each side, at least 1.5vmin, which holds the drift (0.7vmin) plus the 6px nudge
+ * on any screen 750 pixels or more across its short side.
+ */
+export const DRIFT_SCALE = 0.97;
+export const DRIFT_VMIN = 0.7;
+
 /** Whether the photo and calendar sides are swapped right now. */
 export function sidesSwapped(epochMs: number, swapHours: number): boolean {
   if (!swapHours || swapHours <= 0) return false;

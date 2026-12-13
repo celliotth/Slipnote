@@ -134,7 +134,11 @@ export function DoorView({ q, className }: { q: string; className?: string }) {
       }
     }
     void start();
+    // A page reload doesn't run React's cleanup: end Google's session as the page goes away.
+    const onHide = () => close();
+    window.addEventListener("pagehide", onHide);
     return () => {
+      window.removeEventListener("pagehide", onHide);
       stopped = true;
       clearTimeout(timer);
       close();
@@ -204,10 +208,32 @@ function useDoorAlert(q: string, alerts: string[] | null): DoorAlert | null {
   return key === null ? null : alert;
 }
 
+/** The label strip over the bottom of a corner window: a red LIVE badge and the name. */
+function LiveLabel({ name, big }: { name: string; big?: boolean }) {
+  return (
+    <div
+      className={`pointer-events-none absolute inset-x-0 bottom-0 flex items-center gap-[0.9vmin] bg-gradient-to-t from-black/80 via-black/35 to-transparent ${
+        big ? "px-[2vmin] pb-[1.4vmin] pt-[5vmin]" : "px-[1.2vmin] pb-[0.9vmin] pt-[3.5vmin]"
+      }`}
+    >
+      <span
+        className={`flex shrink-0 items-center gap-[0.5vmin] rounded-full bg-black/55 font-semibold tracking-wider text-white ring-1 ring-white/15 ${
+          big ? "px-[1.2vmin] py-[0.4vmin] text-[1.8vmin]" : "px-[0.9vmin] py-[0.25vmin] text-[1.15vmin]"
+        }`}
+      >
+        <span className={`rounded-full bg-red-500 ${big ? "h-[1.2vmin] w-[1.2vmin]" : "h-[0.8vmin] w-[0.8vmin]"}`} />
+        LIVE
+      </span>
+      <span className={`truncate font-medium text-white/90 drop-shadow ${big ? "text-[2.4vmin]" : "text-[1.5vmin]"}`}>{name}</span>
+    </div>
+  );
+}
+
+const WINDOW = "overflow-hidden bg-black shadow-[0_1.5vmin_4vmin_rgba(0,0,0,0.55)] ring-1 ring-white/20";
+
 /**
- * Live cam and door view tiles in a bottom corner (the side flips with the layout's side swap,
- * against burn-in), and the doorbell alert: the screen's edge flashes and the door view fills the
- * middle for 30 seconds.
+ * The corner window: either the live cam or the front door (the "peephole"), never both. When the
+ * doorbell goes off, the door view grows to the middle of the screen for 30 seconds.
  */
 export function CameraLayer({
   q,
@@ -222,54 +248,61 @@ export function CameraLayer({
   doorbell: HubDoorbell | null;
   size: TileSize;
   side: "left" | "right";
-  /** Quiet hours or a photo break: no tiles, but alerts still come through. */
+  /** Quiet hours or a photo break: no corner window, but alerts still come through. */
   tilesHidden: boolean;
 }) {
   const alert = useDoorAlert(q, doorbell ? doorbell.alerts : null);
   const width = `${WIDTH[size] ?? WIDTH.medium}vmin`;
-  const showDoor = Boolean(doorbell && (alert || (doorbell.alwaysOn && !tilesHidden)));
-  // While the door view is big, the cam steps aside so an older Pi only plays one video.
-  const showCam = Boolean(camera && !tilesHidden && !alert);
-  const corner = side === "left" ? "left-[2.5%] items-start" : "right-[2.5%] items-end";
+  // The family picks what the corner shows: the door (peephole) or the cam.
+  const doorInCorner = Boolean(doorbell?.alwaysOn);
+  const showDoor = Boolean(doorbell && (alert || (doorInCorner && !tilesHidden)));
+  // While the door is up (in the corner or big), the cam stays off: one video at a time.
+  const showCam = Boolean(camera && !tilesHidden && !alert && !doorInCorner);
+  const corner = side === "left" ? "left-[2.5%]" : "right-[2.5%]";
 
   return (
     <>
       {alert ? (
-        <div className="pointer-events-none fixed inset-0 z-[1100] animate-pulse border-[1.4vmin] border-amber-400" />
+        <div data-door-alert className="pointer-events-none fixed inset-0 z-[1100] animate-pulse border-[1.4vmin] border-amber-400" />
       ) : null}
-      <div className={`pointer-events-none fixed bottom-[2.5%] z-[1050] flex flex-col gap-[1.2vmin] ${corner}`}>
-        {showCam && camera ? (
-          <div className="overflow-hidden rounded-[1.2vmin] bg-black shadow-2xl ring-1 ring-white/15" style={{ width }}>
-            <iframe
-              key={camera.embedUrl}
-              src={camera.embedUrl}
-              title={camera.name}
-              className="block aspect-video w-full"
-              allow="autoplay; encrypted-media; picture-in-picture"
-              referrerPolicy="strict-origin-when-cross-origin"
-            />
-            <p className="truncate bg-black/80 px-[1vmin] py-[0.4vmin] text-[1.4vmin] text-stone-300">{camera.name}</p>
-          </div>
-        ) : null}
-      </div>
+      {showCam && camera ? (
+        <div className={`pointer-events-none fixed bottom-[2.5%] z-[1050] rounded-[1.6vmin] ${WINDOW} ${corner}`} style={{ width }}>
+          <iframe
+            key={camera.embedUrl}
+            src={camera.embedUrl}
+            title={camera.name}
+            className="block aspect-video w-full"
+            allow="autoplay; encrypted-media; picture-in-picture"
+            referrerPolicy="strict-origin-when-cross-origin"
+          />
+          <LiveLabel name={camera.name} />
+        </div>
+      ) : null}
       {showDoor && doorbell ? (
+        // One element whether small or big, so the live view keeps playing when it grows.
         <div
           className={
             alert
-              ? "fixed left-1/2 top-1/2 z-[1100] w-[80vmin] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-[2vmin] bg-black shadow-2xl ring-4 ring-amber-400"
-              : `fixed bottom-[2.5%] z-[1050] overflow-hidden rounded-[1.2vmin] bg-black shadow-2xl ring-1 ring-white/15 ${side === "left" ? "left-[2.5%]" : "right-[2.5%]"}`
+              ? `fixed left-1/2 top-1/2 z-[1100] w-[80vmin] -translate-x-1/2 -translate-y-1/2 rounded-[2.4vmin] ${WINDOW} ring-4 ring-amber-400`
+              : `pointer-events-none fixed bottom-[2.5%] z-[1050] rounded-[1.6vmin] ${WINDOW} ${corner}`
           }
-          style={alert ? undefined : { width, marginBottom: camera && !tilesHidden ? `calc(${width} * 0.5625 + 4.6vmin)` : undefined }}
+          style={alert ? undefined : { width }}
         >
           {alert ? (
-            <p className="bg-amber-400 px-[2vmin] py-[1vmin] text-center text-[3.4vmin] font-semibold text-stone-950">
+            <p className="bg-amber-400 px-[2vmin] py-[1.2vmin] text-center text-[3.4vmin] font-semibold text-stone-950">
               {ALERT_TEXT[alert.type] ?? "Something at the door"}
             </p>
           ) : null}
-          {doorbell.live ? <DoorView q={q} className="aspect-[4/3] w-full" /> : null}
-          <p className={`truncate bg-black/80 px-[1vmin] py-[0.4vmin] text-stone-300 ${alert ? "text-[2.2vmin]" : "text-[1.4vmin]"}`}>
-            {doorbell.label}
-          </p>
+          <div className="relative">
+            {doorbell.live ? (
+              <DoorView q={q} className="aspect-[4/3] w-full" />
+            ) : (
+              <div className="flex aspect-[4/3] w-full items-center justify-center bg-stone-900 text-[2vmin] text-stone-400">
+                {doorbell.label}
+              </div>
+            )}
+            {doorbell.live ? <LiveLabel name={doorbell.label} big={Boolean(alert)} /> : null}
+          </div>
         </div>
       ) : null}
     </>

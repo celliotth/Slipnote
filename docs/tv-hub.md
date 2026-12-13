@@ -22,6 +22,7 @@ the TV itself never needs touching after the first setup.
 ## Burn-in protection
 
 - **Nudge the layout:** everything moves a few pixels every 3 minutes.
+- **Drift:** every 30 minutes the whole layout moves to a new spot (up to 0.7% of the screen each way), shrunk 3% so nothing leaves the screen.
 - **Swap sides:** the photo and calendar sides trade places every few hours.
 - **Photo break:** full-screen photos for a few minutes at the top of each hour.
 - **Night mode:** between two times the screen shows a small dim clock that moves each minute, or goes black.
@@ -56,6 +57,35 @@ a code isn't possible.
 Changes to the layout, calendars and photos reach the TV within a minute. **Reload TVs** forces a fresh
 start, and every TV also reloads itself when SlipNote is updated.
 
+### An Intel NUC or other small PC
+
+An old mini PC works well and is smoother than a Pi. The guide's **An Intel NUC or other small PC**
+path walks through it with Linux Mint (Debian works too; Ubuntu doesn't, because its Chromium is a
+snap): write the Mint image to a USB stick (Raspberry Pi Imager, "Use custom"), install it with
+"Erase disk", set the PC's firmware to **Power On after power failure**, then in a Terminal type
+`wget -nv -O- http://SERVER:43123/pi | sudo bash -s -- --rotate 90 --sleep 00:00 --wake 05:30`
+(the guide builds the line from two checkboxes).
+
+It is the same script as the Pi. It shows a code, installs cage and Chromium plus Intel/AMD video
+drivers, switches the Mint desktop off so the PC starts straight into SlipNote, and keeps logs in
+memory. A PC's disk isn't made read-only (an SSD with a journaled file system copes with power cuts far
+better than a memory card). On a PC:
+
+- `--sleep` and `--wake` put it to sleep at night and wake it with its built-in alarm clock
+  (`rtcwake`). After a power cut in the night it goes back to sleep three minutes after starting.
+  `sudo slipnote-tv sleep-test` checks it (dark for a minute, then back).
+- `sudo slipnote-tv desktop` brings the Mint desktop back (then `sudo reboot`).
+- Press Ctrl+Alt+F2 to get a sign-in prompt for these commands.
+
+Plug the PC into an outlet that stays on, and put only the TV on the timer.
+
+### Keeping the screen fresh (every box)
+
+- The page reloads itself every 15 minutes (only when SlipNote answers, and not during a doorbell alert).
+- A watchdog on the Pi or PC checks every 5 minutes that the page is still talking to SlipNote
+  (`/api/hub/alive`); after 15 quiet minutes it restarts the browser.
+- The browser also restarts every night at 3:30.
+
 ### Older Pis
 
 A Raspberry Pi 2 or 3 works but is slow to start; the hub is built to be light on it (no blur or
@@ -79,8 +109,8 @@ The Pi keeps its link while SlipNote still knows it, so it stays connected (a re
 
 ## Live cam and front door
 
-Both are under TV hub, **Live cam and front door**. They sit in a bottom corner, on the side away from
-the swapped panel, and move with it so they don't burn in.
+Both are under TV hub, **Live cam and front door**. One window sits in a bottom corner, on the side
+away from the swapped panel, and moves with it so it doesn't burn in.
 
 - **Live cam.** Pick a bird feeder, wildlife, zoo, ocean or pet cam from the list, or choose
   "My own YouTube link…" and paste any YouTube live link (watch, youtu.be, /live or channel link).
@@ -90,7 +120,8 @@ the swapped panel, and move with it so they don't burn in.
   smoothest.
 - **Front door (Google Nest doorbell).** Click **Set up the doorbell** for a 9-step guide. It needs a
   free Google Cloud project, Google's one-time $5 Device Access fee, and about 20 minutes. When it's
-  done, choose whether the door shows all the time (the "peephole", wired doorbells only) and which
+  done, choose what the corner window shows, the front door (the "peephole", wired doorbells only)
+  or the live cam (one window at a time, never both), and which
   events pop it up big: **ring**, **person** and/or **motion**. An alert shows the door full size
   with a flashing border for 30 seconds; one visit flashes once (a ring after motion still gets
   the ring message).

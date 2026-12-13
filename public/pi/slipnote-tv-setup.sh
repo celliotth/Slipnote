@@ -1,9 +1,13 @@
 #!/bin/bash
-# SlipNote TV hub: turns a Raspberry Pi into a full-screen SlipNote screen.
+# SlipNote TV hub: turns a Raspberry Pi, or a small PC such as an Intel NUC, into a full-screen
+# SlipNote screen.
 #
-# Run once on a fresh Raspberry Pi OS Lite. The easy way is the short line SlipNote shows in
-# More > TV hub > Set up a new screen, which looks like:
-#   curl -fsSL http://SERVER:43123/pi | sudo bash
+# Run once on a fresh Raspberry Pi OS Lite, or on a PC with Linux Mint or Debian. The easy way is
+# the short line SlipNote shows in More > TV hub > Set up a new screen, which looks like:
+#   curl -fsSL http://SERVER:43123/pi | sudo bash      (Raspberry Pi)
+#   wget -nv -O- http://SERVER:43123/pi | sudo bash    (PC with Linux Mint or Debian)
+# On a PC with a desktop (Linux Mint), the desktop is switched off and the PC starts straight into
+# SlipNote; run "sudo slipnote-tv desktop" to get the desktop back.
 # The screen then shows a code; type it into SlipNote to connect it, and the setup carries on.
 #
 # You can also pass a screen link made by hand (older setups):
@@ -11,8 +15,10 @@
 #
 # Options:
 #   --tv-on HH:MM --tv-off HH:MM   turn the TV on and off over HDMI (needs a TV with HDMI-CEC)
-#   --no-read-only                 leave the memory card writable (read-only is the default)
+#   --no-read-only                 leave the memory card writable (read-only is the default on a Pi;
+#                                  a PC's disk stays writable, with logs kept in memory)
 #   --rotate 90|180|270            the TV is mounted on its side or upside down
+#   --sleep HH:MM --wake HH:MM     a PC sleeps overnight and wakes by itself (e.g. 00:00 and 05:30)
 #
 # Everything the screen shows comes from the SlipNote server, so you never need to touch the
 # memory card again. To change these settings later, run:
@@ -24,15 +30,36 @@ die() { printf '\n\033[1;31mSetup stopped: %s\033[0m\n' "$*" >&2; exit 1; }
 
 [ "$(id -u)" = 0 ] || die "run it with sudo (the line from SlipNote already does)."
 
+# A Raspberry Pi, or a PC (Intel NUC or any other small x86 computer) running Debian.
+IS_PI=0
+if command -v raspi-config >/dev/null 2>&1 || grep -qi 'raspberry' /proc/device-tree/model 2>/dev/null; then IS_PI=1; fi
+BOX="Pi"; [ "$IS_PI" = 1 ] || BOX="computer"
+OS_ID="$(. /etc/os-release 2>/dev/null && echo "${ID:-}")"
+case "$OS_ID" in
+  debian|raspbian|linuxmint) ;;
+  ubuntu) die "this needs Linux Mint or Debian, not Ubuntu (Ubuntu's browser is a snap that can't run as a TV screen). Install Linux Mint as the SlipNote guide shows." ;;
+  *) die "this needs Raspberry Pi OS, Linux Mint or Debian (found '${OS_ID:-unknown}')." ;;
+esac
+export DEBIAN_FRONTEND=noninteractive
+APT_UPDATED=0
+apt_install() {
+  if [ "$APT_UPDATED" = 0 ]; then apt-get update -q; APT_UPDATED=1; fi
+  apt-get install -y -q --no-install-recommends "$@"
+}
+# A fresh Debian may not have curl yet (the PC line uses wget).
+command -v curl >/dev/null 2>&1 || apt_install curl ca-certificates || die "couldn't install curl. Check the $BOX is connected to the internet."
+
 # Filled in by SlipNote when the script is fetched from /pi (its own address, e.g. http://192.168.1.20:43123).
 SLIPNOTE_SERVER="${SLIPNOTE_SERVER:-}"
-URL=""; TV_ON=""; TV_OFF=""; READ_ONLY=1; ROTATE=0
+URL=""; TV_ON=""; TV_OFF=""; READ_ONLY=1; ROTATE=0; SLEEP_AT=""; WAKE_AT=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --tv-on) TV_ON="${2:-}"; shift 2 ;;
     --tv-off) TV_OFF="${2:-}"; shift 2 ;;
     --no-read-only) READ_ONLY=0; shift ;;
     --rotate) ROTATE="${2:-0}"; shift 2 ;;
+    --sleep) SLEEP_AT="${2:-}"; shift 2 ;;
+    --wake) WAKE_AT="${2:-}"; shift 2 ;;
     http://*|https://*) URL="$1"; shift ;;
     *) die "I don't know the option '$1'." ;;
   esac
@@ -48,8 +75,15 @@ valid_hm() { [[ "$1" =~ ^([01]?[0-9]|2[0-3]):[0-5][0-9]$ ]]; }
 if [ -n "$TV_ON$TV_OFF" ]; then
   valid_hm "$TV_ON" && valid_hm "$TV_OFF" || die "--tv-on and --tv-off need times like 05:30 and 00:00."
 fi
+if [ -n "$SLEEP_AT$WAKE_AT" ]; then
+  valid_hm "$SLEEP_AT" && valid_hm "$WAKE_AT" || die "--sleep and --wake need times like 00:00 and 05:30."
+  [ "$SLEEP_AT" != "$WAKE_AT" ] || die "--sleep and --wake need different times."
+fi
+if [ -n "$SLEEP_AT" ] && [ "$IS_PI" = 1 ]; then
+  die "a Raspberry Pi can't wake itself up, so --sleep and --wake are for PCs. Use the TV's timer or --tv-on and --tv-off instead."
+fi
 
-if findmnt -n -o FSTYPE / | grep -q overlay; then
+if [ "$IS_PI" = 1 ] && findmnt -n -o FSTYPE / | grep -q overlay; then
   die "the memory card is locked (read-only). Run: sudo slipnote-tv writable, reboot, then run this again."
 fi
 
@@ -65,7 +99,7 @@ pair_url() {
 connect_screen() {
   local resp secret code state token
   while :; do
-    resp="$(pair_url '{}')" || die "this Pi can't reach SlipNote at $SLIPNOTE_SERVER. Check the Pi is on the home Wi-Fi and SlipNote is running."
+    resp="$(pair_url '{}')" || die "this $BOX can't reach SlipNote at $SLIPNOTE_SERVER. Check the $BOX is on the home network and SlipNote is running."
     secret="$(json_field secret "$resp")"; code="$(json_field code "$resp")"
     [ -n "$secret" ] && [ -n "$code" ] || die "SlipNote didn't give a code. Try again in a minute."
     printf '\n\033[1;33mOn your phone, open SlipNote, tap More, then TV hub, then Connect a screen,\nand type this code:\033[0m\n\n'
@@ -88,7 +122,7 @@ connect_screen() {
 }
 
 if [ -z "$URL" ]; then
-  # Set up before? Keep this Pi's link while SlipNote still knows it, so it stays connected.
+  # Set up before? Keep this screen's link while SlipNote still knows it, so it stays connected.
   OLD="$(cat /etc/slipnote-hub-url 2>/dev/null || true)"
   case "$OLD" in
     "$SLIPNOTE_SERVER"/hub/*)
@@ -99,7 +133,7 @@ if [ -z "$URL" ]; then
       esac ;;
   esac
   if [ -n "$URL" ]; then
-    say "This Pi is already connected to SlipNote; keeping that"
+    say "This $BOX is already connected to SlipNote; keeping that"
   else
     say "Connecting this screen to SlipNote"
     connect_screen
@@ -113,24 +147,30 @@ KUSER="${SUDO_USER:-}"
 if [ -z "$KUSER" ] || [ "$KUSER" = root ]; then
   KUSER="$(getent passwd 1000 | cut -d: -f1 || true)"
 fi
-[ -n "$KUSER" ] || die "couldn't find the Pi's normal user account."
+[ -n "$KUSER" ] || die "couldn't find the $BOX's normal user account."
 KUID="$(id -u "$KUSER")"
 
-say "Checking the Pi can reach SlipNote"
+say "Checking the $BOX can reach SlipNote"
 if ! curl -fsS -o /dev/null --max-time 10 "$URL"; then
-  die "this Pi can't open $URL. Check the Pi is on the home network and SlipNote is running."
+  die "this $BOX can't open $URL. Check the $BOX is on the home network and SlipNote is running."
 fi
 
-say "Installing the screen software (this takes a while on an older Pi)"
-export DEBIAN_FRONTEND=noninteractive
-apt-get update -q
+say "Installing the screen software (this takes a while on an older $BOX)"
+if [ "$APT_UPDATED" = 0 ]; then apt-get update -q; APT_UPDATED=1; fi
 BROWSER_PKG=chromium
 apt-cache show chromium >/dev/null 2>&1 || BROWSER_PKG=chromium-browser
-apt-get install -y -q --no-install-recommends cage "$BROWSER_PKG" fonts-noto-color-emoji fonts-dejavu-core curl
+apt_install cage "$BROWSER_PKG" fonts-noto-color-emoji fonts-dejavu-core curl || die "the screen software didn't install. Check the $BOX is connected to the internet and try again."
 BROWSER="$(command -v chromium || command -v chromium-browser)" || die "the browser didn't install."
-if [ -n "$TV_ON" ]; then apt-get install -y -q --no-install-recommends cec-utils; fi
+if [ -n "$TV_ON" ]; then apt_install cec-utils; fi
+if [ "$IS_PI" = 0 ]; then
+  # Graphics and video decoding for Intel (and AMD) PCs; whichever exist for this Debian.
+  for pkg in mesa-va-drivers intel-media-va-driver i965-va-driver firmware-misc-nonfree firmware-amd-graphics; do
+    apt-cache show "$pkg" >/dev/null 2>&1 && apt_install "$pkg" >/dev/null 2>&1 || true
+  done
+fi
 
 say "Setting up the screen"
+if [ "$IS_PI" = 1 ]; then echo pi > /etc/slipnote-tv-box; else echo pc > /etc/slipnote-tv-box; fi
 echo "$URL" > /etc/slipnote-hub-url
 chmod 644 /etc/slipnote-hub-url
 
@@ -143,6 +183,8 @@ cat > /usr/local/bin/slipnote-tv-browser <<EOF
 # Waits for SlipNote, then opens the hub full screen. A fresh browser profile each start.
 URL="\$(cat /etc/slipnote-hub-url)"
 until curl -fsS -o /dev/null --max-time 5 "\$URL"; do sleep 5; done
+# For the watchdog: when this browser started.
+touch /tmp/slipnote-tv-started
 rm -rf /tmp/slipnote-tv-profile
 exec "$BROWSER" --kiosk --noerrdialogs --disable-infobars --no-first-run \\
   --disable-translate --disable-features=Translate,MediaRouter \\
@@ -156,7 +198,7 @@ chmod 755 /usr/local/bin/slipnote-tv-browser
 CAGE_ROTATE=""
 if [ "$ROTATE" != 0 ]; then
   # cage has no rotate switch; wlr-randr does it once the screen is up.
-  apt-get install -y -q --no-install-recommends wlr-randr || true
+  apt_install wlr-randr || true
   cat > /usr/local/bin/slipnote-tv-session <<EOF
 #!/bin/sh
 (sleep 3; OUT="\$(wlr-randr | awk 'NR==1{print \$1}')"; wlr-randr --output "\$OUT" --transform $ROTATE) &
@@ -208,19 +250,95 @@ for g in video render input tty; do getent group "$g" >/dev/null && usermod -aG 
 
 systemctl daemon-reload
 systemctl disable getty@tty1.service >/dev/null 2>&1 || true
+# A PC with a desktop (Linux Mint): start straight into SlipNote instead of the desktop.
+if [ "$IS_PI" = 0 ]; then
+  for dm in lightdm gdm3 gdm sddm; do
+    if systemctl is-enabled "$dm.service" >/dev/null 2>&1; then
+      echo "$dm" > /etc/slipnote-tv-desktop
+      systemctl disable "$dm.service" >/dev/null 2>&1 || true
+    fi
+  done
+fi
 systemctl enable slipnote-tv.service
 systemctl set-default graphical.target
 
 # No console blanking; the hub's own night mode handles that.
-CMDLINE=/boot/firmware/cmdline.txt; [ -f "$CMDLINE" ] || CMDLINE=/boot/cmdline.txt
-if [ -f "$CMDLINE" ] && ! grep -q 'consoleblank=0' "$CMDLINE"; then
-  sed -i 's/$/ consoleblank=0/' "$CMDLINE"
+if [ "$IS_PI" = 1 ]; then
+  CMDLINE=/boot/firmware/cmdline.txt; [ -f "$CMDLINE" ] || CMDLINE=/boot/cmdline.txt
+  if [ -f "$CMDLINE" ] && ! grep -q 'consoleblank=0' "$CMDLINE"; then
+    sed -i 's/$/ consoleblank=0/' "$CMDLINE"
+  fi
+else
+  if [ -f /etc/default/grub ] && ! grep -q 'consoleblank=0' /etc/default/grub; then
+    sed -i 's/^GRUB_CMDLINE_LINUX_DEFAULT="\(.*\)"/GRUB_CMDLINE_LINUX_DEFAULT="\1 consoleblank=0"/' /etc/default/grub
+    # Start straight away instead of waiting at the boot menu.
+    sed -i 's/^GRUB_TIMEOUT=.*/GRUB_TIMEOUT=1/' /etc/default/grub
+    update-grub >/dev/null 2>&1 || true
+  fi
 fi
 
-# Restart the browser every night inside quiet hours: keeps an older Pi fresh for weeks.
+# Restart the browser every night inside quiet hours: keeps an older screen fresh for weeks.
 CRON=/etc/cron.d/slipnote-tv
 echo "# SlipNote TV hub" > "$CRON"
-echo "30 3 * * * root systemctl restart slipnote-tv.service" >> "$CRON"
+echo "30 3 * * * root systemctl try-restart slipnote-tv.service" >> "$CRON"
+# Watchdog: if the screen stops asking SlipNote for anything, restart the browser.
+echo "*/5 * * * * root /usr/local/bin/slipnote-tv-watchdog" >> "$CRON"
+cat > /usr/local/bin/slipnote-tv-watchdog <<'WATCHDOG'
+#!/bin/sh
+# Restarts the browser when the page has gone quiet for 15 minutes (a stuck page or browser).
+URL="$(cat /etc/slipnote-hub-url 2>/dev/null)"
+case "$URL" in */hub/*) ;; *) exit 0 ;; esac
+STAMP=/tmp/slipnote-tv-started
+[ -f "$STAMP" ] || exit 0
+# Give a freshly started browser time to get going.
+[ $(( $(date +%s) - $(stat -c %Y "$STAMP") )) -ge 900 ] || exit 0
+# Only a clear answer counts: if SlipNote itself is down, restarting the browser won't help.
+RESP="$(curl -fsS --max-time 10 "${URL%%/hub/*}/api/hub/alive?display=${URL##*/hub/}")" || exit 0
+AGO="$(printf '%s' "$RESP" | sed -n 's/.*"seenAgo":\([0-9]*\).*/\1/p')"
+[ -n "$AGO" ] || exit 0
+if [ "$AGO" -gt 900 ]; then
+  logger -t slipnote-tv "the screen has been quiet for ${AGO}s; restarting the browser"
+  systemctl try-restart slipnote-tv.service
+fi
+WATCHDOG
+chmod 755 /usr/local/bin/slipnote-tv-watchdog
+if [ -n "$SLEEP_AT" ]; then
+  {
+    echo '#!/bin/bash'
+    echo "# Puts the PC to sleep until $WAKE_AT. With --if-night, only between $SLEEP_AT and $WAKE_AT"
+    echo "# (for a PC that started up in the night, after a power cut)."
+    echo "SLEEP_AT=$SLEEP_AT; WAKE_AT=$WAKE_AT"
+    cat <<'SLEEPER'
+mins() { echo $(( 10#${1%%:*} * 60 + 10#${1##*:} )); }
+if [ "${1:-}" = "--if-night" ]; then
+  NOW=$(mins "$(date +%H:%M)"); S=$(mins "$SLEEP_AT"); W=$(mins "$WAKE_AT")
+  if [ "$S" -lt "$W" ]; then
+    { [ "$NOW" -ge "$S" ] && [ "$NOW" -lt "$W" ]; } || exit 0
+  else
+    { [ "$NOW" -ge "$S" ] || [ "$NOW" -lt "$W" ]; } || exit 0
+  fi
+fi
+T=$(date -d "today $WAKE_AT" +%s)
+if [ "$T" -le $(( $(date +%s) + 120 )) ]; then
+  # Started up just before wake time: stay awake rather than sleep a whole day.
+  [ "${1:-}" = "--if-night" ] && exit 0
+  T=$(date -d "tomorrow $WAKE_AT" +%s)
+fi
+logger -t slipnote-tv "sleeping until $WAKE_AT"
+# Suspend to memory; a PC that can't uses the lightest sleep instead.
+rtcwake -m mem -t "$T" >/dev/null 2>&1 || rtcwake -m freeze -t "$T" >/dev/null 2>&1 || exit 1
+# Awake again: start the screen fresh.
+sleep 5
+systemctl try-restart slipnote-tv.service
+SLEEPER
+  } > /usr/local/bin/slipnote-tv-sleep
+  chmod 755 /usr/local/bin/slipnote-tv-sleep
+  h_s="${SLEEP_AT%%:*}"; m_s="${SLEEP_AT##*:}"
+  echo "$((10#$m_s)) $((10#$h_s)) * * * root /usr/local/bin/slipnote-tv-sleep" >> "$CRON"
+  echo "@reboot root sleep 180 && /usr/local/bin/slipnote-tv-sleep --if-night" >> "$CRON"
+else
+  rm -f /usr/local/bin/slipnote-tv-sleep
+fi
 if [ -n "$TV_ON" ]; then
   h_on="${TV_ON%%:*}"; m_on="${TV_ON##*:}"; h_off="${TV_OFF%%:*}"; m_off="${TV_OFF##*:}"
   echo "$((10#$m_on)) $((10#$h_on)) * * * root echo 'on 0' | cec-client -s -d 1 >/dev/null 2>&1" >> "$CRON"
@@ -231,6 +349,28 @@ chmod 644 "$CRON"
 cat > /usr/local/bin/slipnote-tv <<'EOF'
 #!/bin/sh
 # Small helper: sudo slipnote-tv writable | locked | restart | status
+if [ "$(cat /etc/slipnote-tv-box 2>/dev/null)" = pc ]; then
+  # A PC: its disk stays writable (logs live in memory), so there is nothing to lock or unlock.
+  case "${1:-status}" in
+    restart) systemctl restart slipnote-tv.service ;;
+    status)  systemctl status --no-pager slipnote-tv.service; echo "Disk: writable (a PC isn't locked)" ;;
+    writable|locked) echo "Nothing to do on a PC: just run the setup line again." ;;
+    sleep-test)
+      echo "Sleeping for 1 minute; the PC should wake up by itself."
+      rtcwake -m mem -s 60 || rtcwake -m freeze -s 60
+      systemctl restart slipnote-tv.service
+      echo "It woke up, so overnight sleep will work." ;;
+    desktop)
+      DM="$(cat /etc/slipnote-tv-desktop 2>/dev/null)"
+      [ -n "$DM" ] || { echo "This PC had no desktop to go back to."; exit 1; }
+      systemctl disable slipnote-tv.service; systemctl enable "$DM.service"
+      # No more nightly restarts, watchdog or sleep: those would bring the TV screen back.
+      rm -f /etc/cron.d/slipnote-tv
+      echo "The desktop comes back after a restart: sudo reboot. Type the SlipNote line again to go back to the TV screen." ;;
+    *) echo "Use: slipnote-tv restart | status | sleep-test | desktop" ;;
+  esac
+  exit 0
+fi
 case "${1:-status}" in
   writable) raspi-config nonint disable_bootro >/dev/null 2>&1 || true; raspi-config nonint do_overlayfs 1; echo "Card will be writable after a reboot: sudo reboot" ;;
   locked)   raspi-config nonint do_overlayfs 0; echo "Card will be read-only after a reboot: sudo reboot" ;;
@@ -241,7 +381,14 @@ esac
 EOF
 chmod 755 /usr/local/bin/slipnote-tv
 
-if [ "$READ_ONLY" = 1 ]; then
+if [ "$IS_PI" = 0 ]; then
+  rm -f /etc/systemd/journald.conf.d/slipnote-tv.conf
+  if [ "$READ_ONLY" = 1 ]; then
+    say "Keeping logs in memory, so the disk is hardly written to"
+    mkdir -p /etc/systemd/journald.conf.d
+    printf '[Journal]\nStorage=volatile\nRuntimeMaxUse=32M\n' > /etc/systemd/journald.conf.d/slipnote-tv.conf
+  fi
+elif [ "$READ_ONLY" = 1 ]; then
   if command -v raspi-config >/dev/null; then
     say "Locking the memory card (read-only), so power cuts can't damage it"
     raspi-config nonint do_overlayfs 0 || echo "Couldn't lock the card; the screen still works."
@@ -251,5 +398,6 @@ if [ "$READ_ONLY" = 1 ]; then
 fi
 
 say "Done. Restarting in 10 seconds; the TV should show SlipNote in a minute or two."
+[ "$IS_PI" = 1 ] || echo "You can unplug the keyboard now. Plug the $BOX into an outlet that stays on (only the TV goes on the timer)."
 sleep 10
 reboot
