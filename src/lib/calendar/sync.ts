@@ -10,8 +10,10 @@ import { zonedDayRange } from "./local-day";
 import { assertSafeIcsUrl } from "./ics-fetch";
 import { analyzeIcsFeed } from "./diagnose";
 
-const SYNC_LOOKBACK_DAYS = 1;
-const SYNC_LOOKAHEAD_DAYS = 21;
+// The TV hub month grid starts on this week's Sunday and can run six weeks, so keep a week back
+// and six weeks ahead in the cache.
+const SYNC_LOOKBACK_DAYS = 7;
+const SYNC_LOOKAHEAD_DAYS = 42;
 
 function syncWindowForHousehold(timeZone: string, now = new Date()) {
   const start = DateTime.fromJSDate(now, { zone: timeZone })
@@ -77,6 +79,28 @@ export function googleDateToHouseholdStart(date: string, timeZone: string): Date
   return DateTime.fromISO(date, { zone: timeZone }).startOf("day").toUTC().toJSDate();
 }
 
+/** Start and end of a Google event as stored in the cache. */
+export function googleEventTimes(
+  item: { start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string } },
+  timeZone: string,
+) {
+  const allDay = Boolean(item.start?.date);
+  // Google gives all-day events as dates with an exclusive end date. Store them like ICS all-day
+  // events: midnight in the household's time zone, so they land on the right day there.
+  const startAt = allDay
+    ? googleDateToHouseholdStart(item.start!.date!, timeZone)
+    : new Date(item.start?.dateTime ?? "");
+  let endAt = allDay
+    ? googleDateToHouseholdStart(item.end?.date ?? item.start!.date!, timeZone)
+    : new Date(item.end?.dateTime ?? item.start?.dateTime ?? "");
+  // Only an all-day event gets the one-day fallback. A timed event with no length (a reminder)
+  // gets one minute, so it still shows on its own day (overlap checks need end > start) without
+  // spilling into the next one.
+  if (allDay && endAt <= startAt) endAt = DateTime.fromJSDate(startAt).plus({ days: 1 }).toJSDate();
+  else if (!allDay && (Number.isNaN(endAt.getTime()) || endAt <= startAt)) endAt = new Date(startAt.getTime() + 60_000);
+  return { allDay, startAt, endAt };
+}
+
 async function fetchGoogleEvents(secret: GoogleTokenSecret, timeMin: Date, timeMax: Date, timeZone: string) {
   const params = new URLSearchParams({
     singleEvents: "true",
@@ -85,35 +109,35 @@ async function fetchGoogleEvents(secret: GoogleTokenSecret, timeMin: Date, timeM
     timeMax: timeMax.toISOString(),
     maxResults: "250",
   });
-  const url = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(secret.calendarId)}/events?${params}`;
-  const res = await fetch(url, {
-    headers: { Authorization: `Bearer ${secret.accessToken}` },
-    signal: AbortSignal.timeout(15_000),
-  });
-  const data = (await res.json().catch(() => ({}))) as {
-    items?: Array<{
-      id: string;
-      summary?: string;
-      location?: string;
-      start?: { dateTime?: string; date?: string };
-      end?: { dateTime?: string; date?: string };
-    }>;
-    error?: { message?: string };
+  type GoogleItem = {
+    id: string;
+    summary?: string;
+    location?: string;
+    start?: { dateTime?: string; date?: string };
+    end?: { dateTime?: string; date?: string };
   };
-  if (!res.ok) {
-    throw new Error(data.error?.message ?? "Google Calendar API error");
+  const items: GoogleItem[] = [];
+  // Follow nextPageToken so a busy calendar over the whole window isn't cut off at 250 events.
+  for (let page = 0; page < 10; page++) {
+    const url = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(secret.calendarId)}/events?${params}`;
+    const res = await fetch(url, {
+      headers: { Authorization: `Bearer ${secret.accessToken}` },
+      signal: AbortSignal.timeout(15_000),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      items?: GoogleItem[];
+      nextPageToken?: string;
+      error?: { message?: string };
+    };
+    if (!res.ok) {
+      throw new Error(data.error?.message ?? "Google Calendar API error");
+    }
+    items.push(...(data.items ?? []));
+    if (!data.nextPageToken) break;
+    params.set("pageToken", data.nextPageToken);
   }
-  return (data.items ?? []).map((item) => {
-    const allDay = Boolean(item.start?.date);
-    // Google gives all-day events as dates with an exclusive end date. Store them like ICS all-day
-    // events: midnight in the household's time zone, so they land on the right day there.
-    const startAt = allDay
-      ? googleDateToHouseholdStart(item.start!.date!, timeZone)
-      : new Date(item.start?.dateTime ?? "");
-    let endAt = allDay
-      ? googleDateToHouseholdStart(item.end?.date ?? item.start!.date!, timeZone)
-      : new Date(item.end?.dateTime ?? item.start?.dateTime ?? "");
-    if (endAt <= startAt) endAt = DateTime.fromJSDate(startAt).plus({ days: 1 }).toJSDate();
+  return items.map((item) => {
+    const { allDay, startAt, endAt } = googleEventTimes(item, timeZone);
     return {
       uid: item.id,
       baseUid: item.id,

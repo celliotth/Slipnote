@@ -153,6 +153,7 @@ function Slideshow({
   const key = photos.map((p) => p.id).join(",");
   const order = useMemo(() => shuffle(photos.map((p) => p.id)), [key]); // eslint-disable-line react-hooks/exhaustive-deps
   const [index, setIndex] = useState(0);
+  const failures = useRef(0);
   const [layers, setLayers] = useState<{ a: string | null; b: string | null; showA: boolean }>({ a: null, b: null, showA: true });
 
   useEffect(() => {
@@ -169,10 +170,17 @@ function Slideshow({
     let cancelled = false;
     img.onload = () => {
       if (cancelled) return;
+      failures.current = 0;
       setLayers((cur) => (cur.showA ? { ...cur, b: url, showA: false } : { ...cur, a: url, showA: true }));
     };
+    let retry: ReturnType<typeof setTimeout> | undefined;
     img.onerror = () => {
-      if (!cancelled) setIndex((i) => i + 1);
+      if (cancelled) return;
+      // Skip a broken photo, but back off so a server that's down (or a screen that was removed)
+      // doesn't get hammered with requests. After a full pass of failures, wait the normal interval.
+      failures.current += 1;
+      const delay = failures.current >= order.length ? Math.max(5, seconds) * 1000 : Math.min(failures.current * 2000, 10_000);
+      retry = setTimeout(() => setIndex((i) => i + 1), delay);
     };
     img.src = url;
     // Warm the next photo so the fade never waits on the network.
@@ -180,8 +188,9 @@ function Slideshow({
     next.src = photoUrl(order[(index + 1) % order.length]!);
     return () => {
       cancelled = true;
+      if (retry) clearTimeout(retry);
     };
-  }, [index, order, photoUrl]);
+  }, [index, order, photoUrl, seconds]);
 
   if (!order.length) return null;
   const layer = (url: string | null, visible: boolean) =>
@@ -229,6 +238,13 @@ export function HubScreen({ token }: { token: string | null }) {
       const res = await fetch(`/api/hub/data${q}`, { cache: "no-store", credentials: "include" });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
+        // 401/403: this screen was removed or its link is wrong. Stop showing the household's
+        // calendar and lists right away instead of leaving the last copy up.
+        if (res.status === 401 || res.status === 403) {
+          setData(null);
+          setError("This screen isn't connected to SlipNote. Add it again in More, then TV hub.");
+          return;
+        }
         setError(body.error ?? "SlipNote isn't answering");
         return;
       }

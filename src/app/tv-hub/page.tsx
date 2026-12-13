@@ -84,13 +84,25 @@ export default function TvHubPage() {
     setUploading(true);
     setMsg(null);
     try {
-      const form = new FormData();
-      Array.from(files).forEach((f) => form.append("photo", f));
+      // One photo per request, shrunk in the browser when it's large: SlipNote's request filter
+      // only passes about 10 MB per request, and a phone photo can be bigger than that.
       const me = await clientApi.me();
-      const res = await fetch("/api/hub/photos", { method: "POST", body: form, credentials: "include", headers: { "x-csrf-token": me.csrfToken ?? "" } });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.error ?? "Upload failed");
-      setMsg(`Added ${body.added} photo${body.added === 1 ? "" : "s"}.${body.failed?.length ? ` ${body.failed.join(". ")}.` : ""}`);
+      let added = 0;
+      const failed: string[] = [];
+      for (const original of Array.from(files)) {
+        const f = await shrinkForUpload(original);
+        const form = new FormData();
+        form.append("photo", f, original.name);
+        const res = await fetch("/api/hub/photos", { method: "POST", body: form, credentials: "include", headers: { "x-csrf-token": me.csrfToken ?? "" } });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          failed.push(`${original.name}: ${body.error ?? "upload failed"}`);
+          continue;
+        }
+        added += body.added ?? 0;
+        failed.push(...(body.failed ?? []));
+      }
+      setMsg(`Added ${added} photo${added === 1 ? "" : "s"}.${failed.length ? ` ${failed.join(". ")}.` : ""}`);
       await load();
     } catch (e) {
       setMsg(e instanceof Error ? e.message : "Upload failed");
@@ -421,4 +433,24 @@ export default function TvHubPage() {
       </section>
     </div>
   );
+}
+
+const UPLOAD_LIMIT = 8 * 1024 * 1024;
+
+/** A photo over 8 MB is redrawn at 2560 px as a JPEG. If the browser can't read it, send it as is. */
+async function shrinkForUpload(file: File): Promise<Blob> {
+  if (file.size <= UPLOAD_LIMIT || typeof createImageBitmap !== "function") return file;
+  try {
+    const bmp = await createImageBitmap(file);
+    const scale = Math.min(1, 2560 / Math.max(bmp.width, bmp.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bmp.width * scale);
+    canvas.height = Math.round(bmp.height * scale);
+    canvas.getContext("2d")!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    bmp.close();
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.9));
+    return blob ?? file;
+  } catch {
+    return file;
+  }
 }

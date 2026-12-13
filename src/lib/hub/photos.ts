@@ -30,12 +30,22 @@ export async function saveUploadedHubPhoto(householdId: string, input: Buffer, u
     data: { householdId, fileName: "pending", width, height, uploadedBy },
   });
   const fileName = `${row.id}.jpg`;
-  await fs.writeFile(path.join(uploadsDir(), fileName), jpeg);
-  return prisma.hubPhoto.update({ where: { id: row.id }, data: { fileName } });
+  try {
+    await fs.writeFile(path.join(uploadsDir(), fileName), jpeg);
+    return await prisma.hubPhoto.update({ where: { id: row.id }, data: { fileName } });
+  } catch (e) {
+    // Don't leave a row behind that points at no file.
+    await prisma.hubPhoto.delete({ where: { id: row.id } }).catch(() => undefined);
+    await fs.rm(path.join(uploadsDir(), fileName), { force: true });
+    throw e;
+  }
 }
 
-export async function deleteUploadedHubPhoto(householdId: string, id: string): Promise<boolean> {
-  const row = await prisma.hubPhoto.findFirst({ where: { id, householdId } });
+/** Remove an uploaded photo. Pass onlyUploadedBy so a non-admin can remove only their own. */
+export async function deleteUploadedHubPhoto(householdId: string, id: string, onlyUploadedBy?: string): Promise<boolean> {
+  const row = await prisma.hubPhoto.findFirst({
+    where: { id, householdId, ...(onlyUploadedBy ? { uploadedBy: onlyUploadedBy } : {}) },
+  });
   if (!row) return false;
   await prisma.hubPhoto.delete({ where: { id } });
   await fs.rm(path.join(uploadsDir(), path.basename(row.fileName)), { force: true });
@@ -54,7 +64,7 @@ export async function listHubPhotos(
   driveFolderUrl: string,
 ): Promise<{ photos: HubPhotoRef[]; driveError: string | null; driveCount: number; uploadCount: number }> {
   const uploads = await prisma.hubPhoto.findMany({
-    where: { householdId },
+    where: { householdId, NOT: { fileName: "pending" } },
     orderBy: { createdAt: "desc" },
     select: { id: true, createdAt: true },
   });
@@ -91,10 +101,26 @@ export async function hubPhotoJpeg(householdId: string, ref: string): Promise<Bu
     const cached = path.join(cacheDir(), `d_${fileId}.jpg`);
     const hit = await fs.readFile(cached).catch(() => null);
     if (hit) return hit;
-    const { jpeg } = await resizeForHub(await fetchDriveImage(fileId));
-    await fs.mkdir(cacheDir(), { recursive: true });
-    await fs.writeFile(cached, jpeg);
-    return jpeg;
+    // One download per photo at a time; write to a temp file and rename, so a request that
+    // arrives mid-write never reads (and caches) half a JPEG.
+    let pending = driveDownloads.get(fileId);
+    if (!pending) {
+      pending = (async () => {
+        const { jpeg } = await resizeForHub(await fetchDriveImage(fileId));
+        await fs.mkdir(cacheDir(), { recursive: true });
+        const tmp = `${cached}.${process.pid}.${Date.now()}.tmp`;
+        await fs.writeFile(tmp, jpeg);
+        await fs.rename(tmp, cached).catch(async (e) => {
+          await fs.rm(tmp, { force: true });
+          throw e;
+        });
+        return jpeg;
+      })().finally(() => driveDownloads.delete(fileId));
+      driveDownloads.set(fileId, pending);
+    }
+    return pending;
   }
   return null;
 }
+
+const driveDownloads = new Map<string, Promise<Buffer>>();
