@@ -240,9 +240,54 @@ export default function TvHubPage() {
             onChange={(v) => save({ showWeather: v })}
           />
           <Toggle label="To-dos" hint="Today's and overdue tasks from shared lists" checked={s.showTodos} disabled={locked} onChange={(v) => save({ showTodos: v })} />
+          <Toggle label="Shopping list" hint="Shown as a checklist on a tall screen" checked={s.showShopping} disabled={locked} onChange={(v) => save({ showShopping: v })} />
           <Toggle label="Kids' chores" checked={s.showChores} disabled={locked} onChange={(v) => save({ showChores: v })} />
           <label className="flex items-center justify-between gap-4 py-2">
-            <span className="text-[15px]">Days of calendar</span>
+            <span>
+              <span className="block text-[15px]">Screen shape</span>
+              <span className="block text-xs text-[var(--muted)]">Automatic follows how the TV is mounted</span>
+            </span>
+            <select className="rounded-lg border border-[var(--line)] bg-[var(--background)] px-2 py-1 text-sm" disabled={locked} value={s.layout} onChange={(e) => save({ layout: e.target.value as "auto" | "portrait" | "landscape" })}>
+              <option value="auto">Automatic</option>
+              <option value="portrait">Tall (TV on its side)</option>
+              <option value="landscape">Wide</option>
+            </select>
+          </label>
+          <div className="py-2">
+            <span className="block text-[15px]">Look (tall screen)</span>
+            <div className="mt-2 grid gap-2">
+              {(
+                [
+                  ["agenda", "Big print", "Photo and clock on top, then the coming days as a large, easy-to-read list."],
+                  ["frame", "Photo frame", "The photo fills the screen, with one card for the next events and the forecast."],
+                  ["classic", "Month grid", "Like DAKboard: photo with weather on top, four weeks of calendar below."],
+                ] as const
+              ).map(([value, title, hint]) => (
+                <label
+                  key={value}
+                  className={`flex cursor-pointer gap-3 rounded-xl border p-3 ${s.style === value ? "border-amber-500" : "border-[var(--line)]"}`}
+                >
+                  <input type="radio" name="hub-style" className="mt-1 accent-amber-500" disabled={locked} checked={s.style === value} onChange={() => save({ style: value })} />
+                  <span>
+                    <span className="block text-sm font-medium">{title}</span>
+                    <span className="block text-xs text-[var(--muted)]">{hint}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          </div>
+          <label className="flex items-center justify-between gap-4 py-2">
+            <span className="text-[15px]">Weeks of calendar (month grid)</span>
+            <select className="rounded-lg border border-[var(--line)] bg-[var(--background)] px-2 py-1 text-sm" disabled={locked} value={s.calendarWeeks} onChange={(e) => save({ calendarWeeks: Number(e.target.value) })}>
+              {[2, 3, 4, 5, 6].map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex items-center justify-between gap-4 py-2">
+            <span className="text-[15px]">Days of calendar (wide screen)</span>
             <select className="rounded-lg border border-[var(--line)] bg-[var(--background)] px-2 py-1 text-sm" disabled={locked} value={s.calendarDays} onChange={(e) => save({ calendarDays: Number(e.target.value) })}>
               {[3, 5, 7, 8, 10, 14].map((n) => (
                 <option key={n} value={n}>

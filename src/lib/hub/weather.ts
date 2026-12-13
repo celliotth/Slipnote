@@ -2,8 +2,19 @@
 
 export interface HubWeather {
   place: string | null;
-  now: { tempF: number; code: number; label: string; icon: string; isDay: boolean };
-  today: { highF: number; lowF: number; rainChance: number | null };
+  now: {
+    tempF: number;
+    code: number;
+    label: string;
+    icon: string;
+    isDay: boolean;
+    feelsLikeF: number | null;
+    humidity: number | null;
+    windMph: number | null;
+    windDir: string | null;
+    pressureHpa: number | null;
+  };
+  today: { highF: number; lowF: number; rainChance: number | null; sunrise: string | null; sunset: string | null };
   hours: { time: string; tempF: number; icon: string; rainChance: number | null }[];
   days: { date: string; highF: number; lowF: number; icon: string; label: string; rainChance: number | null }[];
 }
@@ -23,7 +34,16 @@ export function describeWeatherCode(code: number, isDay = true): { label: string
 }
 
 interface OpenMeteoResponse {
-  current?: { temperature_2m?: number; weather_code?: number; is_day?: number };
+  current?: {
+    temperature_2m?: number;
+    weather_code?: number;
+    is_day?: number;
+    apparent_temperature?: number;
+    relative_humidity_2m?: number;
+    wind_speed_10m?: number;
+    wind_direction_10m?: number;
+    surface_pressure?: number;
+  };
   hourly?: { time?: string[]; temperature_2m?: number[]; weather_code?: number[]; precipitation_probability?: number[]; is_day?: number[] };
   daily?: {
     time?: string[];
@@ -31,7 +51,15 @@ interface OpenMeteoResponse {
     temperature_2m_min?: number[];
     weather_code?: number[];
     precipitation_probability_max?: number[];
+    sunrise?: string[];
+    sunset?: string[];
   };
+}
+
+/** Compass point for a wind direction in degrees. */
+export function compassPoint(deg: number): string {
+  const points = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+  return points[Math.round((((deg % 360) + 360) % 360) / 45) % 8]!;
 }
 
 /** Turn Open-Meteo's answer into what the hub draws. Exported for tests. */
@@ -60,11 +88,24 @@ export function shapeHubWeather(data: OpenMeteoResponse, place: string | null, n
 
   return {
     place,
-    now: { tempF: Math.round(temp), code, label: nowDesc.label, icon: nowDesc.icon, isDay },
+    now: {
+      tempF: Math.round(temp),
+      code,
+      label: nowDesc.label,
+      icon: nowDesc.icon,
+      isDay,
+      feelsLikeF: data.current?.apparent_temperature != null ? Math.round(data.current.apparent_temperature) : null,
+      humidity: data.current?.relative_humidity_2m != null ? Math.round(data.current.relative_humidity_2m) : null,
+      windMph: data.current?.wind_speed_10m != null ? Math.round(data.current.wind_speed_10m) : null,
+      windDir: data.current?.wind_direction_10m != null ? compassPoint(data.current.wind_direction_10m) : null,
+      pressureHpa: data.current?.surface_pressure != null ? Math.round(data.current.surface_pressure * 10) / 10 : null,
+    },
     today: {
       highF: Math.round(data.daily?.temperature_2m_max?.[0] ?? temp),
       lowF: Math.round(data.daily?.temperature_2m_min?.[0] ?? temp),
       rainChance: data.daily?.precipitation_probability_max?.[0] ?? null,
+      sunrise: data.daily?.sunrise?.[0] ?? null,
+      sunset: data.daily?.sunset?.[0] ?? null,
     },
     hours,
     days: days.slice(0, 5).map((date, i) => {
@@ -98,9 +139,13 @@ export async function fetchHubWeather(
   const url = new URL("https://api.open-meteo.com/v1/forecast");
   url.searchParams.set("latitude", String(lat));
   url.searchParams.set("longitude", String(lon));
-  url.searchParams.set("current", "temperature_2m,weather_code,is_day");
+  url.searchParams.set(
+    "current",
+    "temperature_2m,weather_code,is_day,apparent_temperature,relative_humidity_2m,wind_speed_10m,wind_direction_10m,surface_pressure",
+  );
+  url.searchParams.set("wind_speed_unit", "mph");
   url.searchParams.set("hourly", "temperature_2m,weather_code,precipitation_probability,is_day");
-  url.searchParams.set("daily", "temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max");
+  url.searchParams.set("daily", "temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max,sunrise,sunset");
   url.searchParams.set("temperature_unit", "fahrenheit");
   url.searchParams.set("timezone", "auto");
   url.searchParams.set("forecast_days", "5");

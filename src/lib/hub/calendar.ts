@@ -11,22 +11,43 @@ export interface HubEvent {
   endAt: string;
   allDay: boolean;
   timeLabel: string;
+  /** Compact start time for the month grid: "6p", "10:30a", or "" for all-day. */
+  shortTime: string;
   calendar: string;
   color: string;
+  /** True when someone picked this calendar's colour (the month grid then colours its text). */
+  colorSet: boolean;
 }
 
 export interface HubDay {
   /** yyyy-MM-dd in the household's time zone. */
   date: string;
   label: string;
+  dayOfMonth: number;
+  isToday: boolean;
+  isPast: boolean;
   events: HubEvent[];
+}
+
+/** "6p", "10:30a": short enough for a month grid on a portrait TV. */
+export function shortEventTime(start: Date, allDay: boolean, timeZone: string): string {
+  if (allDay) return "";
+  const d = DateTime.fromJSDate(start, { zone: "utc" }).setZone(timeZone);
+  const h = d.hour % 12 || 12;
+  return `${h}${d.minute ? `:${String(d.minute).padStart(2, "0")}` : ""}${d.hour < 12 ? "a" : "p"}`;
 }
 
 /**
  * Shared calendars marked "On TV", grouped by household day. Private calendars never reach the TV:
  * it hangs in a room anyone can walk through.
  */
-export async function hubCalendarDays(householdId: string, timeZone: string, days: number, now = new Date()) {
+export async function hubCalendarDays(
+  householdId: string,
+  timeZone: string,
+  days: number,
+  now = new Date(),
+  opts: { fromWeekStart?: boolean } = {},
+) {
   const sources = await prisma.calendarSource.findMany({
     where: { householdId, visibility: "SHARED", showOnHub: true },
     orderBy: { createdAt: "asc" },
@@ -34,7 +55,10 @@ export async function hubCalendarDays(householdId: string, timeZone: string, day
   });
   const colorOf = new Map(sources.map((s, i) => [s.id, calendarColor(s.color, i)]));
   const labelOf = new Map(sources.map((s) => [s.id, s.label]));
-  const first = DateTime.fromJSDate(now, { zone: timeZone }).startOf("day");
+  const colorSetOf = new Map(sources.map((s) => [s.id, /^#[0-9a-fA-F]{6}$/.test(s.color)]));
+  const todayStart = DateTime.fromJSDate(now, { zone: timeZone }).startOf("day");
+  // Month grids start on the Sunday of this week (luxon weekdays: Monday 1 ... Sunday 7).
+  const first = opts.fromWeekStart ? todayStart.minus({ days: todayStart.weekday % 7 }) : todayStart;
   const last = first.plus({ days });
   const rows = sources.length
     ? await prisma.calendarEventCache.findMany({
@@ -62,13 +86,19 @@ export async function hubCalendarDays(householdId: string, timeZone: string, day
         endAt: r.endAt.toISOString(),
         allDay: r.allDay,
         timeLabel: formatEventTimeInZone(r.startAt, r.endAt, r.allDay, timeZone),
+        shortTime: r.startAt < dayStart.toUTC().toJSDate() ? "" : shortEventTime(r.startAt, r.allDay, timeZone),
         calendar: labelOf.get(r.sourceId) ?? "",
         color: colorOf.get(r.sourceId) ?? calendarColor("", 0),
+        colorSet: colorSetOf.get(r.sourceId) ?? false,
       }))
       .sort((a, b) => Number(b.allDay) - Number(a.allDay) || a.startAt.localeCompare(b.startAt));
+    const offset = Math.round(dayStart.diff(todayStart, "days").days);
     out.push({
       date: dayStart.toISODate()!,
-      label: i === 0 ? "Today" : i === 1 ? "Tomorrow" : dayStart.toFormat("cccc"),
+      label: offset === 0 ? "Today" : offset === 1 ? "Tomorrow" : dayStart.toFormat("cccc"),
+      dayOfMonth: dayStart.day,
+      isToday: offset === 0,
+      isPast: offset < 0,
       events,
     });
   }

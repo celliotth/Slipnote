@@ -625,8 +625,16 @@ model HubSettings {
   showCalendar      Boolean   @default(true)
   showTodos         Boolean   @default(true)
   showChores        Boolean   @default(true)
-  /// Days shown in the week strip (1-14).
+  /// Shopping list items in the checklist (portrait layout).
+  showShopping      Boolean   @default(true)
+  /// Days shown in the week strip of the landscape layout (1-14).
   calendarDays      Int       @default(7)
+  /// Weeks in the month grid of the portrait layout (1-6).
+  calendarWeeks     Int       @default(4)
+  /// "auto" picks by the screen's shape; "portrait" or "landscape" forces one.
+  layout            String    @default("auto")
+  /// Look of the tall (portrait) screen: "classic" month grid, "agenda" big-print list, "frame" photo first.
+  style             String    @default("agenda")
   /// Seconds each photo stays up.
   photoSeconds      Int       @default(20)
   /// A Google Drive folder shared as "anyone with the link"; its photos join the slideshow.

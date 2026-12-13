@@ -25,14 +25,24 @@ export async function GET(req: Request) {
   const tz = household.timeZone;
   const localIso = DateTime.fromJSDate(now, { zone: tz }).toFormat("yyyy-MM-dd'T'HH:mm");
 
-  const [calendar, weather, todos, chores, photos] = await Promise.all([
+  const [calendar, month, weather, todos, chores, photos, shopping] = await Promise.all([
     settings.showCalendar ? hubCalendarDays(householdId, tz, settings.calendarDays, now) : null,
+    // Portrait screens show whole weeks, from this week's Sunday.
+    settings.showCalendar ? hubCalendarDays(householdId, tz, settings.calendarWeeks * 7, now, { fromWeekStart: true }) : null,
     settings.showWeather && household.weatherLat != null && household.weatherLon != null
       ? fetchHubWeather(household.weatherLat, household.weatherLon, household.weatherPlace, localIso)
       : null,
     settings.showTodos ? hubTodos(householdId, tz, now) : [],
     settings.showChores ? hubChores(householdId, tz, now) : [],
     settings.showPhotos ? listHubPhotos(householdId, settings.driveFolderUrl) : null,
+    settings.showShopping
+      ? prisma.todoItem.findMany({
+          where: { list: { householdId, visibility: "SHARED", kind: "SHOPPING" }, status: { not: "DONE" } },
+          select: { id: true, title: true },
+          orderBy: { createdAt: "asc" },
+          take: 8,
+        })
+      : [],
   ]);
 
   return jsonOk({
@@ -47,7 +57,10 @@ export async function GET(req: Request) {
       showCalendar: settings.showCalendar,
       showTodos: settings.showTodos,
       showChores: settings.showChores,
+      showShopping: settings.showShopping,
       photoSeconds: settings.photoSeconds,
+      layout: settings.layout,
+      style: settings.style,
       photoFit: settings.photoFit,
       pixelShift: settings.pixelShift,
       swapHours: settings.swapHours,
@@ -59,7 +72,9 @@ export async function GET(req: Request) {
     weather,
     weatherMissing: settings.showWeather && (household.weatherLat == null || household.weatherLon == null),
     calendar,
+    month,
     todos,
+    shopping,
     chores,
     photos: photos?.photos ?? [],
   });

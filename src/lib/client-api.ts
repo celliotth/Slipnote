@@ -776,7 +776,11 @@ export interface HubSettingsWire {
   showCalendar: boolean;
   showTodos: boolean;
   showChores: boolean;
+  showShopping: boolean;
   calendarDays: number;
+  calendarWeeks: number;
+  layout: "auto" | "portrait" | "landscape";
+  style: "classic" | "agenda" | "frame";
   photoSeconds: number;
   driveFolderUrl: string;
   photoFit: "cover" | "contain";
