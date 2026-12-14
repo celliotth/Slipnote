@@ -314,8 +314,13 @@ export default function DoorbellSetupPage() {
                   ) : null}
                 </li>
                 <li>
-                  Pick your home, turn on the <b>doorbell</b> and click <b>Next</b>. Choose your Google account. If Google says it hasn&rsquo;t
-                  verified the app, click <b>Advanced</b>, then <b>Go to SlipNote</b>. Allow everything it asks.
+                  Pick your home, turn on the <b>doorbell</b> and click <b>Next</b>. Choose your Google account.
+                </li>
+                <li>
+                  Google then shows a warning page, <b>&ldquo;Google hasn&rsquo;t verified this app&rdquo;</b>. That&rsquo;s expected: the
+                  &ldquo;app&rdquo; is the one you made yourself in step 4, and only your SlipNote uses it. Don&rsquo;t click <b>Back to
+                  safety</b>. Click the small <b>Go to SlipNote (unsafe)</b> link in the red box (on some screens, click <b>Advanced</b>{" "}
+                  first to see it). Then tick every box it asks about and click <b>Continue</b>.
                 </li>
                 <li>
                   You end up on a plain Google search page. Copy the <b>whole address</b> from the address bar (it starts with
