@@ -98,7 +98,9 @@ export function DoorView({ q, className }: { q: string; className?: string }) {
     async function start() {
       if (stopped) return;
       try {
-        const conn = new RTCPeerConnection();
+        // Google's public STUN server, so the TV offers its outside address too. Without it, a browser
+        // that hides its local address (Chrome does, unless the page uses the camera) may never connect.
+        const conn = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }] });
         pc = conn;
         // Google wants audio, then video, then a data channel, in that order.
         conn.addTransceiver("audio", { direction: "recvonly" });
