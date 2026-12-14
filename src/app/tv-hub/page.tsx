@@ -461,7 +461,8 @@ export default function TvHubPage() {
             </select>
           </label>
           <div className="py-2">
-            <span className="block text-[15px]">Look (tall screen)</span>
+            <span className="block text-[15px]">Look</span>
+            <span className="block text-xs text-[var(--muted)]">On a wide screen, Big print and Photo frame show the wide layout (photo, today, and a row of days).</span>
             <div className="mt-2 grid gap-2">
               {(
                 [

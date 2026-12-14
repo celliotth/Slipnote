@@ -161,12 +161,12 @@ const MEAL_ICON = (meal: string) => (/breakfast/i.test(meal) ? "🥞" : "🍎");
 function DayExtras({ d, big, wide }: { d: HubDay; big?: boolean; wide?: boolean }) {
   if (!d.school && !d.schoolMeals.length && !d.dinner) return null;
   // wide: the week strip of a landscape TV, where 1vw is much larger.
-  const text = big ? "text-[2.6vw]" : wide ? "text-[0.8vw] leading-[1.25]" : "text-[1.55vw] leading-[1.25]";
+  const text = big ? "text-[2.6vw]" : wide ? "text-[0.8vw] leading-[1.25]" : "text-[length:calc(1.55*var(--u,1vw))] leading-[1.25]";
   return (
-    <div className={big ? "mb-[1.2vw] space-y-[0.5vw]" : wide ? "mb-[0.4vw] space-y-[0.2vw]" : "mb-[0.8vw] space-y-[0.4vw]"}>
+    <div className={big ? "mb-[1.2vw] space-y-[0.5vw]" : wide ? "mb-[0.4vw] space-y-[0.2vw]" : "mb-[calc(0.8*var(--u,1vw))] space-y-[calc(0.4*var(--u,1vw))]"}>
       {d.school ? (
         <span
-          className={`inline-block rounded-full px-[0.8vw] font-semibold ${big ? "text-[2.3vw]" : wide ? "text-[0.75vw]" : "text-[1.4vw]"} ${
+          className={`inline-block rounded-full px-[0.8vw] font-semibold ${big ? "text-[2.3vw]" : wide ? "text-[0.75vw]" : "text-[length:calc(1.4*var(--u,1vw))]"} ${
             d.school === "closed" ? "bg-rose-400/90 text-stone-950" : "bg-amber-400/90 text-stone-950"
           }`}
         >
@@ -362,7 +362,7 @@ export function HubScreen({ token }: { token: string | null }) {
   const wideNow = !(s.layout === "portrait" || (s.layout === "auto" && screenIsPortrait));
   const STRIP = 22;
   const stripShown = s.showCalendar && (data.calendar?.days.length ?? 0) > 1;
-  const tileDocked = wideNow && stripShown && hasTiles;
+  const tileDocked = wideNow && s.style !== "classic" && stripShown && hasTiles;
   const tileHeight = `calc(${tileWidthVmin(s.cameraSize)}vmin * ${doorbell?.alwaysOn ? 0.75 : 0.5625})`;
   const content = (() => {
     const wifiCard = (place: keyof typeof WIFI_SPOTS) => (data.wifi ? <WifiCard wifi={data.wifi} epoch={epoch} place={place} avoid={hasTiles ? tilesSide : undefined} /> : null);
@@ -548,7 +548,8 @@ export function HubScreen({ token }: { token: string | null }) {
     }
 
     const portrait = s.layout === "portrait" || (s.layout === "auto" && screenIsPortrait);
-    if (portrait) {
+    // The month grid over the photo works on a wide screen too; the other looks keep the wide layout.
+    if (portrait || s.style === "classic") {
       const weeks: HubDay[][] = [];
       const monthDays = data.month?.days ?? [];
       for (let i = 0; i < monthDays.length; i += 7) weeks.push(monthDays.slice(i, i + 7));
@@ -756,29 +757,34 @@ export function HubScreen({ token }: { token: string | null }) {
       // Month grid floating over a full-screen photo. Solid translucent panels, no blur: cheap on an older Pi.
       const todayKey = monthDays.find((d) => d.isToday)?.date;
       return (
-        <div className="fixed inset-0 z-[1000] cursor-none overflow-hidden bg-black text-stone-100 select-none">
+        <div
+          className="fixed inset-0 z-[1000] cursor-none overflow-hidden bg-black text-stone-100 select-none"
+          // Sizes are in --u: 1vw on a tall screen; on a wide one, a share of the height, so the same
+          // grid fits a TV the other way up.
+          style={{ "--u": portrait ? "1vw" : "0.85vh" } as React.CSSProperties}
+        >
           {hasPhotos ? <Slideshow photos={data.photos} seconds={s.photoSeconds} fit={s.photoFit} photoUrl={photoUrl} /> : null}
           <div className="absolute inset-0 bg-gradient-to-b from-black/45 via-black/10 to-black/40" />
           <div className="absolute inset-0 flex flex-col" style={shiftStyle}>
-            <div className={`flex shrink-0 items-start justify-between px-[4vw] pb-[3vw] pt-[3.5vw] ${flip} ${shadow}`}>
+            <div className={`flex shrink-0 items-start justify-between px-[calc(4*var(--u))] pb-[calc(3*var(--u))] pt-[calc(3.5*var(--u))] ${flip} ${shadow}`}>
               <div className={swapped ? "text-right" : ""}>
-                <p className="text-[12vw] font-extralight leading-none tracking-tight tabular-nums">
+                <p className="text-[length:calc(12*var(--u))] font-extralight leading-none tracking-tight tabular-nums">
                   {clock.time}
-                  <span className="ml-[1vw] text-[3.4vw] font-light text-stone-200">{clock.ampm}</span>
+                  <span className="ml-[calc(1*var(--u))] text-[length:calc(3.4*var(--u))] font-light text-stone-200">{clock.ampm}</span>
                 </p>
-                <p className="mt-[0.8vw] text-[3.6vw] font-light">{clock.date}</p>
+                <p className="mt-[calc(0.8*var(--u))] text-[length:calc(3.6*var(--u))] font-light">{clock.date}</p>
               </div>
               {w ? (
                 <div className={swapped ? "text-left" : "text-right"}>
-                  <p className="text-[10vw] font-extralight leading-none">
-                    <span className="mr-[1.2vw] align-top text-[7vw]">{w.now.icon}</span>
+                  <p className="text-[length:calc(10*var(--u))] font-extralight leading-none">
+                    <span className="mr-[calc(1.2*var(--u))] align-top text-[length:calc(7*var(--u))]">{w.now.icon}</span>
                     {w.now.tempF}°
                   </p>
-                  <p className="mt-[0.8vw] text-[2.6vw] text-stone-100">
+                  <p className="mt-[calc(0.8*var(--u))] text-[length:calc(2.6*var(--u))] text-stone-100">
                     {w.now.label}
                     {w.now.feelsLikeF != null ? ` · Feels like ${w.now.feelsLikeF}°` : ""}
                   </p>
-                  <p className="mt-[0.3vw] text-[2.2vw] text-stone-300">
+                  <p className="mt-[calc(0.3*var(--u))] text-[length:calc(2.2*var(--u))] text-stone-300">
                     {[
                       `H ${w.today.highF}° L ${w.today.lowF}°`,
                       w.now.windMph != null ? `${w.now.windMph} mph ${w.now.windDir ?? ""}`.trim() : null,
@@ -790,13 +796,13 @@ export function HubScreen({ token }: { token: string | null }) {
                   </p>
                 </div>
               ) : data.weatherMissing ? (
-                <p className="max-w-[30vw] text-right text-[2vw] text-stone-300">Add your address in SlipNote Settings for the weather.</p>
+                <p className="max-w-[calc(30*var(--u))] text-right text-[length:calc(2*var(--u))] text-stone-300">Add your address in SlipNote Settings for the weather.</p>
               ) : null}
             </div>
 
             {s.showCalendar ? (
-              <div className="mx-[2.5vw] mb-[2.5vw] flex min-h-0 flex-1 flex-col overflow-hidden rounded-[2vw] bg-[#0c0b0a]/60">
-                <div className="grid shrink-0 grid-cols-7 border-b border-white/10 px-[1vw] py-[1.2vw] text-center text-[1.9vw] font-medium uppercase tracking-[0.18em] text-stone-400">
+              <div className="mx-[calc(2.5*var(--u))] mb-[calc(2.5*var(--u))] flex min-h-0 flex-1 flex-col overflow-hidden rounded-[calc(2*var(--u))] bg-[#0c0b0a]/60">
+                <div className="grid shrink-0 grid-cols-7 border-b border-white/10 px-[calc(1*var(--u))] py-[calc(1.2*var(--u))] text-center text-[length:calc(1.9*var(--u))] font-medium uppercase tracking-[0.18em] text-stone-400">
                   {WEEKDAYS.map((d, i) => (
                     <span key={d} className={weeks[0]?.[i]?.date === todayKey ? "text-amber-400" : ""}>
                       {d}
@@ -804,41 +810,41 @@ export function HubScreen({ token }: { token: string | null }) {
                   ))}
                 </div>
                 {weeks.map((week, wi) => (
-                  <div key={week[0]!.date} className={`grid min-h-0 flex-1 grid-cols-7 px-[1vw] ${wi > 0 ? "border-t border-white/10" : ""}`}>
+                  <div key={week[0]!.date} className={`grid min-h-0 flex-1 grid-cols-7 px-[calc(1*var(--u))] ${wi > 0 ? "border-t border-white/10" : ""}`}>
                     {week.map((d, di) => {
                       const showMonth = (wi === 0 && di === 0) || d.dayOfMonth === 1;
                       const f = forecast(d.date);
                       return (
                         <div
                           key={d.date}
-                          className={`min-w-0 overflow-hidden px-[0.6vw] pt-[1vw] ${d.isPast ? "opacity-40" : ""} ${di > 0 ? "border-l border-white/5" : ""} ${
-                            d.isToday ? "rounded-[1vw] bg-white/[0.06]" : ""
+                          className={`min-w-0 overflow-hidden px-[calc(0.6*var(--u))] pt-[calc(1*var(--u))] ${d.isPast ? "opacity-40" : ""} ${di > 0 ? "border-l border-white/5" : ""} ${
+                            d.isToday ? "rounded-[calc(1*var(--u))] bg-white/[0.06]" : ""
                           }`}
                         >
-                          <div className="mb-[0.8vw] flex items-center justify-between gap-[0.4vw]">
+                          <div className="mb-[calc(0.8*var(--u))] flex items-center justify-between gap-[calc(0.4*var(--u))]">
                             {d.isToday ? (
-                              <span className="inline-flex h-[3.6vw] min-w-[3.6vw] items-center justify-center rounded-full bg-amber-500 px-[0.5vw] text-[2.2vw] font-semibold text-stone-950">
+                              <span className="inline-flex h-[calc(3.6*var(--u))] min-w-[calc(3.6*var(--u))] items-center justify-center rounded-full bg-amber-500 px-[calc(0.5*var(--u))] text-[length:calc(2.2*var(--u))] font-semibold text-stone-950">
                                 {d.dayOfMonth}
                               </span>
                             ) : (
-                              <span className="text-[2.2vw] font-semibold leading-[3.6vw]">
+                              <span className="text-[length:calc(2.2*var(--u))] font-semibold leading-[calc(3.6*var(--u))]">
                                 {showMonth ? `${MONTHS[Number(d.date.slice(5, 7)) - 1]} ${d.dayOfMonth}` : d.dayOfMonth}
                               </span>
                             )}
                             {f && !d.isPast ? (
                               <span className="shrink-0 text-right leading-none">
-                                <span className="block text-[2.4vw]">{f.icon}</span>
-                                <span className="block text-[1.5vw] text-stone-300">
+                                <span className="block text-[length:calc(2.4*var(--u))]">{f.icon}</span>
+                                <span className="block text-[length:calc(1.5*var(--u))] text-stone-300">
                                   {f.highF}°<span className="text-stone-500">/{f.lowF}°</span>
                                 </span>
                               </span>
                             ) : null}
                           </div>
                           <DayExtras d={d} />
-                          <ul className="space-y-[0.8vw]">
+                          <ul className="space-y-[calc(0.8*var(--u))]">
                             {d.events.map((ev) => (
-                              <li key={ev.id} className="flex min-w-0 gap-[0.6vw] text-[1.75vw] leading-[1.25]">
-                                <span className="mt-[0.55vw] h-[1vw] w-[1vw] shrink-0 rounded-full" style={{ background: ev.color }} />
+                              <li key={ev.id} className="flex min-w-0 gap-[calc(0.6*var(--u))] text-[length:calc(1.75*var(--u))] leading-[1.25]">
+                                <span className="mt-[calc(0.55*var(--u))] h-[calc(1*var(--u))] w-[calc(1*var(--u))] shrink-0 rounded-full" style={{ background: ev.color }} />
                                 <span className="min-w-0 break-words">
                                   {ev.shortTime ? <span className="text-stone-400">{ev.shortTime} </span> : null}
                                   {ev.title}

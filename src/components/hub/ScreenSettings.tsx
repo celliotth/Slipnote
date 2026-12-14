@@ -109,7 +109,7 @@ export function ScreenSettings({ display, onSaved }: { display: HubDisplayWire; 
       <div className="mt-2 divide-y divide-[var(--line)]">
         <Row label="Calendar" k="showCalendar" choices={showHide} o={o} set={setO} />
         <Row
-          label="Weeks (tall screen)"
+          label="Weeks (month grid)"
           k="calendarWeeks"
           numeric
           choices={[1, 2, 3, 4, 5, 6].map((n) => ({ label: `${n} week${n === 1 ? "" : "s"}`, value: String(n) }))}
@@ -117,7 +117,7 @@ export function ScreenSettings({ display, onSaved }: { display: HubDisplayWire; 
           set={setO}
         />
         <Row
-          label="Days (wide screen)"
+          label="Days (row of days)"
           k="calendarDays"
           numeric
           choices={[3, 5, 7, 10, 14].map((n) => ({ label: `${n} days`, value: String(n) }))}
@@ -132,7 +132,7 @@ export function ScreenSettings({ display, onSaved }: { display: HubDisplayWire; 
         <Row label="Dinner" k="showDinner" choices={showHide} o={o} set={setO} />
         <Row label="Guest Wi-Fi code" k="showWifi" choices={showHide} o={o} set={setO} />
         <Row
-          label="Look (tall screen)"
+          label="Look"
           k="style"
           choices={[
             { label: "Month grid", value: "classic" },
