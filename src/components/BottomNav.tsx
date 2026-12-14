@@ -90,6 +90,7 @@ const SIDEBAR: { title?: string; links: { href: string; label: string; adminOnly
     title: "Around the house",
     links: [
       { href: "/today", label: "Today" },
+      { href: "/tv-hub", label: "TV hub", hideForChild: true },
       { href: "/shopping", label: "Shopping" },
       { href: "/meals", label: "Meals" },
       { href: "/kids", label: "Kids' chores" },
@@ -101,6 +102,7 @@ const SIDEBAR: { title?: string; links: { href: string; label: string; adminOnly
     links: [
       { href: "/slips", label: "Printed slips" },
       { href: "/people", label: "People", adminOnly: true },
+      { href: "/backups", label: "Backups", adminOnly: true },
       { href: "/diagnostics", label: "Troubleshooting", hideForChild: true },
       { href: "/settings", label: "Settings", hideForChild: true },
     ],
@@ -189,7 +191,7 @@ export function BottomNav() {
   if (!show) return null;
 
   const is = (p: string) => (p === "/" ? pathname === "/" : pathname === p || pathname.startsWith(`${p}/`));
-  const moreRoutes = ["/more", "/people", "/diagnostics", "/kids", "/meals", "/voice", "/feed", "/slips", "/settings", "/scheduled", "/surprise", "/notes", "/shopping", "/today", "/sent"];
+  const moreRoutes = ["/more", "/people", "/diagnostics", "/kids", "/meals", "/voice", "/feed", "/slips", "/settings", "/scheduled", "/surprise", "/notes", "/shopping", "/today", "/sent", "/tv-hub", "/backups"];
 
   return (
     <>
