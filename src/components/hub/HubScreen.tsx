@@ -12,7 +12,7 @@ import {
   wifiSpot,
 } from "@/lib/hub/screen-care";
 import { forgetSavedScreen } from "@/lib/hub/saved-screen";
-import { CameraLayer, type HubCamera, type HubDoorbell, type TileSize } from "./CameraLayer";
+import { CameraLayer, tileWidthVmin, type HubCamera, type HubDoorbell, type TileSize } from "./CameraLayer";
 import { Slideshow } from "./Slideshow";
 import { Screensaver, usePresence, type ScreensaverEffect, type ScreensaverStyle } from "./Screensaver";
 
@@ -357,6 +357,13 @@ export function HubScreen({ token }: { token: string | null }) {
   // The settings preview (no screen token) never opens the doorbell: each view is a Google session.
   const doorbell = token ? data.doorbell : null;
   const hasTiles = Boolean(data.camera || (doorbell?.alwaysOn ?? false));
+  // Wide screens: the week strip runs along the bottom, and the corner window sits just above it, in
+  // space the info panel keeps free for it, so it never covers a day.
+  const wideNow = !(s.layout === "portrait" || (s.layout === "auto" && screenIsPortrait));
+  const STRIP = 22;
+  const stripShown = s.showCalendar && (data.calendar?.days.length ?? 0) > 1;
+  const tileDocked = wideNow && stripShown && hasTiles;
+  const tileHeight = `calc(${tileWidthVmin(s.cameraSize)}vmin * ${doorbell?.alwaysOn ? 0.75 : 0.5625})`;
   const content = (() => {
     const wifiCard = (place: keyof typeof WIFI_SPOTS) => (data.wifi ? <WifiCard wifi={data.wifi} epoch={epoch} place={place} avoid={hasTiles ? tilesSide : undefined} /> : null);
     const quiet = isQuietTime(clock.minuteOfDay, s.quietStart, s.quietEnd);
@@ -425,11 +432,25 @@ export function HubScreen({ token }: { token: string | null }) {
       <p className="max-w-[14vw] text-right text-[0.9vw] text-stone-500">Add your address in Settings to see the weather.</p>
     ) : null;
 
+    // With nothing left today, the next few things coming up fill the space instead.
+    const nextUp = week.flatMap((d) => d.events.map((ev) => ({ ev, day: d.label }))).slice(0, tileDocked ? 3 : 5);
     const agenda = s.showCalendar ? (
       <section className="min-h-0 flex-1 overflow-hidden">
         <h2 className="mb-[0.6vw] text-[1vw] font-medium uppercase tracking-[0.2em] text-amber-400/90">Today</h2>
         {todayLeft.length === 0 ? (
-          <p className="text-[1.3vw] text-stone-400">{today?.events.length ? "That's everything for today." : "Nothing on the calendar today."}</p>
+          <>
+            <p className="text-[1.3vw] text-stone-400">{today?.events.length ? "That's everything for today." : "Nothing on the calendar today."}</p>
+            {nextUp.length ? (
+              <>
+                <h2 className="mb-[0.6vw] mt-[1.6vw] text-[1vw] font-medium uppercase tracking-[0.2em] text-stone-500">Coming up</h2>
+                <ul className="space-y-[0.6vw] text-stone-300">
+                  {nextUp.map(({ ev, day }) => (
+                    <EventLine key={ev.id} ev={{ ...ev, timeLabel: `${day} · ${ev.timeLabel}` }} />
+                  ))}
+                </ul>
+              </>
+            ) : null}
+          </>
         ) : (
           <ul className="space-y-[0.8vw]">
             {todayLeft.slice(0, 5).map((ev) => (
@@ -481,6 +502,8 @@ export function HubScreen({ token }: { token: string | null }) {
         </div>
         {agenda}
         {lists}
+        {/* Room for the corner window, which sits here above the week strip. */}
+        {tileDocked ? <div className="shrink-0" style={{ height: tileHeight }} /> : null}
       </div>
     );
 
@@ -851,7 +874,11 @@ export function HubScreen({ token }: { token: string | null }) {
             ) : null}
             <div className="min-w-0 flex-1">{infoPanel}</div>
           </div>
-          {weekStrip ? <div className="mt-[0.5vw] h-[27%] shrink-0 overflow-hidden rounded-[0.6vw]">{weekStrip}</div> : null}
+          {weekStrip ? (
+            <div className="mt-[0.5vw] shrink-0 overflow-hidden rounded-[0.6vw]" style={{ height: `${STRIP}%` }}>
+              {weekStrip}
+            </div>
+          ) : null}
         </div>
         {hasPhotos ? wifiCard(swapped ? "wideRight" : "wideLeft") : wifiCard("bottom")}
         {!token ? (
@@ -894,7 +921,15 @@ export function HubScreen({ token }: { token: string | null }) {
       ) : null}
       {/* Night mode and photo breaks: the timed reload waits, so a dark screen never flashes. */}
       {tilesHidden ? <span data-hold-reload hidden /> : null}
-      <CameraLayer q={q} camera={data.camera} doorbell={doorbell} size={s.cameraSize} side={tilesSide} tilesHidden={tilesHidden} />
+      <CameraLayer
+        q={q}
+        camera={data.camera}
+        doorbell={doorbell}
+        size={s.cameraSize}
+        side={tilesSide}
+        tilesHidden={tilesHidden}
+        bottom={tileDocked ? `calc(${STRIP}% + 1.5vw)` : undefined}
+      />
     </>
   );
 }

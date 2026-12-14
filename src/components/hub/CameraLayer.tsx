@@ -29,6 +29,8 @@ const ALERT_TEXT: Record<string, string> = {
 };
 
 const WIDTH = { small: 26, medium: 34, large: 44 } as const;
+/** How wide the corner window is, in vmin. */
+export const tileWidthVmin = (size: TileSize): number => WIDTH[size] ?? WIDTH.medium;
 export type TileSize = keyof typeof WIDTH;
 
 async function post(q: string, body: object): Promise<{ ok: boolean; data: Record<string, string> }> {
@@ -244,6 +246,7 @@ export function CameraLayer({
   size,
   side,
   tilesHidden,
+  bottom = "2.5%",
 }: {
   q: string;
   camera: HubCamera | null;
@@ -252,6 +255,8 @@ export function CameraLayer({
   side: "left" | "right";
   /** Quiet hours or a photo break: no corner window, but alerts still come through. */
   tilesHidden: boolean;
+  /** How far up from the bottom the window sits (the wide layout puts it above the week strip). */
+  bottom?: string;
 }) {
   const alert = useDoorAlert(q, doorbell ? doorbell.alerts : null);
   const width = `${WIDTH[size] ?? WIDTH.medium}vmin`;
@@ -268,7 +273,7 @@ export function CameraLayer({
         <div data-door-alert className="pointer-events-none fixed inset-0 z-[1100] animate-pulse border-[1.4vmin] border-amber-400" />
       ) : null}
       {showCam && camera ? (
-        <div className={`pointer-events-none fixed bottom-[2.5%] z-[1050] rounded-[1.6vmin] ${WINDOW} ${corner}`} style={{ width }}>
+        <div className={`pointer-events-none fixed z-[1050] rounded-[1.6vmin] ${WINDOW} ${corner}`} style={{ width, bottom }}>
           <iframe
             key={camera.embedUrl}
             src={camera.embedUrl}
@@ -286,9 +291,9 @@ export function CameraLayer({
           className={
             alert
               ? `fixed left-1/2 top-1/2 z-[1100] w-[80vmin] -translate-x-1/2 -translate-y-1/2 rounded-[2.4vmin] ${WINDOW} ring-4 ring-amber-400`
-              : `pointer-events-none fixed bottom-[2.5%] z-[1050] rounded-[1.6vmin] ${WINDOW} ${corner}`
+              : `pointer-events-none fixed z-[1050] rounded-[1.6vmin] ${WINDOW} ${corner}`
           }
-          style={alert ? undefined : { width }}
+          style={alert ? undefined : { width, bottom }}
         >
           {alert ? (
             <p className="bg-amber-400 px-[2vmin] py-[1.2vmin] text-center text-[3.4vmin] font-semibold text-stone-950">
