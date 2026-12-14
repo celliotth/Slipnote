@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
 import { prisma } from "@/lib/db";
-import { driveFolderId, fetchDriveImage, isDriveFileId, listDriveFolderImages } from "./drive-folder";
+import { driveFolderId, driveResourceKey, fetchDriveImage, isDriveFileId, listDriveFolderImages } from "./drive-folder";
 
 /** Where hub photos and their resized copies live. */
 export function hubDir(): string {
@@ -74,7 +74,7 @@ export async function listHubPhotos(
   const folderId = driveFolderId(driveFolderUrl);
   if (driveFolderUrl.trim() && !folderId) driveError = "That doesn't look like a Google Drive folder link.";
   if (folderId) {
-    const { files, error } = await listDriveFolderImages(folderId);
+    const { files, error } = await listDriveFolderImages(folderId, { resourceKey: driveResourceKey(driveFolderUrl) });
     driveError = error;
     driveCount = files.length;
     photos.push(...files.map((f) => ({ id: `d_${f.id}`, name: f.name })));
@@ -96,7 +96,7 @@ export async function hubPhotoJpeg(householdId: string, ref: string): Promise<Bu
     const settings = await prisma.hubSettings.findUnique({ where: { householdId }, select: { driveFolderUrl: true } });
     const folderId = driveFolderId(settings?.driveFolderUrl ?? "");
     if (!folderId) return null;
-    const { files } = await listDriveFolderImages(folderId);
+    const { files } = await listDriveFolderImages(folderId, { resourceKey: driveResourceKey(settings?.driveFolderUrl ?? "") });
     if (!files.some((f) => f.id === fileId)) return null;
     const cached = path.join(cacheDir(), `d_${fileId}.jpg`);
     const hit = await fs.readFile(cached).catch(() => null);

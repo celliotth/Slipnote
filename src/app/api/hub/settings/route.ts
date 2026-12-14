@@ -8,7 +8,7 @@ import { fetchSchoolMenu, mealViewerSchool } from "@/lib/hub/school-menu";
 import { readOverrides } from "@/lib/hub/display-overrides";
 import { getHubSettings, hubSettingsPatch } from "@/lib/hub/settings";
 import { listHubPhotos } from "@/lib/hub/photos";
-import { driveFolderId, listDriveFolderImages } from "@/lib/hub/drive-folder";
+import { driveFolderId, driveResourceKey, listDriveFolderImages } from "@/lib/hub/drive-folder";
 import { camPreset, parseYouTubeLink } from "@/lib/hub/cams";
 import { getNest } from "@/lib/hub/nest";
 
@@ -83,7 +83,7 @@ export async function PATCH(req: Request) {
   let driveCheck: { count: number; error: string | null } | null = null;
   const folderId = driveFolderId(settings.driveFolderUrl);
   if (data.driveFolderUrl !== undefined && folderId) {
-    const { files, error } = await listDriveFolderImages(folderId, { force: true });
+    const { files, error } = await listDriveFolderImages(folderId, { force: true, resourceKey: driveResourceKey(settings.driveFolderUrl) });
     driveCheck = { count: files.length, error };
   }
   // A new school link: try it now, so the page can say whether it worked.

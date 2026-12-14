@@ -23,6 +23,18 @@ export function driveFolderId(input: string): string | null {
   }
 }
 
+/** The resource key some older shared links carry (Google needs it for those folders). */
+export function driveResourceKey(input: string): string | undefined {
+  try {
+    const key = new URL(input.trim()).searchParams.get("resourcekey");
+    return key && /^[A-Za-z0-9_-]{1,200}$/.test(key) ? key : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const NOT_PUBLIC = 'Google won\'t show that folder to SlipNote. In Google Drive: the folder, Share, General access, change "Restricted" to "Anyone with the link" (Viewer), then Save and check again.';
+
 export function isDriveFileId(id: string): boolean {
   return ID_RE.test(id);
 }
@@ -83,8 +95,9 @@ async function listWithApiKey(folderId: string, key: string): Promise<DriveImage
   return out;
 }
 
-async function listFromEmbedPage(folderId: string): Promise<DriveImage[]> {
-  const res = await fetch(`https://drive.google.com/embeddedfolderview?id=${encodeURIComponent(folderId)}`, {
+async function listFromEmbedPage(folderId: string, resourceKey?: string): Promise<DriveImage[]> {
+  const rk = resourceKey ? `&resourcekey=${encodeURIComponent(resourceKey)}` : "";
+  const res = await fetch(`https://drive.google.com/embeddedfolderview?id=${encodeURIComponent(folderId)}${rk}`, {
     signal: AbortSignal.timeout(15_000),
     cache: "no-store",
     headers: { "User-Agent": "Mozilla/5.0 (Slipnote TV hub)" },
@@ -93,12 +106,14 @@ async function listFromEmbedPage(folderId: string): Promise<DriveImage[]> {
     throw new Error(
       res.status === 404
         ? "Google Drive can't find that folder. Check the link, and that it is shared as \"Anyone with the link\"."
-        : `Google Drive answered ${res.status}`,
+        : res.status === 401 || res.status === 403
+          ? NOT_PUBLIC
+          : `Google Drive answered ${res.status}`,
     );
   }
   const html = await res.text();
   if (/accounts\.google\.com\/(ServiceLogin|signin)/.test(html) && !html.includes("flip-entry")) {
-    throw new Error('That folder isn\'t public. In Google Drive, share it as "Anyone with the link".');
+    throw new Error(NOT_PUBLIC);
   }
   return parseEmbeddedFolderView(html);
 }
@@ -109,13 +124,13 @@ const LIST_CACHE_MS = 15 * 60_000;
 /** The folder's photos, cached for 15 minutes. Never throws: errors come back as text. */
 export async function listDriveFolderImages(
   folderId: string,
-  opts: { force?: boolean } = {},
+  opts: { force?: boolean; resourceKey?: string } = {},
 ): Promise<{ files: DriveImage[]; error: string | null }> {
   const hit = cache.get(folderId);
   if (hit && !opts.force && Date.now() - hit.at < LIST_CACHE_MS) return hit;
   try {
     const key = process.env.SLIPNOTE_GOOGLE_API_KEY?.trim();
-    const files = key ? await listWithApiKey(folderId, key) : await listFromEmbedPage(folderId);
+    const files = key ? await listWithApiKey(folderId, key) : await listFromEmbedPage(folderId, opts.resourceKey);
     const value = { at: Date.now(), files, error: files.length ? null : "No photos found in that folder yet." };
     cache.set(folderId, value);
     return value;
