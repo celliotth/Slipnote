@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { DoorbellCheck } from "@/components/hub/DoorbellCheck";
 import { Copyable, Step, guideCard as card } from "@/components/hub/GuideParts";
 import { clientApi, setCsrfToken, type HubNestWire } from "@/lib/client-api";
 
@@ -399,6 +400,16 @@ export default function DoorbellSetupPage() {
                 </Link>
                 .
               </p>
+              {doorbellOn ? (
+                <div className="space-y-2 border-t border-[var(--line)] pt-3">
+                  <p className="font-medium">Doorbell check</p>
+                  <p className="text-sm text-[var(--muted)]">
+                    Door view not working? Press this, wait about 30 seconds, and send a screenshot of the list. It shows
+                    which step breaks.
+                  </p>
+                  <DoorbellCheck />
+                </div>
+              ) : null}
             </Step>
           ) : null}
 
