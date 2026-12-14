@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { applyDoorAnswer, makeDoorOffer, openDoorConnection, pairStats, sdpCandidates, sdpShape } from "@/lib/hub/door-rtc";
 
 export interface HubCamera {
   name: string;
@@ -60,6 +61,26 @@ export function DoorView({ q, className }: { q: string; className?: string }) {
     let session: string | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let failures = 0;
+    // What the last try sent and got, so a failure can be reported for the doorbell check.
+    let offered = "";
+    let answer = "";
+    let added: string[] = [];
+    const report = async (conn: RTCPeerConnection) => {
+      try {
+        const st = await pairStats(conn);
+        const text = [
+          `Browser: ${navigator.userAgent}`,
+          `Ours: ${sdpCandidates(offered).join("; ") || "none"}`,
+          `Google's answer: ${sdpShape(answer)}`,
+          `Google's addresses: ${added.join("; ") || "none"}`,
+          `Seen by the browser: ${st.remote.join("; ") || "none"}`,
+          `Pairs: ${st.pairs.join("; ") || "none"}`,
+        ].join("\n");
+        await post(q, { action: "report", text: text.slice(0, 8000) });
+      } catch {
+        // Only a report.
+      }
+    };
 
     const later = (fn: () => void, ms: number) => {
       clearTimeout(timer);
@@ -100,14 +121,8 @@ export function DoorView({ q, className }: { q: string; className?: string }) {
     async function start() {
       if (stopped) return;
       try {
-        // Google's public STUN server, so the TV offers its outside address too. Without it, a browser
-        // that hides its local address (Chrome does, unless the page uses the camera) may never connect.
-        const conn = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }] });
+        const conn = openDoorConnection();
         pc = conn;
-        // Google wants audio, then video, then a data channel, in that order.
-        conn.addTransceiver("audio", { direction: "recvonly" });
-        conn.addTransceiver("video", { direction: "recvonly" });
-        conn.createDataChannel("dataSendChannel");
         conn.ontrack = (e) => {
           if (e.track.kind !== "video" || !video.current) return;
           video.current.srcObject = e.streams[0] ?? new MediaStream([e.track]);
@@ -119,24 +134,16 @@ export function DoorView({ q, className }: { q: string; className?: string }) {
             failures = 0;
             setStatus(null);
           }
-          if (conn.connectionState === "failed") retry("The door view dropped. Trying again…");
+          if (conn.connectionState === "failed") {
+            // Read the browser's view of what failed before the retry closes this connection.
+            void report(conn).finally(() => {
+              if (!stopped && pc === conn) retry("The door view dropped. Trying again…");
+            });
+          }
         };
-        const offer = await conn.createOffer();
-        await conn.setLocalDescription(offer);
-        // Google doesn't take addresses sent later ("trickle"): wait until the browser has found its
-        // addresses (or 4 seconds), and send the offer with all of them in it.
-        await new Promise<void>((done) => {
-          if (conn.iceGatheringState === "complete") return done();
-          const t = setTimeout(done, 4000);
-          conn.addEventListener("icegatheringstatechange", () => {
-            if (conn.iceGatheringState === "complete") {
-              clearTimeout(t);
-              done();
-            }
-          });
-        });
+        const offerSdp = await makeDoorOffer(conn);
         if (stopped || pc !== conn) return;
-        const r = await post(q, { action: "start", offerSdp: conn.localDescription?.sdp ?? offer.sdp ?? "" });
+        const r = await post(q, { action: "start", offerSdp });
         if (stopped || pc !== conn) {
           // The view closed while Google was answering: end that session now rather than let it run 5 minutes.
           if (r.data.mediaSessionId) void post(q, { action: "stop", mediaSessionId: r.data.mediaSessionId }).catch(() => undefined);
@@ -144,7 +151,9 @@ export function DoorView({ q, className }: { q: string; className?: string }) {
         }
         if (!r.ok || !r.data.answerSdp) return retry(r.data.error ?? "The doorbell didn't answer. Trying again…");
         session = r.data.mediaSessionId ?? null;
-        await conn.setRemoteDescription({ type: "answer", sdp: r.data.answerSdp });
+        answer = r.data.answerSdp;
+        offered = offerSdp;
+        added = await applyDoorAnswer(conn, r.data.answerSdp);
         if (r.data.expiresAt) keepAlive(r.data.expiresAt);
       } catch {
         retry("The door view couldn't start. Trying again…");

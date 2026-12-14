@@ -2,16 +2,28 @@ import { z } from "zod";
 import { jsonError, jsonOk } from "@/lib/api";
 import { hubViewer } from "@/lib/hub/auth";
 import { getScreenSettings } from "@/lib/hub/display-overrides";
+import { addDoorReport, doorReports } from "@/lib/hub/door-reports";
+import { prisma } from "@/lib/db";
 import { makeLimiter } from "@/lib/hub/pairing";
 import { NestError, extendDoorStream, getNest, startDoorStream, stopDoorStream } from "@/lib/hub/nest";
 
 const schema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("start"), offerSdp: z.string().min(10).max(20_000) }),
   z.object({ action: z.enum(["extend", "stop"]), mediaSessionId: z.string().min(1).max(500) }),
+  // A screen's account of a door view that failed, for the doorbell check to show.
+  z.object({ action: z.literal("report"), text: z.string().min(1).max(8000) }),
 ]);
 // A screen starts a stream every few minutes at most; more means something is looping.
 const allowStart = makeLimiter(30, 60 * 60_000);
 const allowOther = makeLimiter(120, 60 * 60_000);
+const allowReport = makeLimiter(20, 60 * 60_000);
+
+/** The latest door-view failure reports from the family's screens (signed-in users only). */
+export async function GET(req: Request) {
+  const viewer = await hubViewer(req);
+  if (!viewer || viewer.displayId) return jsonError("Sign in first", 401);
+  return jsonOk({ reports: doorReports(viewer.householdId) });
+}
 
 /**
  * The door view: the screen sends its WebRTC offer, SlipNote asks Google for the doorbell's answer,
@@ -25,6 +37,15 @@ export async function POST(req: Request) {
   if (!parsed.success) return jsonError("Bad request", 400);
   const settings = await getScreenSettings(viewer.householdId, viewer.displayId);
   if (!settings.doorbellEnabled) return jsonError("The doorbell is turned off in TV hub settings", 409);
+  if (parsed.data.action === "report") {
+    if (!allowReport(viewer.displayId ?? `user:${viewer.householdId}`)) return jsonError("Too many reports", 429);
+    const name = viewer.displayId
+      ? ((await prisma.hubDisplay.findUnique({ where: { id: viewer.displayId }, select: { name: true } }))?.name ?? "A screen")
+      : "This browser";
+    addDoorReport(viewer.householdId, name, parsed.data.text);
+    console.warn(`[doorbell] door view failed on ${name}:\n${parsed.data.text}`);
+    return jsonOk({});
+  }
   const row = await getNest(viewer.householdId);
   const who = viewer.displayId ?? `user:${viewer.householdId}`;
   const body = parsed.data;
