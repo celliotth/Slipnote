@@ -411,8 +411,8 @@ export const clientApi = {
   reloadHubScreens: () => api<{ reloadVersion: number }>("/api/hub/reload", { method: "POST" }),
   addHubDisplay: (name: string) =>
     api<{ display: HubDisplayWire; token: string }>("/api/hub/displays", { method: "POST", body: JSON.stringify({ name }) }),
-  claimHubScreen: (code: string, name: string) =>
-    api<{ display: { id: string; name: string } }>("/api/hub/pair/claim", { method: "POST", body: JSON.stringify({ code, name }) }),
+  claimHubScreen: (code: string, name: string, displayId?: string) =>
+    api<{ display: { id: string; name: string } }>("/api/hub/pair/claim", { method: "POST", body: JSON.stringify({ code, name, displayId }) }),
   removeHubDisplay: (id: string) => api<{ ok: boolean }>(`/api/hub/displays/${id}`, { method: "DELETE" }),
   updateHubDisplay: (id: string, body: { name?: string; overrides?: HubScreenOverrides }) =>
     api<{ display: HubDisplayWire }>(`/api/hub/displays/${id}`, { method: "PATCH", body: JSON.stringify(body) }),

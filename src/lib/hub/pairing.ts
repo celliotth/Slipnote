@@ -116,6 +116,8 @@ export async function claimPairing(
   rawCode: string,
   name: string,
   now = new Date(),
+  /** Reconnect this existing screen (its old link stops working) instead of adding a new one. */
+  displayId?: string,
 ): Promise<{ ok: true; display: { id: string; name: string } } | { ok: false; message: string; status: number }> {
   const code = normalizePairCode(rawCode);
   if (!code) return { ok: false, status: 400, message: `The code is ${PAIR_CODE_LENGTH} letters and numbers, like K7Q 4PM.` };
@@ -123,10 +125,11 @@ export async function claimPairing(
   if (!pairing || pairing.expiresAt < now || pairing.displayToken) {
     return { ok: false, status: 404, message: "That code isn't on any screen right now. Check the TV and try again." };
   }
-  const count = await prisma.hubDisplay.count({ where: { householdId } });
+  const count = displayId ? 0 : await prisma.hubDisplay.count({ where: { householdId } });
   if (count >= 20) return { ok: false, status: 400, message: "That's a lot of screens. Remove one first." };
   const token = newDisplayToken();
   const TAKEN = "pairing-code-taken";
+  const GONE = "screen-gone";
   try {
     const display = await prisma.$transaction(async (tx) => {
       // Mark the code used first: if two people type it at once, only one gets the screen.
@@ -135,6 +138,11 @@ export async function claimPairing(
         data: { displayToken: encryptAtRest(token), expiresAt: new Date(now.getTime() + COLLECT_MINUTES * 60_000) },
       });
       if (!taken.count) throw new Error(TAKEN);
+      if (displayId) {
+        const moved = await tx.hubDisplay.updateMany({ where: { id: displayId, householdId }, data: { tokenHash: hashDisplayToken(token) } });
+        if (!moved.count) throw new Error(GONE);
+        return tx.hubDisplay.findFirstOrThrow({ where: { id: displayId, householdId }, select: { id: true, name: true } });
+      }
       return tx.hubDisplay.create({
         data: { householdId, name, tokenHash: hashDisplayToken(token) },
         select: { id: true, name: true },
@@ -144,6 +152,9 @@ export async function claimPairing(
   } catch (err) {
     if (err instanceof Error && err.message === TAKEN) {
       return { ok: false, status: 409, message: "That screen was just connected. Look at the TV." };
+    }
+    if (err instanceof Error && err.message === GONE) {
+      return { ok: false, status: 404, message: "That screen was removed. Use Connect a screen instead." };
     }
     throw err;
   }

@@ -13,6 +13,11 @@ vi.mock("@/lib/db", () => {
     });
   const table = (list: () => Row[], set: (rows: Row[]) => void, unique: string[]) => ({
     findUnique: async ({ where }: { where: Record<string, unknown> }) => list().find((r) => matches(r, where)) ?? null,
+    findFirstOrThrow: async ({ where }: { where: Record<string, unknown> }) => {
+      const row = list().find((r) => matches(r, where));
+      if (!row) throw new Error("not found");
+      return row;
+    },
     findMany: async ({ where = {}, take }: { where?: Record<string, unknown>; take?: number }) =>
       list()
         .filter((r) => matches(r, where))
@@ -121,6 +126,29 @@ describe("connecting a screen", () => {
     // Asking again (an answer got lost) gives the same link, not a second screen.
     expect(await checkPairing(start.secret)).toEqual(done);
     expect(tables.displays).toHaveLength(1);
+  });
+
+  it("reconnects an existing screen: same screen, new link, old link stops working", async () => {
+    const first = await startPairing();
+    if (!first.ok) throw new Error(first.message);
+    const made = await claimPairing("house1", first.code, "Kitchen");
+    if (!made.ok) throw new Error(made.message);
+    const oldHash = tables.displays[0]!.tokenHash;
+
+    const again = await startPairing();
+    if (!again.ok) throw new Error(again.message);
+    expect(await claimPairing("house2", again.code, "x", new Date(), made.display.id)).toMatchObject({ ok: false, status: 404 });
+    const again2 = await startPairing();
+    if (!again2.ok) throw new Error(again2.message);
+    expect(await claimPairing("house1", again2.code, "ignored", new Date(), made.display.id)).toMatchObject({
+      ok: true,
+      display: { id: made.display.id, name: "Kitchen" },
+    });
+    const done = await checkPairing(again2.secret);
+    if (done.state !== "paired") throw new Error("not paired");
+    expect(tables.displays).toHaveLength(1);
+    expect(tables.displays[0]!.tokenHash).toBe(hashDisplayToken(done.token));
+    expect(tables.displays[0]!.tokenHash).not.toBe(oldHash);
   });
 
   it("lets a code be used only once", async () => {
