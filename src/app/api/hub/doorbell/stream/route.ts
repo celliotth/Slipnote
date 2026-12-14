@@ -38,6 +38,7 @@ export async function POST(req: Request) {
     await stopDoorStream(row, body.mediaSessionId);
     return jsonOk({});
   } catch (e) {
+    console.warn(`[doorbell] ${body.action} failed:`, e instanceof Error ? e.message : e);
     return jsonError(e instanceof NestError ? e.message : "The doorbell didn't answer", 502);
   }
 }
