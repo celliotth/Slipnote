@@ -7,12 +7,15 @@ import { clientApi } from "@/lib/client-api";
 export function ConnectScreen({
   onConnected,
   big,
+  reconnect,
 }: {
   onConnected?: (name: string) => void;
   big?: boolean;
+  /** Put this existing screen back (same name and settings) instead of adding a new one. */
+  reconnect?: { id: string; name: string };
 }) {
   const [code, setCode] = useState("");
-  const [name, setName] = useState("Living room TV");
+  const [name, setName] = useState(reconnect?.name ?? "Living room TV");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const field = `w-full rounded-xl border border-[var(--line)] bg-[var(--background)] px-3 ${big ? "py-3 text-lg" : "py-2 text-sm"}`;
@@ -21,7 +24,11 @@ export function ConnectScreen({
     setBusy(true);
     setMsg(null);
     try {
-      const r = await clientApi.claimHubScreen(code, name.trim() || "TV");
+      const r = await clientApi.claimHubScreen(
+        code,
+        name.trim() || "TV",
+        reconnect?.id,
+      );
       setMsg({
         ok: true,
         text: `Connected! ${r.display.name} will show SlipNote in a few seconds.`,
@@ -64,15 +71,17 @@ export function ConnectScreen({
           aria-label="Code on the TV"
         />
       </label>
-      <label className="block text-sm">
-        Name for this screen
-        <input
-          className={`${field} mt-1`}
-          maxLength={60}
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-        />
-      </label>
+      {reconnect ? null : (
+        <label className="block text-sm">
+          Name for this screen
+          <input
+            className={`${field} mt-1`}
+            maxLength={60}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </label>
+      )}
       <button
         type="submit"
         disabled={busy || code.replace(/[\s-]/g, "").length < 6}

@@ -83,6 +83,7 @@ function ago(iso: string | null): string {
 export default function TvHubPage() {
   const [data, setData] = useState<HubSettingsResponse | null>(null);
   const [openScreen, setOpenScreen] = useState<string | null>(null);
+  const [reconnecting, setReconnecting] = useState<string | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [newName, setNewName] = useState("Living room TV");
@@ -304,6 +305,13 @@ export default function TvHubPage() {
                 <button
                   type="button"
                   className="text-xs text-amber-400"
+                  onClick={() => setReconnecting(reconnecting === d.id ? null : d.id)}
+                >
+                  {reconnecting === d.id ? "Cancel" : "Reconnect"}
+                </button>
+                <button
+                  type="button"
+                  className="text-xs text-amber-400"
                   onClick={() => setOpenScreen(openScreen === d.id ? null : d.id)}
                 >
                   {openScreen === d.id ? "Close" : "Customize"}
@@ -320,6 +328,21 @@ export default function TvHubPage() {
                 </button>
                 </span>
                 </div>
+                {reconnecting === d.id ? (
+                  <div className="mt-3 space-y-2 rounded-xl border border-[var(--line)] p-3">
+                    <p className="text-xs text-[var(--muted)]">
+                      Screen closed or lost? On it, open your SlipNote address with <b>/tv</b> on the end. If it shows a code, type it here: it
+                      comes back as {d.name}, with its own settings.
+                    </p>
+                    <ConnectScreen
+                      reconnect={{ id: d.id, name: d.name }}
+                      onConnected={() => {
+                        setReconnecting(null);
+                        void load();
+                      }}
+                    />
+                  </div>
+                ) : null}
                 {openScreen === d.id ? (
                   <ScreenSettings
                     display={d}
