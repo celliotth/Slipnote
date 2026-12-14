@@ -123,7 +123,20 @@ export function DoorView({ q, className }: { q: string; className?: string }) {
         };
         const offer = await conn.createOffer();
         await conn.setLocalDescription(offer);
-        const r = await post(q, { action: "start", offerSdp: offer.sdp ?? "" });
+        // Google doesn't take addresses sent later ("trickle"): wait until the browser has found its
+        // addresses (or 4 seconds), and send the offer with all of them in it.
+        await new Promise<void>((done) => {
+          if (conn.iceGatheringState === "complete") return done();
+          const t = setTimeout(done, 4000);
+          conn.addEventListener("icegatheringstatechange", () => {
+            if (conn.iceGatheringState === "complete") {
+              clearTimeout(t);
+              done();
+            }
+          });
+        });
+        if (stopped || pc !== conn) return;
+        const r = await post(q, { action: "start", offerSdp: conn.localDescription?.sdp ?? offer.sdp ?? "" });
         if (stopped || pc !== conn) {
           // The view closed while Google was answering: end that session now rather than let it run 5 minutes.
           if (r.data.mediaSessionId) void post(q, { action: "stop", mediaSessionId: r.data.mediaSessionId }).catch(() => undefined);
