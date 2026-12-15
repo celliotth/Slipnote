@@ -356,6 +356,8 @@ model SentNote {
 enum CalendarSourceType {
   GOOGLE
   ICS
+  /// Events read from an uploaded file (a school's PDF calendar): never synced.
+  UPLOAD
 }
 
 model CalendarSource {

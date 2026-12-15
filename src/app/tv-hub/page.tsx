@@ -364,6 +364,9 @@ export default function TvHubPage() {
           <a href="/api/calendar/google/connect" className="rounded-lg bg-amber-500 px-3 py-1.5 font-medium text-stone-950">
             Connect a Google account
           </a>
+          <Link href="/tv-hub/school-calendar" className="rounded-lg bg-amber-500 px-3 py-1.5 font-medium text-stone-950">
+            Add a school calendar (PDF)
+          </Link>
           <Link href="/today" className="rounded-lg border border-[var(--line)] px-3 py-1.5 hover:bg-[var(--background)]">
             Manage all calendars →
           </Link>

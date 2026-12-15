@@ -563,6 +563,24 @@ export const clientApi = {
       method: "POST",
       body: JSON.stringify({ transcript }),
     }),
+  readSchoolPdf: async (file: File) => {
+    const form = new FormData();
+    form.append("file", file, file.name || "calendar.pdf");
+    const res = await fetch("/api/calendar/school-pdf/read", {
+      method: "POST",
+      body: form,
+      credentials: "include",
+      headers: csrfToken ? { "x-csrf-token": csrfToken } : {},
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error ?? res.statusText);
+    return data as SchoolPdfWire;
+  },
+  saveSchoolPdf: (label: string, events: { start: string; end: string; title: string }[]) =>
+    api<{ source: { id: string; label: string }; count: number }>("/api/calendar/school-pdf", {
+      method: "POST",
+      body: JSON.stringify({ label, events }),
+    }),
   voiceTranscribe: async (audio: Blob) => {
     const form = new FormData();
     form.append("audio", audio, audio.type.includes("mp4") ? "capture.m4a" : "capture.webm");
@@ -714,7 +732,7 @@ export interface StructuredVoiceNoteWire {
 export interface CalendarSourceWire {
   id: string;
   label: string;
-  type: "GOOGLE" | "ICS";
+  type: "GOOGLE" | "ICS" | "UPLOAD";
   visibility: "SHARED" | "PRIVATE";
   lastSyncAt: string | null;
   syncError: string | null;
@@ -904,4 +922,10 @@ export interface HubSettingsResponse {
   weatherPlace: string | null;
   displays: HubDisplayWire[];
   photos: { driveCount: number; uploadCount: number; driveError: string | null };
+}
+
+export interface SchoolPdfWire {
+  events: { start: string; end: string; title: string; group: string }[];
+  legend: { label: string; fill: string | null; outline: string | null }[];
+  notes: string[];
 }
