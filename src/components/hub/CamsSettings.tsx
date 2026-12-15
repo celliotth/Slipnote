@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import { FoldCard } from "@/components/hub/FoldCard";
 import { useEffect, useState } from "react";
 import { clientApi, type HubCamWire, type HubNestWire, type HubSettingsWire } from "@/lib/client-api";
 
-const card = "rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-4";
 const input = "w-full rounded-lg border border-[var(--line)] bg-[var(--background)] px-3 py-2 text-sm";
 const select = "rounded-lg border border-[var(--line)] bg-[var(--background)] px-2 py-1 text-sm";
 const button = "rounded-lg bg-amber-500 px-3 py-1.5 text-sm font-medium text-stone-950 disabled:opacity-50";
@@ -55,8 +55,7 @@ export function CamsSettings({ s, locked, save }: { s: HubSettingsWire; locked: 
   }
 
   return (
-    <section className={`${card} mt-6`} aria-label="Live cam and front door">
-      <h2 className="font-medium">Live cam</h2>
+    <FoldCard title="Live cam and front door">
       <p className="mt-1 text-xs text-[var(--muted)]">
         A bird feeder, wildlife or zoo cam in a corner of the TV. It plays in YouTube&rsquo;s own player, with the sound off. Streams sometimes go
         off the air; use <b>Test</b> to check one.
@@ -217,6 +216,6 @@ export function CamsSettings({ s, locked, save }: { s: HubSettingsWire; locked: 
           ) : null}
         </>
       )}
-    </section>
+    </FoldCard>
   );
 }

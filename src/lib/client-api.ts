@@ -799,6 +799,10 @@ export interface HubSettingsWire {
   showShopping: boolean;
   calendarDays: number;
   calendarWeeks: number;
+  /** Highlight colour for today on the TV ("" = default amber). */
+  todayColor: string;
+  /** Month grid text size; "xl" shows the Big print list instead. */
+  calendarTextSize: "small" | "medium" | "large" | "xl";
   layout: "auto" | "portrait" | "landscape";
   style: "classic" | "agenda" | "frame";
   photoSeconds: number;
@@ -877,6 +881,7 @@ export type HubScreenOverrides = Partial<
     | "showWifi"
     | "calendarDays"
     | "calendarWeeks"
+    | "calendarTextSize"
     | "layout"
     | "style"
     | "photoSeconds"

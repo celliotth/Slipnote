@@ -117,6 +117,18 @@ export function ScreenSettings({ display, onSaved }: { display: HubDisplayWire; 
           set={setO}
         />
         <Row
+          label="Calendar text size"
+          k="calendarTextSize"
+          choices={[
+            { label: "Small", value: "small" },
+            { label: "Medium", value: "medium" },
+            { label: "Large", value: "large" },
+            { label: "XL", value: "xl" },
+          ]}
+          o={o}
+          set={setO}
+        />
+        <Row
           label="Days (row of days)"
           k="calendarDays"
           numeric

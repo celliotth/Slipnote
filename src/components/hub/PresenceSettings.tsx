@@ -1,8 +1,8 @@
 "use client";
 
 import type { HubSettingsWire } from "@/lib/client-api";
+import { FoldCard } from "@/components/hub/FoldCard";
 
-const card = "rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-4";
 const select = "rounded-lg border border-[var(--line)] bg-[var(--background)] px-2 py-1 text-sm";
 
 type Save = (patch: Partial<HubSettingsWire>, okText?: string) => Promise<boolean>;
@@ -10,8 +10,7 @@ type Save = (patch: Partial<HubSettingsWire>, okText?: string) => Promise<boolea
 /** TV hub settings: wake on motion (webcam) and the screensaver shown when nobody is around. */
 export function PresenceSettings({ s, locked, save }: { s: HubSettingsWire; locked: boolean; save: Save }) {
   return (
-    <section className={`${card} mt-6`} aria-label="Wake when someone is near">
-      <h2 className="font-medium">Wake when someone is near</h2>
+    <FoldCard title="Wake when someone is near">
       <p className="mt-1 text-xs text-[var(--muted)]">
         With a webcam on the TV box (or a tablet&rsquo;s own camera in Fully Kiosk Browser), the calendar shows when someone walks by. After a
         while with nobody around, the screen becomes a photo frame. The camera picture is only looked at on the screen itself, as a tiny grey
@@ -74,6 +73,6 @@ export function PresenceSettings({ s, locked, save }: { s: HubSettingsWire; lock
         scenery is used. Night mode still takes over at night. On a TV box, run its setup line again after turning this on so the browser may
         use the camera.
       </p>
-    </section>
+    </FoldCard>
   );
 }

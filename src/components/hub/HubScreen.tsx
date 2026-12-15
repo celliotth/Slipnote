@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   inPhotoBreak,
   isQuietTime,
@@ -63,6 +63,9 @@ interface HubData {
     quietStart: string;
     quietEnd: string;
     quietMode: "clock" | "black";
+    /** "" = default amber. */
+    todayColor?: string;
+    calendarTextSize?: "small" | "medium" | "large" | "xl";
     cameraSize: TileSize;
     presenceEnabled: boolean;
     presenceIdleMinutes: number;
@@ -156,6 +159,15 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 
 const SCHOOL_LABEL = { early: "Early release", closed: "No school" } as const;
 const MEAL_ICON = (meal: string) => (/breakfast/i.test(meal) ? "🥞" : "🍎");
+
+const TEXT_SCALE: Record<string, number> = { small: 1, medium: 1.29, large: 1.66, xl: 2.14 };
+
+/** Dark or light text, whichever reads better on this "#rrggbb" colour. */
+function inkOn(hex: string): string {
+  const n = parseInt(hex.slice(1), 16);
+  const lum = 0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255);
+  return lum > 150 ? "#0c0a09" : "#fafaf9";
+}
 
 /** School day note, school meals and dinner for one day, small for the month grid or big for the list. */
 function DayExtras({ d, big, wide }: { d: HubDay; big?: boolean; wide?: boolean }) {
@@ -339,6 +351,33 @@ export function HubScreen({ token }: { token: string | null }) {
   const screenIsPortrait = usePortrait();
   const photoUrl = useCallback((id: string) => `/api/hub/photo/${encodeURIComponent(id)}${q}`, [q]);
 
+  // Month grid: never cut a day's events off. If any day overflows, show one week less (down to two),
+  // so the weeks left get taller. Starts again from the full count on new data or a turned screen.
+  const monthBox = useRef<HTMLDivElement>(null);
+  const [fit, setFit] = useState<{ data: HubData; portrait: boolean; epoch: number; weeks: number } | null>(null);
+  // Bumped when web fonts finish loading or the window resizes, so the fit is measured again from the full count.
+  const [fitEpoch, setFitEpoch] = useState(0);
+  useEffect(() => {
+    const again = () => setFitEpoch((n) => n + 1);
+    void document.fonts?.ready.then(again);
+    window.addEventListener("resize", again);
+    return () => window.removeEventListener("resize", again);
+  }, []);
+  const fitWeeks = fit && fit.data === data && fit.portrait === screenIsPortrait && fit.epoch === fitEpoch ? fit.weeks : null;
+  // Runs after every render on purpose (fonts and photos change sizes); it only ever removes a week,
+  // and stops at two, so it can't loop.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => {
+    const box = monthBox.current;
+    if (!box || !data) return;
+    const rows = [...box.querySelectorAll<HTMLElement>("[data-week]")];
+    // Never fewer than two weeks: one very busy day shouldn't hide the rest of the month.
+    if (rows.length <= 2) return;
+    // A day is cut off when its content is taller than its week's row.
+    const cut = rows.some((r) => [...r.children].some((day) => (day as HTMLElement).scrollHeight > r.clientHeight + 1));
+    if (cut) setFit({ data, portrait: screenIsPortrait, epoch: fitEpoch, weeks: rows.length - 1 });
+  });
+
   if (!data || !clock) {
     return (
       <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-black text-center text-stone-400">
@@ -350,7 +389,16 @@ export function HubScreen({ token }: { token: string | null }) {
     );
   }
 
-  const s = data.settings;
+  // XL calendar text can't fit seven days across a tall TV, so there it shows the Big print list instead
+  // of the month grid. A wide TV has the room, so it keeps the month grid.
+  const tall = data.settings.layout === "portrait" || (data.settings.layout === "auto" && screenIsPortrait);
+  const s =
+    data.settings.calendarTextSize === "xl" && data.settings.style === "classic" && tall
+      ? { ...data.settings, style: "agenda" as const }
+      : data.settings;
+  // Month grid text: each size is about 29% bigger than the one before (Small is the original).
+  const textScale = TEXT_SCALE[s.calendarTextSize ?? "small"] ?? 1;
+  const roomy = textScale <= 1.29;
   const epoch = clock.now.getTime();
   // Cam and door tiles sit in the bottom corner on the opposite side to the swapped panel.
   const tilesSide: "left" | "right" = sidesSwapped(epoch, s.swapHours) ? "left" : "right";
@@ -553,6 +601,7 @@ export function HubScreen({ token }: { token: string | null }) {
       const weeks: HubDay[][] = [];
       const monthDays = data.month?.days ?? [];
       for (let i = 0; i < monthDays.length; i += 7) weeks.push(monthDays.slice(i, i + 7));
+      if (fitWeeks) weeks.splice(fitWeeks);
       const checklist = [
         ...(s.showShopping ? data.shopping.map((t) => ({ key: t.id, text: t.title, done: false, warn: false })) : []),
         ...(s.showTodos ? data.todos.map((t) => ({ key: t.id, text: t.title, done: false, warn: t.overdue })) : []),
@@ -756,12 +805,16 @@ export function HubScreen({ token }: { token: string | null }) {
 
       // Month grid floating over a full-screen photo. Solid translucent panels, no blur: cheap on an older Pi.
       const todayKey = monthDays.find((d) => d.isToday)?.date;
+      // Today's colour (Settings, TV hub): the weekday name, the date circle and an outline round the whole day.
+      const today = /^#[0-9a-fA-F]{6}$/.test(s.todayColor ?? "") ? s.todayColor! : "#f59e0b";
+      const todayInk = inkOn(today);
       return (
         <div
           className="fixed inset-0 z-[1000] cursor-none overflow-hidden bg-black text-stone-100 select-none"
           // Sizes are in --u: 1vw on a tall screen; on a wide one, a share of the height, so the same
           // grid fits a TV the other way up.
-          style={{ "--u": portrait ? "1vw" : "0.85vh" } as React.CSSProperties}
+          // --ub keeps the base size; the calendar panel scales --u by the chosen text size.
+          style={{ "--u": portrait ? "1vw" : "0.85vh", "--ub": portrait ? "1vw" : "0.85vh" } as React.CSSProperties}
         >
           {hasPhotos ? <Slideshow photos={data.photos} seconds={s.photoSeconds} fit={s.photoFit} photoUrl={photoUrl} /> : null}
           {/* Darker shade over the photo so the clock and calendar read easily from across the room. */}
@@ -802,29 +855,37 @@ export function HubScreen({ token }: { token: string | null }) {
             </div>
 
             {s.showCalendar ? (
-              <div className="mx-[calc(2.5*var(--u))] mb-[calc(2.5*var(--u))] flex min-h-0 flex-1 flex-col overflow-hidden rounded-[calc(2*var(--u))] bg-[#0c0b0a]/80">
+              <div
+                className="mx-[calc(2.5*var(--ub))] mb-[calc(2.5*var(--ub))] flex min-h-0 flex-1 flex-col overflow-hidden rounded-[calc(2*var(--ub))] bg-[#0c0b0a]/80"
+                ref={monthBox}
+                style={{ "--u": `calc(var(--ub) * ${textScale})` } as React.CSSProperties}
+              >
                 <div className="grid shrink-0 grid-cols-7 border-b border-white/10 px-[calc(1*var(--u))] py-[calc(1.2*var(--u))] text-center text-[length:calc(1.9*var(--u))] font-medium uppercase tracking-[0.18em] text-stone-400">
                   {WEEKDAYS.map((d, i) => (
-                    <span key={d} className={weeks[0]?.[i]?.date === todayKey ? "text-amber-400" : ""}>
+                    <span key={d} style={weeks[0]?.[i]?.date === todayKey ? { color: today } : undefined}>
                       {d}
                     </span>
                   ))}
                 </div>
                 {weeks.map((week, wi) => (
-                  <div key={week[0]!.date} className={`grid min-h-0 flex-1 grid-cols-7 px-[calc(1*var(--u))] ${wi > 0 ? "border-t border-white/10" : ""}`}>
+                  <div key={week[0]!.date} data-week className={`grid min-h-0 flex-1 grid-cols-7 px-[calc(1*var(--u))] ${wi > 0 ? "border-t border-white/10" : ""}`}>
                     {week.map((d, di) => {
                       const showMonth = (wi === 0 && di === 0) || d.dayOfMonth === 1;
                       const f = forecast(d.date);
                       return (
                         <div
                           key={d.date}
-                          className={`min-w-0 overflow-hidden px-[calc(0.6*var(--u))] pt-[calc(1*var(--u))] ${d.isPast ? "opacity-40" : ""} ${di > 0 ? "border-l border-white/5" : ""} ${
-                            d.isToday ? "rounded-[calc(1*var(--u))] bg-white/[0.06]" : ""
+                          className={`min-w-0 overflow-hidden px-[calc(0.6*var(--ub))] pt-[calc(1*var(--u))] ${d.isPast ? "opacity-40" : ""} ${di > 0 ? "border-l border-white/5" : ""} ${
+                            d.isToday ? "rounded-[calc(1*var(--u))]" : ""
                           }`}
+                          style={d.isToday ? { boxShadow: `inset 0 0 0 calc(0.35 * var(--u)) ${today}`, background: `${today}26` } : undefined}
                         >
                           <div className="mb-[calc(0.8*var(--u))] flex flex-wrap items-center justify-between gap-[calc(0.4*var(--u))]">
                             {d.isToday ? (
-                              <span className="inline-flex h-[calc(3.6*var(--u))] min-w-[calc(3.6*var(--u))] items-center justify-center rounded-full bg-amber-500 px-[calc(0.5*var(--u))] text-[length:calc(2.2*var(--u))] font-semibold text-stone-950">
+                              <span
+                                className="inline-flex h-[calc(3.6*var(--u))] min-w-[calc(3.6*var(--u))] items-center justify-center rounded-full px-[calc(0.5*var(--u))] text-[length:calc(2.2*var(--u))] font-semibold"
+                                style={{ background: today, color: todayInk }}
+                              >
                                 {d.dayOfMonth}
                               </span>
                             ) : (
@@ -833,7 +894,11 @@ export function HubScreen({ token }: { token: string | null }) {
                               </span>
                             )}
                             {f && !d.isPast ? (
-                              <span className="ml-auto shrink-0 text-right leading-none">
+                              <span
+                                className="ml-auto shrink-0 text-right leading-none"
+                                // The weather grows only up to the Medium size, so it still fits the narrow day.
+                                style={textScale > 1.29 ? ({ "--u": "calc(var(--ub) * 1.29)" } as React.CSSProperties) : undefined}
+                              >
                                 <span className="block text-[length:calc(3.6*var(--u))]">{f.icon}</span>
                                 <span className="block whitespace-nowrap text-[length:calc(2.3*var(--u))] text-stone-200">
                                   {f.highF}°<span className="text-stone-400">/{f.lowF}°</span>
@@ -844,8 +909,13 @@ export function HubScreen({ token }: { token: string | null }) {
                           <DayExtras d={d} />
                           <ul className="space-y-[calc(0.8*var(--u))]">
                             {d.events.map((ev) => (
-                              <li key={ev.id} className="flex min-w-0 gap-[calc(0.6*var(--u))] text-[length:calc(1.75*var(--u))] leading-[1.25]">
-                                <span className="mt-[calc(0.55*var(--u))] h-[calc(1*var(--u))] w-[calc(1*var(--u))] shrink-0 rounded-full" style={{ background: ev.color }} />
+                              <li
+                                key={ev.id}
+                                className={`flex min-w-0 text-[length:calc(1.75*var(--u))] leading-[1.25] ${roomy ? "gap-[calc(0.6*var(--u))]" : "border-l-[calc(0.45*var(--ub))] pl-[calc(0.6*var(--ub))]"}`}
+                                style={roomy ? undefined : { borderColor: ev.color }}
+                              >
+                                {/* Big text: a coloured edge instead of a dot leaves room for whole words. */}
+                                {roomy ? <span className="mt-[calc(0.55*var(--u))] h-[calc(1*var(--u))] w-[calc(1*var(--u))] shrink-0 rounded-full" style={{ background: ev.color }} /> : null}
                                 <span className="min-w-0 break-words">
                                   {ev.shortTime ? <span className="text-stone-400">{ev.shortTime} </span> : null}
                                   {ev.title}
