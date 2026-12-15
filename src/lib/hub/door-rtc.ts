@@ -41,23 +41,44 @@ function firstMid(sdp: string): string | null {
 }
 
 /**
- * Google's answer lists UDP, TCP and "ssltcp" addresses. ssltcp is Chrome's own kind, and Firefox
- * fails the whole connection without pairing anything when it meets Google's TCP and ssltcp
- * addresses. Keep the kinds the browser can use: UDP everywhere, plus plain TCP outside Firefox.
+ * Clean up Google's answer so every browser can use it:
+ * - Google writes its addresses as "a=candidate: 1 udp …", with the first field (the foundation)
+ *   left empty. Chrome copes; Firefox silently throws every such address away, so it never pairs
+ *   with Google and the view fails after 5 seconds. Each address gets a foundation of its own.
+ * - "ssltcp" addresses are Chrome's own kind; other browsers can't use them.
+ * - The video section repeats the same codec lines several times; repeats are dropped.
  */
-export function usableAnswer(answerSdp: string, firefox: boolean): { sdp: string; dropped: string[] } {
+export function usableAnswer(answerSdp: string): { sdp: string; dropped: string[] } {
   const dropped: string[] = [];
-  const sdp = answerSdp.replace(/^a=candidate:.*(?:\r?\n|$)/gm, (line) => {
-    const p = line.trim().split(" ");
-    const proto = (p[2] ?? "").toLowerCase();
-    if (proto === "udp" || (proto === "tcp" && !firefox)) return line;
-    dropped.push(`${proto} ${p[4] ?? "?"}:${p[5] ?? "?"}`);
-    return "";
-  });
-  return { sdp, dropped };
+  const nl = answerSdp.includes("\r\n") ? "\r\n" : "\n";
+  let foundation = 0;
+  const out: string[] = [];
+  let seen = new Set<string>();
+  for (const raw of answerSdp.split(/\r?\n/)) {
+    let line = raw;
+    if (line.startsWith("m=")) {
+      seen = new Set();
+      const parts = line.split(" ");
+      line = [...parts.slice(0, 3), ...new Set(parts.slice(3))].join(" ");
+    } else if (line.startsWith("a=candidate:")) {
+      const fields = line.slice("a=candidate:".length).trim().split(/\s+/);
+      // A full candidate is: foundation, component, protocol, priority, address, port, "typ", type.
+      // Google's lack the foundation, so "typ" comes one field early.
+      if (fields[6] !== "typ" && fields[5] === "typ") fields.unshift(`g${++foundation}`);
+      const proto = (fields[2] ?? "").toLowerCase();
+      if (proto !== "udp" && proto !== "tcp") {
+        dropped.push(`${proto} ${fields[4] ?? "?"}:${fields[5] ?? "?"}`);
+        continue;
+      }
+      line = `a=candidate:${fields.join(" ")}`;
+    } else if (line.startsWith("a=") && !line.startsWith("a=ssrc") && seen.has(line)) {
+      continue;
+    }
+    if (line.startsWith("a=")) seen.add(line);
+    out.push(line);
+  }
+  return { sdp: out.join(nl), dropped };
 }
-
-export const isFirefox = () => typeof navigator !== "undefined" && /firefox\//i.test(navigator.userAgent);
 
 /**
  * Apply Google's answer (only the addresses this browser can use), then hand the browser each of
@@ -65,7 +86,7 @@ export const isFirefox = () => typeof navigator !== "undefined" && /firefox\//i.
  * Returns what happened to each address.
  */
 export async function applyDoorAnswer(conn: RTCPeerConnection, answerSdp: string): Promise<string[]> {
-  const { sdp, dropped } = usableAnswer(answerSdp, isFirefox());
+  const { sdp, dropped } = usableAnswer(answerSdp);
   await conn.setRemoteDescription({ type: "answer", sdp });
   const mid = firstMid(sdp) ?? conn.getTransceivers()[0]?.mid ?? "0";
   const results: string[] = [];
