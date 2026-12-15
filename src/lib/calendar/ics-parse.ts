@@ -17,6 +17,15 @@ function isAllDayEvent(start: Date, end: Date): boolean {
   return start.getHours() === 0 && start.getMinutes() === 0 && durationMs >= 86_399_000;
 }
 
+type IcalOverride = {
+  start?: Date;
+  end?: Date;
+  recurrenceid?: Date;
+  summary?: unknown;
+  location?: unknown;
+  status?: string;
+};
+
 type IcalEvent = {
   start?: Date;
   end?: Date;
@@ -26,46 +35,66 @@ type IcalEvent = {
   type?: string;
   datetype?: string;
   exdate?: Record<string, Date | undefined>;
-  recurrences?: Record<string, Date>;
+  /** One changed occurrence of a repeating event, keyed by the date it replaces. These are events, not dates. */
+  recurrences?: Record<string, IcalOverride | undefined>;
   rrule?: { between: (after: Date, before: Date, inc?: boolean) => Date[] };
 };
 
-function collectOccurrences(
-  event: IcalEvent,
-  windowStart: Date,
-  windowEnd: Date,
-): { start: Date; end: Date }[] {
-  const out: { start: Date; end: Date }[] = [];
-  const push = (start: Date, end: Date) => {
-    if (end <= windowStart || start >= windowEnd) return;
-    out.push({ start, end });
+type Occurrence = { start: Date; end: Date; title?: string; location?: string | null };
+
+const isDate = (d: unknown): d is Date => d instanceof Date && !Number.isNaN(d.getTime());
+
+/** node-ical gives text either as a string or as { val, params }. */
+function textOf(v: unknown): string | undefined {
+  if (typeof v === "string") return v;
+  if (v && typeof v === "object" && "val" in v) return String((v as { val: unknown }).val);
+  return undefined;
+}
+
+function collectOccurrences(event: IcalEvent, windowStart: Date, windowEnd: Date): Occurrence[] {
+  const out: Occurrence[] = [];
+  const push = (occ: Occurrence) => {
+    if (occ.end <= windowStart || occ.start >= windowEnd) return;
+    out.push(occ);
   };
 
-  const baseStart = event.start as Date;
-  const baseEnd = (event.end as Date | undefined) ?? new Date(baseStart.getTime() + 3_600_000);
+  // An event with no usable start cannot be placed on a day; skip it instead of failing the whole calendar.
+  if (!isDate(event.start)) return out;
+  const baseStart = event.start;
+  const baseEnd = isDate(event.end) && event.end > baseStart ? event.end : new Date(baseStart.getTime() + 3_600_000);
   const duration = baseEnd.getTime() - baseStart.getTime();
 
   // Dates the calendar skipped ("this one doesn't repeat"). rrule does not apply these itself.
   const skipped = new Set<number>();
   for (const d of Object.values(event.exdate ?? {})) {
-    if (d instanceof Date) skipped.add(d.getTime());
+    if (isDate(d)) skipped.add(d.getTime());
+  }
+
+  // Occurrences that were moved or renamed. node-ical lists each one under two keys, so dedupe by the date it replaces.
+  const overrides = new Map<number, IcalOverride>();
+  for (const ov of Object.values(event.recurrences ?? {})) {
+    if (!ov) continue;
+    const replaces = isDate(ov.recurrenceid) ? ov.recurrenceid : isDate(ov.start) ? ov.start : null;
+    if (replaces) overrides.set(replaces.getTime(), ov);
   }
 
   if (event.rrule) {
-    const dates = event.rrule.between(windowStart, windowEnd, true) as Date[];
+    const dates = event.rrule.between(windowStart, windowEnd, true) as unknown[];
     for (const start of dates) {
-      if (skipped.has(start.getTime())) continue;
-      push(start, new Date(start.getTime() + duration));
+      if (!isDate(start)) continue;
+      if (skipped.has(start.getTime()) || overrides.has(start.getTime())) continue;
+      push({ start, end: new Date(start.getTime() + duration) });
     }
-  } else {
-    push(baseStart, baseEnd);
+  } else if (!overrides.has(baseStart.getTime())) {
+    push({ start: baseStart, end: baseEnd });
   }
 
-  const recurrences = event.recurrences;
-  if (recurrences) {
-    for (const start of Object.values(recurrences)) {
-      push(start, new Date(start.getTime() + duration));
-    }
+  for (const ov of overrides.values()) {
+    if (String(ov.status ?? "").toUpperCase() === "CANCELLED") continue;
+    if (!isDate(ov.start)) continue;
+    const end = isDate(ov.end) && ov.end > ov.start ? ov.end : new Date(ov.start.getTime() + duration);
+    const location = textOf(ov.location);
+    push({ start: ov.start, end, title: textOf(ov.summary), location: location ?? undefined });
   }
 
   return out;
@@ -87,8 +116,9 @@ export function parseIcsEventsInWindow(
   for (const comp of Object.values(parsed)) {
     if (!comp || comp.type !== "VEVENT") continue;
     const uid = String(comp.uid ?? comp.summary ?? cryptoRandom());
-    const title = String(comp.summary ?? "(Event)");
-    const location = comp.location ? String(comp.location) : null;
+    const title = textOf(comp.summary) ?? "(Event)";
+    const loc = textOf(comp.location);
+    const location = loc ? loc : null;
     const occurrences = collectOccurrences(comp as IcalEvent, windowStart, windowEnd);
     for (const occ of occurrences) {
       const allDay = (comp as IcalEvent).datetype === "date" || isAllDayEvent(occ.start, occ.end);
@@ -111,8 +141,8 @@ export function parseIcsEventsInWindow(
       results.push({
         uid: `${uid}#${occ.start.toISOString()}`,
         baseUid: uid,
-        title,
-        location,
+        title: occ.title ?? title,
+        location: occ.location ?? location,
         startAt,
         endAt,
         allDay,

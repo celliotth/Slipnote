@@ -218,6 +218,10 @@ export default function TodayPage() {
           <p className="text-xs text-stone-500">
             ICS / iCal URL (iCloud, Outlook published calendar, etc.)
           </p>
+          <p className="text-xs text-stone-500">
+            Google Calendar: open Settings on a computer, pick the calendar, Integrate calendar, and copy
+            &quot;Secret address in iCal format&quot;. webcal:// links work too.
+          </p>
           <input
             className="w-full rounded-lg border border-stone-700 bg-stone-900 px-3 py-2 text-sm"
             placeholder="Label"

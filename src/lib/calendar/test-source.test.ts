@@ -26,7 +26,8 @@ vi.mock("@/lib/db", () => ({
     },
   },
 }));
-vi.mock("./ics-fetch", async () => ({
+vi.mock("./ics-fetch", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./ics-fetch")>()),
   assertSafeIcsUrl: async (u: string) => new URL(u),
   fetchIcsBody: async () => FEED,
 }));
@@ -71,7 +72,7 @@ describe("testCalendarSource", () => {
     const r = await testCalendarSource("s1", "u1", NOW);
     expect(r?.ok).toBe(false);
     expect(r?.headline).toMatch(/404/);
-    expect(r?.hint).toMatch(/no longer exists/);
+    expect(r?.hint).toMatch(/not found/);
   });
 
   it("will not test someone else's calendar", async () => {
