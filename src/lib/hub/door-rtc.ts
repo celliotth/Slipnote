@@ -41,15 +41,35 @@ function firstMid(sdp: string): string | null {
 }
 
 /**
- * Apply Google's answer, then hand the browser each of Google's addresses again by hand. Some
- * browsers (Firefox seen) take the answer but form no address pairs from it, and the view then
- * fails after a few seconds. Adding an address twice is harmless. Returns what happened to each.
+ * Google's answer lists UDP, TCP and "ssltcp" addresses. ssltcp is Chrome's own kind, and Firefox
+ * fails the whole connection without pairing anything when it meets Google's TCP and ssltcp
+ * addresses. Keep the kinds the browser can use: UDP everywhere, plus plain TCP outside Firefox.
+ */
+export function usableAnswer(answerSdp: string, firefox: boolean): { sdp: string; dropped: string[] } {
+  const dropped: string[] = [];
+  const sdp = answerSdp.replace(/^a=candidate:.*(?:\r?\n|$)/gm, (line) => {
+    const p = line.trim().split(" ");
+    const proto = (p[2] ?? "").toLowerCase();
+    if (proto === "udp" || (proto === "tcp" && !firefox)) return line;
+    dropped.push(`${proto} ${p[4] ?? "?"}:${p[5] ?? "?"}`);
+    return "";
+  });
+  return { sdp, dropped };
+}
+
+export const isFirefox = () => typeof navigator !== "undefined" && /firefox\//i.test(navigator.userAgent);
+
+/**
+ * Apply Google's answer (only the addresses this browser can use), then hand the browser each of
+ * them again by hand, in case it skipped them in the answer. Adding one twice is harmless.
+ * Returns what happened to each address.
  */
 export async function applyDoorAnswer(conn: RTCPeerConnection, answerSdp: string): Promise<string[]> {
-  await conn.setRemoteDescription({ type: "answer", sdp: answerSdp });
-  const mid = firstMid(answerSdp) ?? conn.getTransceivers()[0]?.mid ?? "0";
+  const { sdp, dropped } = usableAnswer(answerSdp, isFirefox());
+  await conn.setRemoteDescription({ type: "answer", sdp });
+  const mid = firstMid(sdp) ?? conn.getTransceivers()[0]?.mid ?? "0";
   const results: string[] = [];
-  for (const line of answerSdp.match(/^a=candidate:.*$/gm) ?? []) {
+  for (const line of sdp.match(/^a=candidate:.*$/gm) ?? []) {
     const candidate = line.slice(2).trim();
     const p = candidate.split(" ");
     const label = `${(p[2] ?? "?").toLowerCase()} ${p[4] ?? "?"}:${p[5] ?? "?"}`;
@@ -60,7 +80,7 @@ export async function applyDoorAnswer(conn: RTCPeerConnection, answerSdp: string
       results.push(`${label} refused (${e instanceof Error ? e.message : String(e)})`);
     }
   }
-  return results;
+  return [...results, ...dropped.map((d) => `${d} left out`)];
 }
 
 /** "udp srflx 203.0.113.7:51000" style summaries of the a=candidate lines in an SDP. */
