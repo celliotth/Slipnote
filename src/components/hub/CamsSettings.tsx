@@ -57,7 +57,7 @@ export function CamsSettings({ s, locked, save }: { s: HubSettingsWire; locked: 
   return (
     <FoldCard title="Live cam and front door">
       <p className="mt-1 text-xs text-[var(--muted)]">
-        A bird feeder, wildlife or zoo cam in a corner of the TV. It plays in YouTube&rsquo;s own player, with the sound off. Streams sometimes go
+        A bird feeder, wildlife or zoo cam along the bottom of the TV. It plays in YouTube&rsquo;s own player, with the sound off. Streams sometimes go
         off the air; use <b>Test</b> to check one.
       </p>
       <label className="mt-3 flex items-center justify-between gap-4 text-sm">
@@ -141,7 +141,7 @@ export function CamsSettings({ s, locked, save }: { s: HubSettingsWire; locked: 
         </div>
       ) : null}
       <label className="mt-3 flex items-center justify-between gap-4 text-sm">
-        <span>Size of the corner window</span>
+        <span>Size of the cam and door windows</span>
         <select
           className={select}
           disabled={locked}
@@ -154,8 +154,9 @@ export function CamsSettings({ s, locked, save }: { s: HubSettingsWire; locked: 
         </select>
       </label>
       <p className="mt-2 text-xs text-[var(--muted)]">
-        The corner shows one window at a time: the cam, or the front door once it&rsquo;s set up (choose below). On a Raspberry Pi 2 or 3, keep it
-        small.
+        The cam, the front door and the guest Wi-Fi QR sit side by side along the bottom, whichever are turned on, and the row moves between
+        left, middle and right every 5 minutes so it can&rsquo;t burn in. Each screen can pick its own under Screens. On a Raspberry Pi 2 or 3,
+        keep it small.
       </p>
 
       <h2 className="mt-6 font-medium">Front door (Nest doorbell)</h2>
@@ -186,15 +187,15 @@ export function CamsSettings({ s, locked, save }: { s: HubSettingsWire; locked: 
           <Check label="Show the doorbell on the TV" checked={s.doorbellEnabled} disabled={locked} onChange={(v) => void save({ doorbellEnabled: v })} />
           {nest.liveVideo ? (
             <label className="mt-3 flex items-center justify-between gap-4 text-sm">
-              <span>The corner of the TV shows</span>
+              <span>Front door view</span>
               <select
                 className={select}
                 disabled={locked || !s.doorbellEnabled}
                 value={s.doorbellAlwaysOn ? "door" : "cam"}
                 onChange={(e) => void save({ doorbellAlwaysOn: e.target.value === "door" })}
               >
-                <option value="door">The front door (peephole)</option>
-                <option value="cam">The live cam (door pops up when needed)</option>
+                <option value="door">Always on, next to the cam (peephole)</option>
+                <option value="cam">Only pops up when someone&rsquo;s there</option>
               </select>
             </label>
           ) : null}

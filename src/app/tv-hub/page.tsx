@@ -6,6 +6,7 @@ import { ColorPicker } from "@/components/hub/ColorPicker";
 import { ConnectScreen } from "@/components/hub/ConnectScreen";
 import { CamsSettings } from "@/components/hub/CamsSettings";
 import { FoldCard } from "@/components/hub/FoldCard";
+import { GoogleCalendarPicker } from "@/components/hub/GoogleCalendarPicker";
 import { PresenceSettings } from "@/components/hub/PresenceSettings";
 import { ScreenSettings } from "@/components/hub/ScreenSettings";
 import { HUB_PALETTE } from "@/lib/hub/screen-care";
@@ -121,6 +122,11 @@ export default function TvHubPage() {
   // Bumped after each change so the preview below reloads and shows it.
   const [previewKey, setPreviewKey] = useState(0);
   const wide = useWide();
+
+  const reloadCalendars = useCallback(async () => {
+    setCalendars((await clientApi.calendarSources().catch(() => ({ sources: [] }))).sources);
+    setPreviewKey((k) => k + 1);
+  }, []);
 
   const load = useCallback(async () => {
     const me = await clientApi.me();
@@ -259,18 +265,32 @@ export default function TvHubPage() {
 
       <div className={`flex flex-col xl:col-start-2 xl:row-start-2 ${portrait ? "min-[1600px]:grid min-[1600px]:grid-cols-2 min-[1600px]:items-start min-[1600px]:gap-x-6" : ""}`}>
       <div className={`contents ${portrait ? "min-[1600px]:block" : ""}`}>
-      <FoldCard title="Calendar colours">
+      <FoldCard title="Calendars">
         <p className="mt-1 text-xs text-[var(--muted)]">
-          Tap a dot to pick any colour. These are the calendars you connected; add more on the{" "}
-          <Link href="/today" className="underline">
-            Today
-          </Link>{" "}
-          page.
+          Tap a dot to pick any colour, choose which ones show on the TV, and add more from your Google accounts.
         </p>
+        <div className="mt-2 flex items-center justify-between gap-4 border-b border-[var(--line)] py-2 text-sm">
+          <span className="flex items-center gap-3">
+            {!locked ? (
+              <ColorPicker label="today" value={s.todayColor} fallback="#f59e0b" onChange={(todayColor) => void save({ todayColor })} />
+            ) : (
+              <span className="block h-6 w-6 rounded-full border-2 border-white/30" style={{ background: s.todayColor || "#f59e0b" }} aria-hidden />
+            )}
+            <span>
+              <span className="block text-[15px]">Today&rsquo;s colour</span>
+              <span className="block text-xs text-[var(--muted)]">Outlines today&rsquo;s box on the month grid, with its name and date</span>
+            </span>
+          </span>
+          {!locked && s.todayColor ? (
+            <button type="button" className="shrink-0 text-xs text-[var(--muted)] underline-offset-2 hover:underline" onClick={() => void save({ todayColor: "" })}>
+              Reset
+            </button>
+          ) : null}
+        </div>
         {calendars.length ? (
           <ul className="mt-2 divide-y divide-[var(--line)] text-sm">
             {calendars.map((c) => (
-              <li key={c.id} className="flex items-center gap-3 py-2">
+              <li key={c.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
                 <ColorPicker
                   label={c.label}
                   value={c.color ?? ""}
@@ -307,15 +327,48 @@ export default function TvHubPage() {
                   <option value="school">School calendar</option>
                   <option value="lunch">Lunch menu</option>
                 </select>
-                <span className="shrink-0 text-xs text-[var(--muted)]">
-                  {c.visibility === "PRIVATE" ? "Private, not on TV" : (c.showOnHub ?? true) ? "On TV" : "Not on TV"}
-                </span>
+                {c.visibility === "PRIVATE" ? (
+                  <span className="shrink-0 text-xs text-[var(--muted)]">Private, not on TV</span>
+                ) : (
+                  <button
+                    type="button"
+                    className={`shrink-0 rounded-lg border px-2 py-1 text-xs ${(c.showOnHub ?? true) ? "border-amber-500/60 text-amber-300" : "border-[var(--line)] text-[var(--muted)]"}`}
+                    aria-pressed={c.showOnHub ?? true}
+                    onClick={() => {
+                      const showOnHub = !(c.showOnHub ?? true);
+                      setCalendars((cur) => cur.map((x) => (x.id === c.id ? { ...x, showOnHub } : x)));
+                      clientApi
+                        .patchCalendarSource(c.id, { showOnHub })
+                        .then(() => {
+                          setMsg("Saved. The TV updates within a minute.");
+                          setPreviewKey((k) => k + 1);
+                        })
+                        .catch((err) => setMsg(err.message));
+                    }}
+                  >
+                    {(c.showOnHub ?? true) ? "On TV" : "Not on TV"}
+                  </button>
+                )}
+                {c.type === "GOOGLE" ? (
+                  <div className="basis-full pl-9">
+                    <GoogleCalendarPicker sourceId={c.id} onAdded={() => void reloadCalendars()} />
+                  </div>
+                ) : null}
               </li>
             ))}
           </ul>
         ) : (
-          <p className="mt-2 text-sm text-[var(--muted)]">No calendars yet. Connect one on the Today page.</p>
+          <p className="mt-2 text-sm text-[var(--muted)]">No calendars yet.</p>
         )}
+        <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-[var(--line)] pt-3 text-sm">
+          <a href="/api/calendar/google/connect" className="rounded-lg bg-amber-500 px-3 py-1.5 font-medium text-stone-950">
+            Connect a Google account
+          </a>
+          <Link href="/today" className="rounded-lg border border-[var(--line)] px-3 py-1.5 hover:bg-[var(--background)]">
+            Manage all calendars →
+          </Link>
+          <span className="basis-full text-xs text-[var(--muted)]">Manage all calendars is where you add iCal links, test a calendar or remove one.</span>
+        </div>
       </FoldCard>
       {isAdmin ? (
         <FoldCard title="Screens">
@@ -543,24 +596,6 @@ export default function TvHubPage() {
               <option value="xl">XL</option>
             </select>
           </label>
-          <div className="flex items-center justify-between gap-4 py-2">
-            <span className="flex items-center gap-3">
-              {!locked ? (
-                <ColorPicker label="today" value={s.todayColor} fallback="#f59e0b" onChange={(todayColor) => void save({ todayColor })} />
-              ) : (
-                <span className="block h-6 w-6 rounded-full border-2 border-white/30" style={{ background: s.todayColor || "#f59e0b" }} aria-hidden />
-              )}
-              <span>
-                <span className="block text-[15px]">Today&rsquo;s colour</span>
-                <span className="block text-xs text-[var(--muted)]">Outlines today&rsquo;s box on the month grid, with its name and date</span>
-              </span>
-            </span>
-            {!locked && s.todayColor ? (
-              <button type="button" className="shrink-0 text-xs text-[var(--muted)] underline-offset-2 hover:underline" onClick={() => void save({ todayColor: "" })}>
-                Reset
-              </button>
-            ) : null}
-          </div>
           <label className="flex items-center justify-between gap-4 py-2">
             <span className="text-[15px]">Days of calendar (wide screen)</span>
             <select className="rounded-lg border border-[var(--line)] bg-[var(--background)] px-2 py-1 text-sm" disabled={locked} value={s.calendarDays} onChange={(e) => save({ calendarDays: Number(e.target.value) })}>

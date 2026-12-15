@@ -176,11 +176,11 @@ export function ScreenSettings({ display, onSaved }: { display: HubDisplayWire; 
         <Row label="Live cam" k="cameraId" choices={[{ label: "None on this screen", value: OFF }]} o={o} set={setO} />
         <Row label="Doorbell" k="doorbellEnabled" choices={showHide} o={o} set={setO} />
         <Row
-          label="Corner window"
+          label="Front door view"
           k="doorbellAlwaysOn"
           choices={[
-            { label: "Front door", value: "true" },
-            { label: "Live cam", value: "false" },
+            { label: "Always on", value: "true" },
+            { label: "Only when someone's there", value: "false" },
           ]}
           o={o}
           set={setO}

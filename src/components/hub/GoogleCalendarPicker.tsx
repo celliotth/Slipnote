@@ -38,8 +38,8 @@ export function GoogleCalendarPicker({ sourceId, onAdded }: { sourceId: string; 
 
   if (!open) {
     return (
-      <button type="button" className="text-xs text-amber-400" onClick={() => void show()}>
-        More calendars from this account
+      <button type="button" className="rounded-md border border-amber-500/50 px-2 py-1 text-xs text-amber-300 hover:bg-amber-500/10" onClick={() => void show()}>
+        + More calendars from this account
       </button>
     );
   }

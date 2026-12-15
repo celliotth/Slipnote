@@ -9,6 +9,10 @@ export type ScreensaverStyle = "pile" | "photos" | "scenery";
 export type ScreensaverEffect = "pan" | "fade";
 
 const MOTION_KEY = "slipnote-hub-last-motion";
+/** How much one small grey pixel must change (0-255, after taking out overall brightness). */
+const PIXEL_CHANGE = 22;
+/** Share of the picture that must change, two frames running, to count as someone moving. */
+const WAKE_SHARE = 0.012;
 /** Fully Kiosk Browser's JavaScript interface (Fire tablets and other Android tablets). */
 type Fully = { bind?: (event: string, code: string) => void };
 
@@ -18,8 +22,14 @@ type Fully = { bind?: (event: string, code: string) => void };
  * Fully's own motion detection. Nothing is recorded or sent anywhere: the frames never leave the
  * browser. Returns whether a camera is working and when someone was last seen.
  */
-export function usePresence(enabled: boolean): { available: boolean | null; lastMotion: number } {
+export function usePresence(enabled: boolean): {
+  available: boolean | null;
+  lastMotion: number;
+  /** Only with ?motion=1 in the screen's address: which camera, and how much it sees moving. */
+  check: { camera: string; level: number; wakes: number } | null;
+} {
   const [available, setAvailable] = useState<boolean | null>(null);
+  const [check, setCheck] = useState<{ camera: string; level: number; wakes: number } | null>(null);
   // Kept across the 15-minute reloads, so a reload doesn't wake the screen up.
   // 0 until the page is running in the browser (the page is prerendered, where there's no clock).
   const [lastMotion, setLastMotion] = useState(0);
@@ -41,15 +51,22 @@ export function usePresence(enabled: boolean): { available: boolean | null; last
     let stream: MediaStream | null = null;
     let timer: ReturnType<typeof setInterval> | undefined;
 
-    const seen = () => {
+    const seen = (force = false) => {
       const now = Date.now();
       window.sessionStorage.setItem(MOTION_KEY, String(now));
       // Redraw at most every 20 seconds while someone moves about; the idle wait is minutes.
-      if (now - shown.current > 20_000) {
+      if (force || now - shown.current > 20_000) {
         shown.current = now;
         setLastMotion(now);
       }
     };
+
+    // A touch, click or key always wakes the screen, camera or not (tablets, touch screens).
+    const touched = () => seen(true);
+    const wakeEvents = ["pointerdown", "touchstart", "keydown", "wheel"] as const;
+    wakeEvents.forEach((e) => window.addEventListener(e, touched, { passive: true }));
+    const unTouch = () => wakeEvents.forEach((e) => window.removeEventListener(e, touched));
+    const showCheck = new URLSearchParams(window.location.search).get("motion") === "1";
 
     const fully = (window as unknown as { fully?: Fully }).fully;
     if (fully?.bind) {
@@ -64,17 +81,30 @@ export function usePresence(enabled: boolean): { available: boolean | null; last
       fully.bind("onMotion", "window.__slipnoteMotion && window.__slipnoteMotion();");
       return () => {
         stopped = true;
+        unTouch();
         (window as unknown as { __slipnoteMotion?: () => void }).__slipnoteMotion = undefined;
       };
     }
 
     if (!navigator.mediaDevices?.getUserMedia) {
-      const t = setTimeout(() => setAvailable(false), 0);
-      return () => clearTimeout(t);
+      // Camera use needs a secure page (https, or localhost) and a browser that allows it.
+      const t = setTimeout(() => {
+        setAvailable(false);
+        if (showCheck) setCheck({ camera: "No camera access here (the page must be https or localhost)", level: 0, wakes: WAKE_SHARE * 100 });
+      }, 0);
+      return () => {
+        clearTimeout(t);
+        unTouch();
+      };
     }
     const video = document.createElement("video");
     video.muted = true;
     video.playsInline = true;
+    // Kept in the page (invisible): some browsers, Edge and Chrome on Windows among them, stop
+    // updating a video that isn't in the page, so the frames never change and no one is "seen".
+    video.setAttribute("aria-hidden", "true");
+    Object.assign(video.style, { position: "fixed", left: "0", top: "0", width: "2px", height: "2px", opacity: "0", pointerEvents: "none" });
+    document.body.appendChild(video);
     const canvas = document.createElement("canvas");
     const W = 64;
     const H = 48;
@@ -86,7 +116,8 @@ export function usePresence(enabled: boolean): { available: boolean | null; last
     let streak = 0;
 
     navigator.mediaDevices
-      .getUserMedia({ video: { width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 5 } }, audio: false })
+      // The front camera, where there is a choice (a Surface or other tablet also has a back one).
+      .getUserMedia({ video: { facingMode: { ideal: "user" }, width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 5 } }, audio: false })
       .then((s) => {
         if (stopped) {
           s.getTracks().forEach((t) => t.stop());
@@ -96,6 +127,7 @@ export function usePresence(enabled: boolean): { available: boolean | null; last
         video.srcObject = s;
         void video.play().catch(() => undefined);
         setAvailable(true);
+        const camera = s.getVideoTracks()[0]?.label || "Camera";
         timer = setInterval(() => {
           if (!g || video.readyState < 2) return;
           g.drawImage(video, 0, 0, W, H);
@@ -112,28 +144,33 @@ export function usePresence(enabled: boolean): { available: boolean | null; last
           let changed = 0;
           if (prev) {
             for (let i = 0; i < W * H; i++) {
-              if (Math.abs(grey[i]! - mean - (prev[i]! - prevMean)) > 28) changed++;
+              if (Math.abs(grey[i]! - mean - (prev[i]! - prevMean)) > PIXEL_CHANGE) changed++;
             }
           }
           prev = grey;
           prevMean = mean;
           // Two changed frames in a row, so camera noise or a flicker doesn't count.
-          streak = changed > W * H * 0.015 ? streak + 1 : 0;
+          streak = changed > W * H * WAKE_SHARE ? streak + 1 : 0;
           if (streak >= 2) seen();
+          if (showCheck) setCheck({ camera, level: Math.round((changed / (W * H)) * 1000) / 10, wakes: WAKE_SHARE * 100 });
         }, 400);
       })
-      .catch(() => {
-        if (!stopped) setAvailable(false);
+      .catch((e: unknown) => {
+        if (stopped) return;
+        setAvailable(false);
+        if (showCheck) setCheck({ camera: `Camera blocked: ${e instanceof Error ? e.message : String(e)}`, level: 0, wakes: WAKE_SHARE * 100 });
       });
 
     return () => {
       stopped = true;
+      unTouch();
       clearInterval(timer);
       stream?.getTracks().forEach((t) => t.stop());
+      video.remove();
     };
   }, [enabled]);
 
-  return { available: enabled ? available : null, lastMotion };
+  return { available: enabled ? available : null, lastMotion, check: enabled ? check : null };
 }
 
 interface Card {

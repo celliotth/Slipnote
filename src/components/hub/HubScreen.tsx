@@ -9,10 +9,11 @@ import {
   layoutDrift,
   DRIFT_SCALE,
   sidesSwapped,
+  rowSpot,
   wifiSpot,
 } from "@/lib/hub/screen-care";
 import { forgetSavedScreen } from "@/lib/hub/saved-screen";
-import { CameraLayer, tileWidthVmin, type HubCamera, type HubDoorbell, type TileSize } from "./CameraLayer";
+import { CameraLayer, rowTileWidth, tileWidthVmin, type HubCamera, type HubDoorbell, type TileSize } from "./CameraLayer";
 import { Slideshow } from "./Slideshow";
 import { Screensaver, usePresence, type ScreensaverEffect, type ScreensaverStyle } from "./Screensaver";
 
@@ -217,6 +218,16 @@ const WIFI_SPOTS = {
   middle: ["top-[17%] left-[3%]", "top-[27%] right-[3%]", "top-[27%] left-[3%]", "top-[17%] right-[3%]"],
 };
 
+function WifiBadge({ wifi }: { wifi: { ssid: string; svg: string } }) {
+  return (
+    <div className="shrink-0 rounded-[1.2vmin] bg-white/90 p-[0.8vmin] text-center text-stone-900 shadow-lg" style={{ width: "min(13vw, 13vh)" }}>
+      <div className="[&>svg]:block [&>svg]:h-auto [&>svg]:w-full" dangerouslySetInnerHTML={{ __html: wifi.svg }} />
+      <p className="mt-[0.4vmin] truncate text-[1.3vmin] font-semibold leading-tight">Guest Wi-Fi</p>
+      <p className="truncate text-[1.1vmin] leading-tight text-stone-600">{wifi.ssid}</p>
+    </div>
+  );
+}
+
 function WifiCard({
   wifi,
   epoch,
@@ -232,13 +243,8 @@ function WifiCard({
   const clear = avoid ? WIFI_SPOTS[place].filter((spot) => !spot.includes(`${avoid}-[`)) : [];
   const spots = clear.length ? clear : WIFI_SPOTS[place];
   return (
-    <div
-      className={`absolute z-20 rounded-[1.2vmin] bg-white/90 p-[0.8vmin] text-center text-stone-900 shadow-lg ${spots[wifiSpot(epoch, spots.length)]}`}
-      style={{ width: "min(13vw, 13vh)" }}
-    >
-      <div className="[&>svg]:block [&>svg]:h-auto [&>svg]:w-full" dangerouslySetInnerHTML={{ __html: wifi.svg }} />
-      <p className="mt-[0.4vmin] truncate text-[1.3vmin] font-semibold leading-tight">Guest Wi-Fi</p>
-      <p className="truncate text-[1.1vmin] leading-tight text-stone-600">{wifi.ssid}</p>
+    <div className={`absolute z-20 ${spots[wifiSpot(epoch, spots.length)]}`}>
+      <WifiBadge wifi={wifi} />
     </div>
   );
 }
@@ -400,7 +406,7 @@ export function HubScreen({ token }: { token: string | null }) {
   const textScale = TEXT_SCALE[s.calendarTextSize ?? "small"] ?? 1;
   const roomy = textScale <= 1.29;
   const epoch = clock.now.getTime();
-  // Cam and door tiles sit in the bottom corner on the opposite side to the swapped panel.
+  // Wide panel layouts keep their one window on the side opposite the swapped panel.
   const tilesSide: "left" | "right" = sidesSwapped(epoch, s.swapHours) ? "left" : "right";
   // The settings preview (no screen token) never opens the doorbell: each view is a Google session.
   const doorbell = token ? data.doorbell : null;
@@ -411,9 +417,20 @@ export function HubScreen({ token }: { token: string | null }) {
   const STRIP = 22;
   const stripShown = s.showCalendar && (data.calendar?.days.length ?? 0) > 1;
   const tileDocked = wideNow && s.style !== "classic" && stripShown && hasTiles;
+  // Everything else: cam, door and Wi-Fi QR share one row along the bottom that moves every few minutes.
+  const qrInRow = Boolean(data.wifi && !tileDocked && (hasTiles || s.style === "classic"));
+  // The month grid keeps clear of the row, so it never covers a day (the grid drops a week instead).
+  const rowParts = tileDocked
+    ? []
+    : [
+        data.camera ? `${rowTileWidth(s.cameraSize, Boolean(data.camera && doorbell?.alwaysOn))} * 0.5625` : null,
+        doorbell?.alwaysOn ? `${rowTileWidth(s.cameraSize, Boolean(data.camera))} * 0.75` : null,
+        qrInRow ? "min(13vw, 13vh) + 5vmin" : null,
+      ].filter(Boolean);
+  const rowReserve = rowParts.length ? `calc(max(${rowParts.map((x) => `calc(${x})`).join(", ")}) + 2.5vh + 1.6vmin)` : undefined;
   const tileHeight = `calc(${tileWidthVmin(s.cameraSize)}vmin * ${doorbell?.alwaysOn ? 0.75 : 0.5625})`;
   const content = (() => {
-    const wifiCard = (place: keyof typeof WIFI_SPOTS) => (data.wifi ? <WifiCard wifi={data.wifi} epoch={epoch} place={place} avoid={hasTiles ? tilesSide : undefined} /> : null);
+    const wifiCard = (place: keyof typeof WIFI_SPOTS) => (data.wifi && !qrInRow ? <WifiCard wifi={data.wifi} epoch={epoch} place={place} avoid={hasTiles ? tilesSide : undefined} /> : null);
     const quiet = isQuietTime(clock.minuteOfDay, s.quietStart, s.quietEnd);
     const hasPhotos = s.showPhotos && data.photos.length > 0;
     const photoBreak = hasPhotos && inPhotoBreak(clock.minuteOfHour, s.photoBreakMinutes);
@@ -858,7 +875,7 @@ export function HubScreen({ token }: { token: string | null }) {
               <div
                 className="mx-[calc(2.5*var(--ub))] mb-[calc(2.5*var(--ub))] flex min-h-0 flex-1 flex-col overflow-hidden rounded-[calc(2*var(--ub))] bg-[#0c0b0a]/80"
                 ref={monthBox}
-                style={{ "--u": `calc(var(--ub) * ${textScale})` } as React.CSSProperties}
+                style={{ "--u": `calc(var(--ub) * ${textScale})`, marginBottom: rowReserve } as React.CSSProperties}
               >
                 <div className="grid shrink-0 grid-cols-7 border-b border-white/10 px-[calc(1*var(--u))] py-[calc(1.2*var(--u))] text-center text-[length:calc(1.9*var(--u))] font-medium uppercase tracking-[0.18em] text-stone-400">
                   {WEEKDAYS.map((d, i) => (
@@ -880,25 +897,31 @@ export function HubScreen({ token }: { token: string | null }) {
                           }`}
                           style={d.isToday ? { boxShadow: `inset 0 0 0 calc(0.35 * var(--u)) ${today}`, background: `${today}26` } : undefined}
                         >
-                          <div className="mb-[calc(0.8*var(--u))] flex flex-wrap items-center justify-between gap-[calc(0.4*var(--u))]">
+                          <div
+                            className="mb-[calc(0.8*var(--u))] flex flex-wrap items-center justify-between gap-[calc(0.4*var(--u))]"
+                            // The date number matches the weather icon beside it, so it grows with it (up to Medium).
+                            style={textScale > 1.29 ? ({ "--u": "calc(var(--ub) * 1.29)" } as React.CSSProperties) : undefined}
+                          >
                             {d.isToday ? (
                               <span
-                                className="inline-flex h-[calc(3.6*var(--u))] min-w-[calc(3.6*var(--u))] items-center justify-center rounded-full px-[calc(0.5*var(--u))] text-[length:calc(2.2*var(--u))] font-semibold"
+                                className="inline-flex h-[calc(4.8*var(--u))] min-w-[calc(4.8*var(--u))] items-center justify-center rounded-full px-[calc(0.6*var(--u))] text-[length:calc(3.4*var(--u))] font-semibold leading-none"
                                 style={{ background: today, color: todayInk }}
                               >
                                 {d.dayOfMonth}
                               </span>
                             ) : (
-                              <span className="text-[length:calc(2.2*var(--u))] font-semibold leading-[calc(3.6*var(--u))]">
-                                {showMonth ? `${MONTHS[Number(d.date.slice(5, 7)) - 1]} ${d.dayOfMonth}` : d.dayOfMonth}
+                              <span className="whitespace-nowrap text-[length:calc(3.6*var(--u))] font-semibold leading-none">
+                                {showMonth ? (
+                                  <span className="mr-[calc(0.4*var(--u))] text-[length:calc(1.9*var(--u))] font-medium uppercase tracking-wide text-stone-300">
+                                    {MONTHS[Number(d.date.slice(5, 7)) - 1]}
+                                  </span>
+                                ) : null}
+                                {d.dayOfMonth}
                               </span>
                             )}
                             {f && !d.isPast ? (
-                              <span
-                                className="ml-auto shrink-0 text-right leading-none"
-                                // The weather grows only up to the Medium size, so it still fits the narrow day.
-                                style={textScale > 1.29 ? ({ "--u": "calc(var(--ub) * 1.29)" } as React.CSSProperties) : undefined}
-                              >
+                              // The weather (and the date) grow only up to the Medium size, so they still fit the narrow day.
+                              <span className="ml-auto shrink-0 text-right leading-none">
                                 <span className="block text-[length:calc(3.6*var(--u))]">{f.icon}</span>
                                 <span className="block whitespace-nowrap text-[length:calc(2.3*var(--u))] text-stone-200">
                                   {f.highF}°<span className="text-stone-400">/{f.lowF}°</span>
@@ -916,8 +939,9 @@ export function HubScreen({ token }: { token: string | null }) {
                               >
                                 {/* Big text: a coloured edge instead of a dot leaves room for whole words. */}
                                 {roomy ? <span className="mt-[calc(0.55*var(--u))] h-[calc(1*var(--u))] w-[calc(1*var(--u))] shrink-0 rounded-full" style={{ background: ev.color }} /> : null}
-                                <span className="min-w-0 break-words">
-                                  {ev.shortTime ? <span className="text-stone-400">{ev.shortTime} </span> : null}
+                                {/* Time and title in the calendar's own colour, so you can tell whose it is at a glance. */}
+                                <span className="min-w-0 break-words font-medium [text-shadow:0_1px_3px_rgba(0,0,0,0.9)]" style={{ color: ev.color }}>
+                                  {ev.shortTime ? <span>{ev.shortTime} </span> : null}
                                   {ev.title}
                                 </span>
                               </li>
@@ -996,6 +1020,19 @@ export function HubScreen({ token }: { token: string | null }) {
           day={clock.date}
         />
       ) : null}
+      {presence.check ? (
+        // Camera check (open the screen's address with ?motion=1): shows what the motion sensing sees.
+        <div className="fixed left-[1vw] top-[1vw] z-[3000] max-w-[40vw] rounded-lg bg-black/85 px-[1vw] py-[0.6vw] font-mono text-[max(12px,1vw)] text-white">
+          <p>{presence.check.camera}</p>
+          <p>
+            Movement {presence.check.level}% · wakes at {presence.check.wakes}%{" "}
+            <span className={presence.check.level > presence.check.wakes ? "text-emerald-400" : "text-stone-400"}>
+              {presence.check.level > presence.check.wakes ? "● moving" : "○ still"}
+            </span>
+          </p>
+          <p>Screensaver: {idle ? "on" : "off"} · starts after {s.presenceIdleMinutes} min with no one seen</p>
+        </div>
+      ) : null}
       {/* Night mode and photo breaks: the timed reload waits, so a dark screen never flashes. */}
       {tilesHidden ? <span data-hold-reload hidden /> : null}
       <CameraLayer
@@ -1003,7 +1040,9 @@ export function HubScreen({ token }: { token: string | null }) {
         camera={data.camera}
         doorbell={doorbell}
         size={s.cameraSize}
-        side={tilesSide}
+        spot={tileDocked ? (tilesSide === "left" ? 0 : 2) : rowSpot(epoch)}
+        single={tileDocked}
+        extra={qrInRow && data.wifi ? <WifiBadge wifi={data.wifi} /> : undefined}
         tilesHidden={tilesHidden}
         bottom={tileDocked ? `calc(${STRIP}% + 1.5vw)` : undefined}
       />

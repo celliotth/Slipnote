@@ -105,3 +105,12 @@ export function calendarColor(saved: string, index: number): string {
 export function wifiSpot(epochMs: number, spots = 4): number {
   return Math.floor(epochMs / 600_000) % spots;
 }
+
+/**
+ * The bottom row (cam, front door and Wi-Fi QR) moves between left, middle and right every few
+ * minutes, the same idea as the clock and weather trading corners, so no edge burns in.
+ */
+export const ROW_MOVE_MS = 5 * 60_000;
+export function rowSpot(epochMs: number): 0 | 1 | 2 {
+  return (((Math.floor(epochMs / ROW_MOVE_MS) % 3) + 3) % 3) as 0 | 1 | 2;
+}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { applyDoorAnswer, makeDoorOffer, openDoorConnection, pairStats, sdpCandidates, sdpShape } from "@/lib/hub/door-rtc";
 
 export interface HubCamera {
@@ -33,6 +33,9 @@ const WIDTH = { small: 26, medium: 34, large: 44 } as const;
 /** How wide the corner window is, in vmin. */
 export const tileWidthVmin = (size: TileSize): number => WIDTH[size] ?? WIDTH.medium;
 export type TileSize = keyof typeof WIDTH;
+/** A window's width in the bottom row. Two videos and the QR must fit across a tall screen. */
+export const rowTileWidth = (size: TileSize, both: boolean): string =>
+  `min(${WIDTH[size] ?? WIDTH.medium}vmin, ${both ? 36 : 60}vw)`;
 
 async function post(q: string, body: object): Promise<{ ok: boolean; data: Record<string, string> }> {
   const res = await fetch(`/api/hub/doorbell/stream${q}`, {
@@ -312,45 +315,63 @@ function LiveLabel({ name, big }: { name: string; big?: boolean }) {
 
 const WINDOW = "overflow-hidden bg-black shadow-[0_1.5vmin_4vmin_rgba(0,0,0,0.55)] ring-1 ring-white/20";
 
+const ROW_SPOTS = ["justify-start px-[2.5%]", "justify-center", "justify-end px-[2.5%]"] as const;
+
 /**
- * The corner window: either the live cam or the front door (the "peephole"), never both. When the
- * doorbell goes off, the door view grows to the middle of the screen for 30 seconds.
+ * The bottom row: the live cam, the front door (the "peephole") and the guest Wi-Fi QR side by side,
+ * whichever this screen has turned on. The row moves between left, middle and right every few
+ * minutes (burn-in care). When the doorbell goes off, the door view grows to the middle of the screen
+ * for 30 seconds.
  */
 export function CameraLayer({
   q,
   camera,
   doorbell,
   size,
-  side,
+  spot,
   tilesHidden,
   bottom = "2.5%",
+  extra,
+  single = false,
 }: {
   q: string;
   camera: HubCamera | null;
   doorbell: HubDoorbell | null;
   size: TileSize;
-  side: "left" | "right";
+  /** Left, middle or right (see rowSpot). */
+  spot: 0 | 1 | 2;
   /** Quiet hours or a photo break: no corner window, but alerts still come through. */
   tilesHidden: boolean;
   /** How far up from the bottom the window sits (the wide layout puts it above the week strip). */
   bottom?: string;
+  /** More to show in the row, such as the Wi-Fi QR. */
+  extra?: ReactNode;
+  /** Room for one window only (the wide panel's slot): the door wins over the cam. */
+  single?: boolean;
 }) {
   const alert = useDoorAlert(q, doorbell ? doorbell.alerts : null);
-  const width = `${WIDTH[size] ?? WIDTH.medium}vmin`;
-  // The family picks what the corner shows: the door (peephole) or the cam.
-  const doorInCorner = Boolean(doorbell?.alwaysOn);
-  const showDoor = Boolean(doorbell && (alert || (doorInCorner && !tilesHidden)));
-  // While the door is up (in the corner or big), the cam stays off: one video at a time.
-  const showCam = Boolean(camera && !tilesHidden && !alert && !doorInCorner);
-  const corner = side === "left" ? "left-[2.5%]" : "right-[2.5%]";
+  const doorInRow = Boolean(doorbell?.alwaysOn);
+  const showDoor = Boolean(doorbell && (alert || (doorInRow && !tilesHidden)));
+  // While the door is big after a ring, the cam steps aside so the door has the screen.
+  const showCam = Boolean(camera && !tilesHidden && !alert && !(single && doorInRow));
+  const both = showCam && doorInRow;
+  const width = rowTileWidth(size, both);
+  const showExtra = Boolean(extra) && !tilesHidden && !alert;
 
   return (
     <>
       {alert ? (
         <div data-door-alert className="pointer-events-none fixed inset-0 z-[1100] animate-pulse border-[1.4vmin] border-amber-400" />
       ) : null}
+      {showCam || showDoor || showExtra ? (
+        // No transform on the row: the door view inside it switches to position:fixed when it grows.
+        <div
+          data-bottom-row
+          className={`pointer-events-none fixed inset-x-0 flex items-end gap-[1.6vmin] ${alert ? "z-[1100]" : "z-[1050]"} ${ROW_SPOTS[spot]}`}
+          style={{ bottom }}
+        >
       {showCam && camera ? (
-        <div className={`pointer-events-none fixed z-[1050] rounded-[1.6vmin] ${WINDOW} ${corner}`} style={{ width, bottom }}>
+        <div className={`relative shrink-0 rounded-[1.6vmin] ${WINDOW}`} style={{ width }}>
           <iframe
             key={camera.embedUrl}
             src={camera.embedUrl}
@@ -367,10 +388,10 @@ export function CameraLayer({
         <div
           className={
             alert
-              ? `fixed left-1/2 top-1/2 z-[1100] w-[80vmin] -translate-x-1/2 -translate-y-1/2 rounded-[2.4vmin] ${WINDOW} ring-4 ring-amber-400`
-              : `pointer-events-none fixed z-[1050] rounded-[1.6vmin] ${WINDOW} ${corner}`
+              ? `pointer-events-auto fixed left-1/2 top-1/2 z-[1100] w-[80vmin] -translate-x-1/2 -translate-y-1/2 rounded-[2.4vmin] ${WINDOW} ring-4 ring-amber-400`
+              : `shrink-0 rounded-[1.6vmin] ${WINDOW}`
           }
-          style={alert ? undefined : { width, bottom }}
+          style={alert ? undefined : { width }}
         >
           {alert ? (
             <p className="bg-amber-400 px-[2vmin] py-[1.2vmin] text-center text-[3.4vmin] font-semibold text-stone-950">
@@ -387,6 +408,9 @@ export function CameraLayer({
             )}
             {doorbell.live ? <LiveLabel name={doorbell.label} big={Boolean(alert)} /> : null}
           </div>
+        </div>
+      ) : null}
+      {showExtra ? extra : null}
         </div>
       ) : null}
     </>
