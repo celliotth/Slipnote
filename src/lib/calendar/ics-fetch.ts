@@ -97,6 +97,9 @@ export async function fetchIcsBody(url: string, timeoutMs = 20_000): Promise<str
     if (!res.ok) throw new Error(icsStatusMessage(res.status, url));
     const text = await res.text();
     if (text.length > 2_000_000) throw new Error("Calendar feed too large");
+    if (text.startsWith("%PDF-")) {
+      throw new Error("That link is a PDF file, not a calendar feed. For a school's PDF calendar, use \"Add a school calendar from a PDF\" and paste the link there.");
+    }
     if (!/BEGIN:VCALENDAR/i.test(text)) {
       throw new Error("That link did not return a calendar (it looks like a web page). Use the calendar's secret iCal address.");
     }
@@ -104,4 +107,26 @@ export async function fetchIcsBody(url: string, timeoutMs = 20_000): Promise<str
   } finally {
     clearTimeout(timer);
   }
+}
+/**
+ * Download a PDF from a public https link (a school calendar). Every redirect is checked like the
+ * first link, so a link can't bounce the server to a private address.
+ */
+export async function fetchPublicPdf(raw: string, maxBytes: number, timeoutMs = 20_000): Promise<Uint8Array> {
+  let next = raw;
+  for (let hop = 0; hop < 5; hop++) {
+    const safe = await assertSafeIcsUrl(next);
+    const res = await fetch(safe.toString(), { signal: AbortSignal.timeout(timeoutMs), redirect: "manual", headers: { Accept: "application/pdf,*/*" } });
+    if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
+      next = new URL(res.headers.get("location")!, safe).toString();
+      continue;
+    }
+    if (!res.ok) throw new Error(`The link answered ${res.status}. Open it in a browser to check it still works.`);
+    const length = Number(res.headers.get("content-length") ?? 0);
+    if (length > maxBytes) throw new Error("That file is too big (15 MB at most).");
+    const data = new Uint8Array(await res.arrayBuffer());
+    if (data.length > maxBytes) throw new Error("That file is too big (15 MB at most).");
+    return data;
+  }
+  throw new Error("That link redirects too many times.");
 }
