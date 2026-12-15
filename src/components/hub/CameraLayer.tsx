@@ -65,10 +65,14 @@ export function DoorView({ q, className }: { q: string; className?: string }) {
     let offered = "";
     let answer = "";
     let added: string[] = [];
-    const report = async (conn: RTCPeerConnection) => {
+    let reports = 0;
+    const report = async (conn: RTCPeerConnection | null, why: string) => {
+      // A few per page load is plenty for the doorbell check; a long outage shouldn't flood the server.
+      if (++reports > 5) return;
       try {
-        const st = await pairStats(conn);
+        const st = conn ? await pairStats(conn) : { remote: [], pairs: [] };
         const text = [
+          `What happened: ${why}`,
           `Browser: ${navigator.userAgent}`,
           `Ours: ${sdpCandidates(offered).join("; ") || "none"}`,
           `Google's answer: ${sdpShape(answer)}`,
@@ -96,8 +100,34 @@ export function DoorView({ q, className }: { q: string; className?: string }) {
       close();
       failures += 1;
       setStatus(message);
-      // 15s, 30s, 1 min … up to 5 minutes between tries, so a broken doorbell doesn't hammer Google.
-      later(() => void start(), Math.min(15_000 * 2 ** (failures - 1), 5 * 60_000));
+      // 5s, 15s, 30s, 1 min, then every 2 minutes, so a broken doorbell doesn't hammer Google but a
+      // passing glitch is over quickly.
+      later(() => void start(), failures === 1 ? 5_000 : Math.min(15_000 * 2 ** (failures - 2), 2 * 60_000));
+    };
+    // Watch the picture itself: if no new frames arrive for 20 seconds while "connected" (Google
+    // ended the view, or the network hiccuped without the browser noticing), start over.
+    let watch: ReturnType<typeof setInterval> | undefined;
+    const watchFrames = (conn: RTCPeerConnection) => {
+      clearInterval(watch);
+      let last = -1;
+      let still = 0;
+      watch = setInterval(async () => {
+        if (stopped || pc !== conn) return clearInterval(watch);
+        // A hidden page may stop decoding video on purpose; only judge the picture while it's shown.
+        if (document.hidden) {
+          still = 0;
+          return;
+        }
+        const st = await pairStats(conn).catch(() => null);
+        if (!st || stopped || pc !== conn) return;
+        still = st.frames > last ? 0 : still + 1;
+        last = st.frames;
+        if (still >= 4) {
+          clearInterval(watch);
+          void report(conn, "the picture froze");
+          retry("The door view froze. Reconnecting…");
+        }
+      }, 5_000);
     };
     const keepAlive = (expiresAt: string) => {
       const ms = new Date(expiresAt).getTime() - Date.now() - 60_000;
@@ -128,15 +158,26 @@ export function DoorView({ q, className }: { q: string; className?: string }) {
           video.current.srcObject = e.streams[0] ?? new MediaStream([e.track]);
           void video.current.play().catch(() => undefined);
         };
+        let shaky: ReturnType<typeof setTimeout> | undefined;
         conn.onconnectionstatechange = () => {
           if (stopped || pc !== conn) return;
+          clearTimeout(shaky);
           if (conn.connectionState === "connected") {
             failures = 0;
             setStatus(null);
+            watchFrames(conn);
+          }
+          // Some browsers sit at "disconnected" for a long time instead of giving up: give it 10 seconds.
+          if (conn.connectionState === "disconnected") {
+            shaky = setTimeout(() => {
+              if (stopped || pc !== conn || conn.connectionState !== "disconnected") return;
+              void report(conn, "the connection went quiet");
+              retry("The door view dropped. Trying again…");
+            }, 10_000);
           }
           if (conn.connectionState === "failed") {
             // Read the browser's view of what failed before the retry closes this connection.
-            void report(conn).finally(() => {
+            void report(conn, "the connection failed").finally(() => {
               if (!stopped && pc === conn) retry("The door view dropped. Trying again…");
             });
           }
@@ -149,13 +190,17 @@ export function DoorView({ q, className }: { q: string; className?: string }) {
           if (r.data.mediaSessionId) void post(q, { action: "stop", mediaSessionId: r.data.mediaSessionId }).catch(() => undefined);
           return;
         }
-        if (!r.ok || !r.data.answerSdp) return retry(r.data.error ?? "The doorbell didn't answer. Trying again…");
+        if (!r.ok || !r.data.answerSdp) {
+          void report(null, `Google didn't start the view: ${r.data.error ?? "no answer"}`);
+          return retry(r.data.error ?? "The doorbell didn't answer. Trying again…");
+        }
         session = r.data.mediaSessionId ?? null;
         answer = r.data.answerSdp;
         offered = offerSdp;
         added = await applyDoorAnswer(conn, r.data.answerSdp);
         if (r.data.expiresAt) keepAlive(r.data.expiresAt);
-      } catch {
+      } catch (e) {
+        void report(pc, `the view couldn't start: ${e instanceof Error ? e.message : String(e)}`);
         retry("The door view couldn't start. Trying again…");
       }
     }
@@ -163,10 +208,20 @@ export function DoorView({ q, className }: { q: string; className?: string }) {
     // A page reload doesn't run React's cleanup: end Google's session as the page goes away.
     const onHide = () => close();
     window.addEventListener("pagehide", onHide);
+    // Back on screen (the TV or laptop woke up) while the view is down: try again now, not after the wait.
+    const onShow = () => {
+      if (document.visibilityState === "visible" && !pc && !stopped) {
+        failures = 0;
+        later(() => void start(), 500);
+      }
+    };
+    document.addEventListener("visibilitychange", onShow);
     return () => {
       window.removeEventListener("pagehide", onHide);
+      document.removeEventListener("visibilitychange", onShow);
       stopped = true;
       clearTimeout(timer);
+      clearInterval(watch);
       close();
     };
   }, [q]);

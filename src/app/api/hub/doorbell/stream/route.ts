@@ -14,7 +14,7 @@ const schema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("report"), text: z.string().min(1).max(8000) }),
 ]);
 // A screen starts a stream every few minutes at most; more means something is looping.
-const allowStart = makeLimiter(30, 60 * 60_000);
+const allowStart = makeLimiter(60, 60 * 60_000);
 const allowOther = makeLimiter(120, 60 * 60_000);
 const allowReport = makeLimiter(20, 60 * 60_000);
 
