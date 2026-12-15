@@ -269,6 +269,24 @@ export default function TvHubPage() {
         <p className="mt-1 text-xs text-[var(--muted)]">
           Tap a dot to pick any colour, choose which ones show on the TV, and add more from your Google accounts.
         </p>
+        <div className="mt-2 flex items-center justify-between gap-4 border-b border-[var(--line)] py-2 text-sm">
+          <span className="flex items-center gap-3">
+            {!locked ? (
+              <ColorPicker label="today" value={s.todayColor} fallback="#f59e0b" onChange={(todayColor) => void save({ todayColor })} />
+            ) : (
+              <span className="block h-6 w-6 rounded-full border-2 border-white/30" style={{ background: s.todayColor || "#f59e0b" }} aria-hidden />
+            )}
+            <span>
+              <span className="block text-[15px]">Today&rsquo;s colour</span>
+              <span className="block text-xs text-[var(--muted)]">Outlines today&rsquo;s box on the month grid, with its name and date</span>
+            </span>
+          </span>
+          {!locked && s.todayColor ? (
+            <button type="button" className="shrink-0 text-xs text-[var(--muted)] underline-offset-2 hover:underline" onClick={() => void save({ todayColor: "" })}>
+              Reset
+            </button>
+          ) : null}
+        </div>
         {calendars.length ? (
           <ul className="mt-2 divide-y divide-[var(--line)] text-sm">
             {calendars.map((c) => (
@@ -578,24 +596,6 @@ export default function TvHubPage() {
               <option value="xl">XL</option>
             </select>
           </label>
-          <div className="flex items-center justify-between gap-4 py-2">
-            <span className="flex items-center gap-3">
-              {!locked ? (
-                <ColorPicker label="today" value={s.todayColor} fallback="#f59e0b" onChange={(todayColor) => void save({ todayColor })} />
-              ) : (
-                <span className="block h-6 w-6 rounded-full border-2 border-white/30" style={{ background: s.todayColor || "#f59e0b" }} aria-hidden />
-              )}
-              <span>
-                <span className="block text-[15px]">Today&rsquo;s colour</span>
-                <span className="block text-xs text-[var(--muted)]">Outlines today&rsquo;s box on the month grid, with its name and date</span>
-              </span>
-            </span>
-            {!locked && s.todayColor ? (
-              <button type="button" className="shrink-0 text-xs text-[var(--muted)] underline-offset-2 hover:underline" onClick={() => void save({ todayColor: "" })}>
-                Reset
-              </button>
-            ) : null}
-          </div>
           <label className="flex items-center justify-between gap-4 py-2">
             <span className="text-[15px]">Days of calendar (wide screen)</span>
             <select className="rounded-lg border border-[var(--line)] bg-[var(--background)] px-2 py-1 text-sm" disabled={locked} value={s.calendarDays} onChange={(e) => save({ calendarDays: Number(e.target.value) })}>

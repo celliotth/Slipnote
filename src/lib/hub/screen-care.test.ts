@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  rowSpot,
+  ROW_MOVE_MS,
   calendarColor,
   inPhotoBreak,
   isQuietTime,
@@ -88,5 +90,12 @@ describe("screen care", () => {
   it("picks a palette colour when none is saved", () => {
     expect(calendarColor("#112233", 0)).toBe("#112233");
     expect(calendarColor("", 1)).toMatch(/^#[0-9a-f]{6}$/);
+  });
+});
+
+describe("rowSpot", () => {
+  it("walks left, middle, right every few minutes", () => {
+    expect([0, 1, 2, 3].map((n) => rowSpot(n * ROW_MOVE_MS))).toEqual([0, 1, 2, 0]);
+    expect(rowSpot(ROW_MOVE_MS - 1)).toBe(0);
   });
 });

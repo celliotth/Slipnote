@@ -131,8 +131,12 @@ The Pi keeps its link while SlipNote still knows it, so it stays connected (a re
 
 ## Live cam and front door
 
-Both are under TV hub, **Live cam and front door**. One window sits in a bottom corner, on the side
-away from the swapped panel, and moves with it so it doesn't burn in.
+Both are under TV hub, **Live cam and front door**. The cam, the front door and the guest Wi-Fi QR
+sit side by side in one row along the bottom, whichever are turned on, and the row moves between
+left, middle and right every 5 minutes so it doesn't burn in. The month grid keeps clear of the row
+(it shows fewer weeks instead of hiding under it). Each screen can turn any of the three on or off
+under **Screens > Customize** (for example all three on the kitchen TV, just the QR on another).
+The wide "panel" looks keep a single window in the panel's slot, where the door wins over the cam.
 
 - **Live cam.** Pick a bird feeder, wildlife, zoo, ocean or pet cam from the list, or choose
   "My own YouTube link…" and paste any YouTube live link (watch, youtu.be, /live or channel link).
@@ -142,8 +146,8 @@ away from the swapped panel, and moves with it so it doesn't burn in.
   smoothest.
 - **Front door (Google Nest doorbell).** Click **Set up the doorbell** for a 9-step guide. It needs a
   free Google Cloud project, Google's one-time $5 Device Access fee, and about 20 minutes. When it's
-  done, choose what the corner window shows, the front door (the "peephole", wired doorbells only)
-  or the live cam (one window at a time, never both), and which
+  done, choose whether the front door (the "peephole", wired doorbells only) is always on next to
+  the cam or only pops up when someone's there, and which
   events pop it up big: **ring**, **person** and/or **motion**. An alert shows the door full size
   with a flashing border for 30 seconds; one visit flashes once (a ring after motion still gets
   the ring message).
