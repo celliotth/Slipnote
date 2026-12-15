@@ -822,7 +822,7 @@ export function HubScreen({ token }: { token: string | null }) {
                             d.isToday ? "rounded-[calc(1*var(--u))] bg-white/[0.06]" : ""
                           }`}
                         >
-                          <div className="mb-[calc(0.8*var(--u))] flex items-center justify-between gap-[calc(0.4*var(--u))]">
+                          <div className="mb-[calc(0.8*var(--u))] flex flex-wrap items-center justify-between gap-[calc(0.4*var(--u))]">
                             {d.isToday ? (
                               <span className="inline-flex h-[calc(3.6*var(--u))] min-w-[calc(3.6*var(--u))] items-center justify-center rounded-full bg-amber-500 px-[calc(0.5*var(--u))] text-[length:calc(2.2*var(--u))] font-semibold text-stone-950">
                                 {d.dayOfMonth}
@@ -833,10 +833,10 @@ export function HubScreen({ token }: { token: string | null }) {
                               </span>
                             )}
                             {f && !d.isPast ? (
-                              <span className="shrink-0 text-right leading-none">
-                                <span className="block text-[length:calc(2.4*var(--u))]">{f.icon}</span>
-                                <span className="block text-[length:calc(1.5*var(--u))] text-stone-300">
-                                  {f.highF}°<span className="text-stone-500">/{f.lowF}°</span>
+                              <span className="ml-auto shrink-0 text-right leading-none">
+                                <span className="block text-[length:calc(3.6*var(--u))]">{f.icon}</span>
+                                <span className="block whitespace-nowrap text-[length:calc(2.3*var(--u))] text-stone-200">
+                                  {f.highF}°<span className="text-stone-400">/{f.lowF}°</span>
                                 </span>
                               </span>
                             ) : null}
