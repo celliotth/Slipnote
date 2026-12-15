@@ -79,6 +79,28 @@ better than a memory card). On a PC:
 
 Plug the PC into an outlet that stays on, and put only the TV on the timer.
 
+### A Windows laptop, PC or Surface
+
+Pick **A Windows laptop, PC or Surface** in the setup guide. In PowerShell as administrator
+(right-click Start, **Windows PowerShell (Admin)** or **Terminal (Admin)**), run:
+
+```powershell
+irm http://SERVER:43123/pi/windows | iex
+```
+
+It (from `public/pi/slipnote-tv-windows.ps1`, served at `/pi/windows` with the server address
+filled in):
+
+- adds a Startup shortcut that opens `SERVER/tv` in Microsoft Edge, full screen, in its own Edge
+  profile (`%LOCALAPPDATA%\SlipNoteTV`), so the screen's link survives restarts;
+- turns off screen and PC sleep while plugged in, and lets the PC keep running with the lid shut;
+- lets SlipNote's address use the camera without asking (Edge policy `VideoCaptureAllowedUrls`),
+  for wake on motion.
+
+The screen then shows a pairing code. Press Alt+F4 to leave the SlipNote screen. To undo it, run
+`irm "http://SERVER:43123/pi/windows?undo=1" | iex`. To come back after a restart without a
+password, turn off automatic sign-in prompts (`netplwiz`), as the guide explains.
+
 ### Keeping the screen fresh (every box)
 
 - The page reloads itself every 15 minutes (only when SlipNote answers, and not during a doorbell alert).
