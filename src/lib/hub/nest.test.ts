@@ -162,4 +162,18 @@ describe("Nest doorbell", () => {
     expect(newerDoorEvent({ id: "s1", type: "motion", at }, { id: "s1", type: "ring", at: new Date(at.getTime() + 2000) })).toMatchObject({ id: "s1", type: "ring", at });
     expect(newerDoorEvent(ring, { id: "s2", type: "motion", at: new Date(at.getTime() + 60_000) })).toMatchObject({ id: "s2" });
   });
+
+  it("alerts again for a second press during the same visit", () => {
+    const at = new Date("2026-12-14T20:00:00Z");
+    const first = parseNestEvent(msg({ "sdm.devices.events.DoorbellChime.Chime": { eventSessionId: "s1", eventId: "e1" } }, at.toISOString()), DEVICE);
+    const again = parseNestEvent(
+      msg({ "sdm.devices.events.DoorbellChime.Chime": { eventSessionId: "s1", eventId: "e2" } }, new Date(at.getTime() + 40_000).toISOString()),
+      DEVICE,
+    );
+    expect(first?.id).toBe("s1#e1");
+    expect(newerDoorEvent(first, again)).toMatchObject({ id: "s1#e2" });
+    // The same press reported twice stays one ring; a later person update in the visit doesn't replace it.
+    expect(newerDoorEvent(again, { ...again!, at: new Date(at.getTime() + 41_000) })).toBe(again);
+    expect(newerDoorEvent(again, { id: "s1", type: "person", at: new Date(at.getTime() + 50_000) })).toBe(again);
+  });
 });

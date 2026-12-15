@@ -315,8 +315,10 @@ export function parseNestEvent(json: unknown, deviceName: string): DoorEvent | n
     if (!type) continue;
     const at = new Date(msg.timestamp ?? Date.now());
     if (Number.isNaN(at.getTime())) continue;
-    // One visit (session) is one alert, however many updates Google sends about it.
-    const id = ev?.eventSessionId ?? ev?.eventId ?? msg.eventId ?? at.toISOString();
+    // One visit (session) is one alert, however many updates Google sends about it. Each press of
+    // the button is its own ring, though, so a second press during the same visit alerts again.
+    const session = ev?.eventSessionId ?? ev?.eventId ?? msg.eventId ?? at.toISOString();
+    const id = type === "ring" && ev?.eventSessionId && ev.eventId ? `${session}#${ev.eventId}` : session;
     if (!best || RANK[type] > RANK[best.type]) best = { id, type, at };
   }
   return best;
@@ -328,11 +330,16 @@ const PULL_GAP_MS = 1_000;
 /** Google holds a pull open until an event comes or this runs out, so events arrive within a second or two. */
 const LONG_POLL_MS = 25_000;
 
-/** Merge two reports: the newest visit wins; for the same visit, the stronger kind (a ring beats motion). */
+/** Merge two reports: the newest visit wins; for the same visit, the stronger kind (a ring beats motion), or the newer press of the button. */
 export function newerDoorEvent(a: DoorEvent | null, b: DoorEvent | null): DoorEvent | null {
   if (!a) return b;
   if (!b) return a;
-  if (a.id === b.id) return RANK[b.type] > RANK[a.type] ? { ...b, at: a.at < b.at ? a.at : b.at } : a;
+  const visit = (e: DoorEvent) => e.id.split("#")[0];
+  if (visit(a) === visit(b)) {
+    // Another press of the button in the same visit: the newer press wins.
+    if (a.type === "ring" && b.type === "ring" && a.id !== b.id) return b.at > a.at ? b : a;
+    return RANK[b.type] > RANK[a.type] ? { ...b, at: a.at < b.at ? a.at : b.at } : a;
+  }
   return b.at > a.at ? b : a;
 }
 
