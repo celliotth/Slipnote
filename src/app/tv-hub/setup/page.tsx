@@ -6,7 +6,7 @@ import { ConnectScreen } from "@/components/hub/ConnectScreen";
 import { Copyable, Settings, Step, guideCard as card } from "@/components/hub/GuideParts";
 import { clientApi, setCsrfToken } from "@/lib/client-api";
 
-type Path = "pi" | "pc" | "browser" | null;
+type Path = "pi" | "pc" | "windows" | "browser" | null;
 
 export default function TvSetupPage() {
   const [isAdmin, setIsAdmin] = useState<boolean | null>(null);
@@ -45,6 +45,8 @@ export default function TvSetupPage() {
   // Linux Mint and Debian both come with wget; -nv still shows an error if the download fails.
   const pcLine = `wget -nv -O- ${origin}/pi | sudo bash${pcArgs.length ? ` -s -- ${pcArgs.join(" ")}` : ""}`;
   const tvAddress = `${origin}/tv`;
+  // Windows PowerShell's own download-and-run; works on Windows 10 and 11 without installing anything.
+  const winLine = `irm ${origin}/pi/windows | iex`;
 
   if (isAdmin === null)
     return (
@@ -97,6 +99,11 @@ export default function TvSetupPage() {
                     "pc",
                     "An Intel NUC or other small PC behind the TV",
                     "Smoother than a Pi, and good for an old mini PC. Uses Linux Mint. Takes about 45 minutes, most of it waiting.",
+                  ],
+                  [
+                    "windows",
+                    "A Windows laptop, PC or Surface",
+                    "Keeps Windows and uses Microsoft Edge. Takes about 10 minutes.",
                   ],
                   [
                     "browser",
@@ -467,6 +474,73 @@ export default function TvSetupPage() {
                     keyboard and mouse and tuck the PC behind the TV.
                   </p>
                 ) : null}
+              </Step>
+            </>
+          ) : null}
+
+          {path === "windows" ? (
+            <>
+              <Step n={1} title="Gather what you need">
+                <ul className="list-disc space-y-1 pl-5">
+                  <li>The Windows laptop, PC or Surface, plugged in to power</li>
+                  <li>It must be on the same Wi-Fi as SlipNote</li>
+                  <li>An HDMI cable (or adapter) if it shows on a TV; skip it if the laptop&apos;s own screen is the display</li>
+                </ul>
+              </Step>
+
+              <Step n={2} title="Show it on the TV">
+                <ul className="list-disc space-y-1 pl-5">
+                  <li>
+                    Plug the HDMI cable into the TV, press the <b>Windows key</b>+<b>P</b>, and choose{" "}
+                    <b>Second screen only</b>.
+                  </li>
+                  <li>
+                    TV hangs tall? Open <b>Settings</b>, then <b>System</b>, then <b>Display</b>, and set{" "}
+                    <b>Display orientation</b> to <b>Portrait</b>. Click <b>Keep changes</b>.
+                  </li>
+                </ul>
+              </Step>
+
+              <Step n={3} title="Type one line">
+                <p>
+                  Right-click the <b>Start</b> button (the Windows logo) and choose{" "}
+                  <b>Windows PowerShell (Admin)</b> or <b>Terminal (Admin)</b>. Click <b>Yes</b> when Windows asks.
+                </p>
+                <p>Type this exactly, then press Enter (or copy it here, and right-click in the blue window to paste it):</p>
+                <Copyable text={winLine} label="Copy" />
+                <p>
+                  After a few seconds SlipNote opens full screen and shows a big code. From now on it opens by itself
+                  every time Windows starts, and the screen no longer goes to sleep while plugged in.
+                </p>
+              </Step>
+
+              <Step n={4} title="Type the code from the screen" done={Boolean(connected)}>
+                <p>Type the code the screen shows:</p>
+                <ConnectScreen big onConnected={setConnected} />
+              </Step>
+
+              <Step n={5} title="Optional: start without a password">
+                <p>So SlipNote comes back by itself after a restart or a power cut:</p>
+                <ol className="list-decimal space-y-1 pl-5">
+                  <li>
+                    Open <b>Settings</b>, then <b>Accounts</b>, then <b>Sign-in options</b>. Turn off{" "}
+                    <b>Only allow Windows Hello sign-in</b> if you see it, and set{" "}
+                    <b>If you&apos;ve been away, when should Windows require you to sign in again?</b> to <b>Never</b>.
+                  </li>
+                  <li>
+                    Press the <b>Windows key</b>+<b>R</b>, type <span className="font-mono">netplwiz</span> and press
+                    Enter.
+                  </li>
+                  <li>
+                    Untick <b>Users must enter a user name and password to use this computer</b>, click <b>OK</b>, and
+                    type your password twice.
+                  </li>
+                </ol>
+                <p className="text-sm text-[var(--muted)]">
+                  To use the laptop normally, press <b>Alt</b>+<b>F4</b> to close SlipNote. To stop it opening by
+                  itself, run the same kind of window and type{" "}
+                  <span className="font-mono">irm &quot;{origin}/pi/windows?undo=1&quot; | iex</span>.
+                </p>
               </Step>
             </>
           ) : null}
