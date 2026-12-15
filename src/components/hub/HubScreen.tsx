@@ -916,8 +916,9 @@ export function HubScreen({ token }: { token: string | null }) {
                               >
                                 {/* Big text: a coloured edge instead of a dot leaves room for whole words. */}
                                 {roomy ? <span className="mt-[calc(0.55*var(--u))] h-[calc(1*var(--u))] w-[calc(1*var(--u))] shrink-0 rounded-full" style={{ background: ev.color }} /> : null}
-                                <span className="min-w-0 break-words">
-                                  {ev.shortTime ? <span className="text-stone-400">{ev.shortTime} </span> : null}
+                                {/* Time and title in the calendar's own colour, so you can tell whose it is at a glance. */}
+                                <span className="min-w-0 break-words font-medium [text-shadow:0_1px_3px_rgba(0,0,0,0.9)]" style={{ color: ev.color }}>
+                                  {ev.shortTime ? <span>{ev.shortTime} </span> : null}
                                   {ev.title}
                                 </span>
                               </li>
