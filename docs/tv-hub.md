@@ -129,6 +129,19 @@ The Pi keeps its link while SlipNote still knows it, so it stays connected (a re
 - **Dinner.** Each day's dinner from the meal planner shows on that day (turn it off under What it shows).
 - **Guest Wi-Fi.** Enter the network name and password under Guest Wi-Fi and turn it on. The TV shows a QR code that phone cameras can scan to join. It moves to a new spot every ten minutes (each look has its own spots, clear of the calendar text) so it can't burn in, and it's hidden during night mode. The password is stored encrypted and is never sent back to the settings page.
 
+## School calendar from a PDF
+
+TV hub > Calendars > **Add a school calendar (PDF)** (also on Today). Upload the year calendar the
+school hands out. SlipNote reads it on the server, without AI: the list of dates (`8/17`,
+`10/15 - 10/16`, `12/21-1/1`, `Mar 15 - 19`) with the words beside each, and the month grids, where
+each day's fill colour or outline is matched to the legend swatches (No School, Early Release Day,
+and so on). Days the list already explains don't get a second event. Letters some PDF fonts drop
+("eacher", "Oces") are put back. Everything found is shown grouped by the list and by legend
+colour, with a tick box for each; the kept events become a calendar of type UPLOAD marked as the
+school calendar (so No School and Early Release days get their badge). It is never synced: to
+replace it, remove it under Today and upload the new PDF. Scanned PDFs (pictures) have no text and
+can't be read. Code: `src/lib/calendar/school-pdf.ts` (reading) and `school-pdf-extract.ts` (pdf.js).
+
 ## Live cam and front door
 
 Both are under TV hub, **Live cam and front door**. The cam, the front door and the guest Wi-Fi QR

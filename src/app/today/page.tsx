@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { ColorPicker } from "@/components/hub/ColorPicker";
 import { HUB_PALETTE } from "@/lib/hub/screen-care";
 import { useCallback, useEffect, useState } from "react";
@@ -243,6 +244,9 @@ export default function TodayPage() {
             Add ICS subscription
           </button>
         </div>
+        <Link href="/tv-hub/school-calendar" className="mt-3 block w-full rounded-xl border border-amber-500/50 py-2 text-center text-sm">
+          Add a school calendar from a PDF
+        </Link>
       </section>
 
       <section className="mb-6">

@@ -176,6 +176,8 @@ export async function syncCalendarSource(sourceId: string, now = new Date()): Pr
     include: { user: { include: { household: true } } },
   });
   if (!source) return;
+  // An uploaded calendar (a school's PDF) has nothing to fetch: its events were saved on upload.
+  if (source.type === "UPLOAD") return;
   const timeZone = source.user.household.timeZone;
   try {
     if (source.type === "ICS") {
@@ -230,6 +232,10 @@ export async function testCalendarSource(sourceId: string, userId: string, now =
   const lines: string[] = [];
   let hint: string | null = null;
   let upcoming: CalendarTestResult["upcoming"] = [];
+  if (source.type === "UPLOAD") {
+    const count = await prisma.calendarEventCache.count({ where: { sourceId } });
+    return { ok: true, headline: `Read from an uploaded file: ${count} event${count === 1 ? "" : "s"}.`, lines: ["Nothing to download. Upload the file again to change it."], hint: null, upcoming };
+  }
 
   if (source.type === "ICS") {
     const secret = JSON.parse(decryptAtRest(source.secretCiphertext)) as IcsSecret;
