@@ -764,7 +764,8 @@ export function HubScreen({ token }: { token: string | null }) {
           style={{ "--u": portrait ? "1vw" : "0.85vh" } as React.CSSProperties}
         >
           {hasPhotos ? <Slideshow photos={data.photos} seconds={s.photoSeconds} fit={s.photoFit} photoUrl={photoUrl} /> : null}
-          <div className="absolute inset-0 bg-gradient-to-b from-black/45 via-black/10 to-black/40" />
+          {/* Darker shade over the photo so the clock and calendar read easily from across the room. */}
+          <div className="absolute inset-0 bg-gradient-to-b from-black/60 via-black/30 to-black/55" />
           <div className="absolute inset-0 flex flex-col" style={shiftStyle}>
             <div className={`flex shrink-0 items-start justify-between px-[calc(4*var(--u))] pb-[calc(3*var(--u))] pt-[calc(3.5*var(--u))] ${flip} ${shadow}`}>
               <div className={swapped ? "text-right" : ""}>
@@ -801,7 +802,7 @@ export function HubScreen({ token }: { token: string | null }) {
             </div>
 
             {s.showCalendar ? (
-              <div className="mx-[calc(2.5*var(--u))] mb-[calc(2.5*var(--u))] flex min-h-0 flex-1 flex-col overflow-hidden rounded-[calc(2*var(--u))] bg-[#0c0b0a]/60">
+              <div className="mx-[calc(2.5*var(--u))] mb-[calc(2.5*var(--u))] flex min-h-0 flex-1 flex-col overflow-hidden rounded-[calc(2*var(--u))] bg-[#0c0b0a]/80">
                 <div className="grid shrink-0 grid-cols-7 border-b border-white/10 px-[calc(1*var(--u))] py-[calc(1.2*var(--u))] text-center text-[length:calc(1.9*var(--u))] font-medium uppercase tracking-[0.18em] text-stone-400">
                   {WEEKDAYS.map((d, i) => (
                     <span key={d} className={weeks[0]?.[i]?.date === todayKey ? "text-amber-400" : ""}>
