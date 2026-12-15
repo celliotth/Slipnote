@@ -134,8 +134,9 @@ network. You still add the port, for example `http://slipnote.local:43123`. This
 `["self-hosted","unraid","build"]` to use your own runners); delete the variable to go back. Pull requests from forks always run on
 GitHub's machines.
 
-Over plain `http://` on your LAN, session cookies are non-Secure. Behind HTTPS (e.g. Cloudflare Tunnel) set
-`SLIPNOTE_PUBLIC_URL=https://…` and they become Secure; `SLIPNOTE_COOKIE_SECURE=true|false` overrides.
+Session cookies are Secure only on visits that come in over https (a tunnel or proxy that sends
+`X-Forwarded-Proto: https`, or the https `SLIPNOTE_PUBLIC_URL` itself), so the same server works on plain `http://` on your LAN
+and on https from outside at the same time. `SLIPNOTE_COOKIE_SECURE=true|false` overrides.
 
 ## Quick start (Unraid / any Docker host, Postgres + Compose)
 
