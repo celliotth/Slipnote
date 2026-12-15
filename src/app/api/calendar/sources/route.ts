@@ -3,7 +3,7 @@ import { prisma } from "@/lib/db";
 import { jsonError, jsonOk } from "@/lib/api";
 import { requireApiAuth } from "@/lib/auth/guard";
 import { hubColorsFor } from "@/lib/hub/calendar";
-import { assertSafeIcsUrl } from "@/lib/calendar/ics-fetch";
+import { fetchIcsBody } from "@/lib/calendar/ics-fetch";
 import { countUpcomingBySource } from "@/lib/calendar/today-query";
 import { encryptIcsSecret, syncCalendarSource } from "@/lib/calendar/sync";
 
@@ -45,10 +45,12 @@ export async function POST(req: Request) {
   const parsed = icsSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return jsonError("Invalid calendar subscription", 400);
 
+  // Download it once before saving, so a wrong link is explained now instead of sitting on the list with an error.
   try {
-    await assertSafeIcsUrl(parsed.data.url);
+    await fetchIcsBody(parsed.data.url);
   } catch (e) {
-    return jsonError(e instanceof Error ? e.message : "Invalid URL", 400);
+    const message = e instanceof Error ? e.message : "Invalid URL";
+    return jsonError(e instanceof Error && e.name === "AbortError" ? "The calendar server took too long to answer. Try again." : message, 400);
   }
 
   const source = await prisma.calendarSource.create({

@@ -75,3 +75,29 @@ d2("google-style feeds", () => {
     ex2(t.endAt.toISOString()).toBe("2026-12-03T06:00:00.000Z");
   });
 });
+
+describe("moved and cancelled repeats (RECURRENCE-ID)", () => {
+  const ics = [
+    "BEGIN:VCALENDAR", "VERSION:2.0",
+    "BEGIN:VEVENT", "UID:weekly-1", "DTSTART;TZID=America/Chicago:20261201T090000", "DTEND;TZID=America/Chicago:20261201T100000",
+    "RRULE:FREQ=DAILY;COUNT=5", "EXDATE;TZID=America/Chicago:20261203T090000", "SUMMARY:Practice", "END:VEVENT",
+    "BEGIN:VEVENT", "UID:weekly-1", "RECURRENCE-ID;TZID=America/Chicago:20261202T090000",
+    "DTSTART;TZID=America/Chicago:20261202T130000", "DTEND;TZID=America/Chicago:20261202T140000", "SUMMARY:Practice (moved)", "END:VEVENT",
+    "BEGIN:VEVENT", "UID:weekly-1", "RECURRENCE-ID;TZID=America/Chicago:20261204T090000", "STATUS:CANCELLED",
+    "DTSTART;TZID=America/Chicago:20261204T090000", "DTEND;TZID=America/Chicago:20261204T100000", "SUMMARY:Practice", "END:VEVENT",
+    "BEGIN:VEVENT", "UID:no-start", "SUMMARY:Broken", "END:VEVENT",
+    "END:VCALENDAR",
+  ].join("\r\n");
+  const from = new Date("2026-11-30T06:00:00Z");
+  const to = new Date("2026-12-10T06:00:00Z");
+
+  it("does not crash and uses the moved time instead of the original", () => {
+    const events = parseIcsEventsInWindow(ics, from, to, "America/Chicago");
+    const hours = events.map((e) => [DateTime.fromJSDate(e.startAt, { zone: "America/Chicago" }).toFormat("dd HH"), e.title]);
+    expect(hours).toEqual([
+      ["01 09", "Practice"],
+      ["02 13", "Practice (moved)"],
+      ["05 09", "Practice"],
+    ]);
+  });
+});

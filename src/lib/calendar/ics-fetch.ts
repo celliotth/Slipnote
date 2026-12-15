@@ -18,11 +18,46 @@ function isPrivateIp(ip: string): boolean {
   return false;
 }
 
+/** iCloud and Outlook hand out webcal:// links; they are the same feed over https. */
+export function normalizeIcsUrl(raw: string): string {
+  const trimmed = raw.trim();
+  return /^webcals?:\/\//i.test(trimmed) ? trimmed.replace(/^webcals?:\/\//i, "https://") : trimmed;
+}
+
+/** Plain-words reason for a calendar server's error status, tuned to where the link came from. */
+export function icsStatusMessage(status: number, rawUrl = ""): string {
+  let host = "";
+  let path = "";
+  try {
+    const u = new URL(normalizeIcsUrl(rawUrl));
+    host = u.hostname.toLowerCase();
+    path = u.pathname;
+  } catch {
+    /* keep generic */
+  }
+  const google = host === "calendar.google.com";
+  if (status === 404 || status === 410 || status === 401 || status === 403) {
+    if (google && /\/public\//.test(path)) {
+      return `Google said ${status}: that is the calendar's Public address, and the calendar is not public. In Google Calendar open Settings, pick the calendar, Integrate calendar, and copy "Secret address in iCal format" instead (it has /private- in it).`;
+    }
+    if (google && !/\.ics$/i.test(path)) {
+      return `Google said ${status}: that is a share or web link, not a calendar feed. In Google Calendar open Settings, pick the calendar, Integrate calendar, and copy "Secret address in iCal format".`;
+    }
+    if (google) {
+      return `Google said ${status}: that secret address no longer works (it may have been reset). Copy "Secret address in iCal format" again from Google Calendar Settings, Integrate calendar.`;
+    }
+    return status === 401 || status === 403
+      ? `The calendar server said ${status} (not allowed). Use the calendar's published or secret iCal link, not the page you see when signed in.`
+      : `The calendar server said ${status} (not found). The link may be mistyped or no longer published; copy it again.`;
+  }
+  return `The calendar server said ${status}. It may be having a problem; try again in a minute.`;
+}
+
 /** ICS subscriptions must be public HTTPS endpoints (no LAN/metadata SSRF). */
 export async function assertSafeIcsUrl(raw: string): Promise<URL> {
   let url: URL;
   try {
-    url = new URL(raw.trim());
+    url = new URL(normalizeIcsUrl(raw));
   } catch {
     throw new Error("Invalid calendar URL");
   }
@@ -59,7 +94,7 @@ export async function fetchIcsBody(url: string, timeoutMs = 20_000): Promise<str
       headers: { Accept: "text/calendar,text/plain,*/*" },
       redirect: "follow",
     });
-    if (!res.ok) throw new Error(`Calendar feed returned ${res.status}`);
+    if (!res.ok) throw new Error(icsStatusMessage(res.status, url));
     const text = await res.text();
     if (text.length > 2_000_000) throw new Error("Calendar feed too large");
     if (!/BEGIN:VCALENDAR/i.test(text)) {

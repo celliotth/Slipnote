@@ -7,7 +7,7 @@ import { parseIcsEventsInWindow } from "./ics-parse";
 import type { GoogleTokenSecret, IcsSecret } from "./types";
 import { encryptGoogleSecret, refreshGoogleAccessToken } from "./google-oauth";
 import { zonedDayRange } from "./local-day";
-import { assertSafeIcsUrl } from "./ics-fetch";
+import { assertSafeIcsUrl, icsStatusMessage, normalizeIcsUrl } from "./ics-fetch";
 import { analyzeIcsFeed } from "./diagnose";
 
 // The TV hub month grid starts on this week's Sunday and can run six weeks, so keep a week back
@@ -205,7 +205,7 @@ export async function syncAllCalendarSources(now = new Date()): Promise<number> 
 }
 
 export function encryptIcsSecret(url: string): string {
-  const payload: IcsSecret = { url };
+  const payload: IcsSecret = { url: normalizeIcsUrl(url) };
   return encryptAtRest(JSON.stringify(payload));
 }
 
@@ -218,13 +218,6 @@ export interface CalendarTestResult {
   hint: string | null;
   upcoming: { title: string; when: string }[];
 }
-
-const statusHint = (status: number) =>
-  status === 404 || status === 410
-    ? "The link no longer exists. In Google Calendar, copy the secret iCal address again (Settings, the calendar, Integrate calendar)."
-    : status === 401 || status === 403
-      ? "The calendar refused access. A private calendar needs its secret iCal address; the public address only works for public calendars."
-      : "The calendar's server had a problem. Try again in a minute.";
 
 /** Fetch a calendar right now, say exactly what came back, and store what it found. */
 export async function testCalendarSource(sourceId: string, userId: string, now = new Date()): Promise<CalendarTestResult | null> {
@@ -245,7 +238,7 @@ export async function testCalendarSource(sourceId: string, userId: string, now =
       lines.push("The link is allowed.");
       const res = await fetch(safe.toString(), { signal: AbortSignal.timeout(20_000), redirect: "follow", headers: { Accept: "text/calendar,text/plain,*/*" } });
       lines.push(`The calendar server answered ${res.status}.`);
-      if (!res.ok) return { ok: false, headline: `Could not download the calendar (${res.status}).`, lines, hint: statusHint(res.status), upcoming };
+      if (!res.ok) return { ok: false, headline: `Could not download the calendar (${res.status}).`, lines, hint: icsStatusMessage(res.status, secret.url), upcoming };
       const report = analyzeIcsFeed(await res.text(), timeZone, now);
       lines.push(report.looksLikeCalendar ? `Downloaded a calendar (${Math.max(1, Math.round(report.bytes / 1024))} KB) with ${report.eventsInFile} event${report.eventsInFile === 1 ? "" : "s"} in it.` : "Downloaded something, but it is not a calendar.");
       if (report.problem) return { ok: false, headline: report.problem, lines, hint: report.hint, upcoming: report.upcoming };
