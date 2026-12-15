@@ -357,10 +357,11 @@ export function HubScreen({ token }: { token: string | null }) {
   const screenIsPortrait = usePortrait();
   const photoUrl = useCallback((id: string) => `/api/hub/photo/${encodeURIComponent(id)}${q}`, [q]);
 
-  // Month grid: never cut a day's events off. If any day overflows, show one week less (down to two),
-  // so the weeks left get taller. Starts again from the full count on new data or a turned screen.
+  // Month grid: never cut a day's events off. If any day overflows, show one week less (down to one),
+  // so the weeks left get taller; if even one week can't hold a day, make the text a little smaller.
+  // Starts again from the full count on new data or a turned screen.
   const monthBox = useRef<HTMLDivElement>(null);
-  const [fit, setFit] = useState<{ data: HubData; portrait: boolean; epoch: number; weeks: number } | null>(null);
+  const [fit, setFit] = useState<{ data: HubData; portrait: boolean; epoch: number; weeks: number; shrink: number } | null>(null);
   // Bumped when web fonts finish loading or the window resizes, so the fit is measured again from the full count.
   const [fitEpoch, setFitEpoch] = useState(0);
   useEffect(() => {
@@ -369,19 +370,23 @@ export function HubScreen({ token }: { token: string | null }) {
     window.addEventListener("resize", again);
     return () => window.removeEventListener("resize", again);
   }, []);
-  const fitWeeks = fit && fit.data === data && fit.portrait === screenIsPortrait && fit.epoch === fitEpoch ? fit.weeks : null;
-  // Runs after every render on purpose (fonts and photos change sizes); it only ever removes a week,
-  // and stops at two, so it can't loop.
+  const fitNow = fit && fit.data === data && fit.portrait === screenIsPortrait && fit.epoch === fitEpoch ? fit : null;
+  const fitWeeks = fitNow?.weeks ?? null;
+  const fitShrink = fitNow?.shrink ?? 1;
+  // Runs after every render on purpose (fonts and photos change sizes); it only ever removes a week or
+  // shrinks the text a step, and both stop at a floor, so it can't loop.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     const box = monthBox.current;
     if (!box || !data) return;
     const rows = [...box.querySelectorAll<HTMLElement>("[data-week]")];
-    // Never fewer than two weeks: one very busy day shouldn't hide the rest of the month.
-    if (rows.length <= 2) return;
+    if (!rows.length) return;
     // A day is cut off when its content is taller than its week's row.
     const cut = rows.some((r) => [...r.children].some((day) => (day as HTMLElement).scrollHeight > r.clientHeight + 1));
-    if (cut) setFit({ data, portrait: screenIsPortrait, epoch: fitEpoch, weeks: rows.length - 1 });
+    if (!cut) return;
+    const base = { data, portrait: screenIsPortrait, epoch: fitEpoch };
+    if (rows.length > 1) setFit({ ...base, weeks: rows.length - 1, shrink: 1 });
+    else if (fitShrink > 0.6) setFit({ ...base, weeks: 1, shrink: Math.round(fitShrink * 0.9 * 1000) / 1000 });
   });
 
   if (!data || !clock) {
@@ -875,7 +880,7 @@ export function HubScreen({ token }: { token: string | null }) {
               <div
                 className="mx-[calc(2.5*var(--ub))] mb-[calc(2.5*var(--ub))] flex min-h-0 flex-1 flex-col overflow-hidden rounded-[calc(2*var(--ub))] bg-[#0c0b0a]/80"
                 ref={monthBox}
-                style={{ "--u": `calc(var(--ub) * ${textScale})`, marginBottom: rowReserve } as React.CSSProperties}
+                style={{ "--u": `calc(var(--ub) * ${textScale * fitShrink})`, marginBottom: rowReserve } as React.CSSProperties}
               >
                 <div className="grid shrink-0 grid-cols-7 border-b border-white/10 px-[calc(1*var(--u))] py-[calc(1.2*var(--u))] text-center text-[length:calc(1.9*var(--u))] font-medium uppercase tracking-[0.18em] text-stone-400">
                   {WEEKDAYS.map((d, i) => (
@@ -900,7 +905,7 @@ export function HubScreen({ token }: { token: string | null }) {
                           <div
                             className="mb-[calc(0.8*var(--u))] flex flex-wrap items-center justify-between gap-[calc(0.4*var(--u))]"
                             // The date number matches the weather icon beside it, so it grows with it (up to Medium).
-                            style={textScale > 1.29 ? ({ "--u": "calc(var(--ub) * 1.29)" } as React.CSSProperties) : undefined}
+                            style={textScale > 1.29 ? ({ "--u": `calc(var(--ub) * ${1.29 * fitShrink})` } as React.CSSProperties) : undefined}
                           >
                             {d.isToday ? (
                               <span
