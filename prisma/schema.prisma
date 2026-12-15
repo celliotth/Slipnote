@@ -649,6 +649,10 @@ model HubSettings {
   calendarDays      Int       @default(7)
   /// Weeks in the month grid of the portrait layout (1-6).
   calendarWeeks     Int       @default(4)
+  /// Highlight colour for today on the TV ("" = the default amber).
+  todayColor        String    @default("")
+  /// Month grid text: small | medium | large | xl (xl shows the Big print list instead).
+  calendarTextSize  String    @default("small")
   /// "auto" picks by the screen's shape; "portrait" or "landscape" forces one.
   layout            String    @default("auto")
   /// Look of the tall (portrait) screen: "classic" month grid, "agenda" big-print list, "frame" photo first.

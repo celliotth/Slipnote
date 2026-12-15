@@ -18,6 +18,7 @@ export const displayOverrides = hubSettingsPatch
     showWifi: true,
     calendarDays: true,
     calendarWeeks: true,
+    calendarTextSize: true,
     layout: true,
     style: true,
     photoSeconds: true,

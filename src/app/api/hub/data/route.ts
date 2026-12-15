@@ -128,6 +128,8 @@ export async function GET(req: Request) {
       quietStart: settings.quietStart,
       quietEnd: settings.quietEnd,
       quietMode: settings.quietMode,
+      todayColor: settings.todayColor,
+      calendarTextSize: settings.calendarTextSize,
       cameraSize: settings.cameraSize,
       presenceEnabled: settings.presenceEnabled,
       presenceIdleMinutes: settings.presenceIdleMinutes,

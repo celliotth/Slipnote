@@ -23,6 +23,9 @@ export const hubSettingsPatch = z
     wifiHidden: z.boolean(),
     calendarDays: z.number().int().min(1).max(14),
     calendarWeeks: z.number().int().min(1).max(6),
+    calendarTextSize: z.enum(["small", "medium", "large", "xl"]),
+    /** "" = default amber, else "#rrggbb". */
+    todayColor: z.union([z.literal(""), z.string().regex(/^#[0-9a-fA-F]{6}$/)]),
     layout: z.enum(["auto", "portrait", "landscape"]),
     style: z.enum(["classic", "agenda", "frame"]),
     photoSeconds: z.number().int().min(5).max(600),

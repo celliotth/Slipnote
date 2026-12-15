@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ColorPicker } from "@/components/hub/ColorPicker";
 import { ConnectScreen } from "@/components/hub/ConnectScreen";
 import { CamsSettings } from "@/components/hub/CamsSettings";
+import { FoldCard } from "@/components/hub/FoldCard";
 import { PresenceSettings } from "@/components/hub/PresenceSettings";
 import { ScreenSettings } from "@/components/hub/ScreenSettings";
 import { HUB_PALETTE } from "@/lib/hub/screen-care";
@@ -217,7 +218,7 @@ export default function TvHubPage() {
       {/* Phones and small windows: one column. Wide screens: the preview stays put on the left
           while the settings scroll beside it, in two columns when there is room for both. The
           two columns split the cards in page order, so keyboard and screen-reader order match. */}
-      <div className={`xl:grid xl:items-start xl:gap-x-8 ${portrait ? "xl:grid-cols-[minmax(20rem,30rem)_minmax(0,1fr)]" : "xl:grid-cols-[minmax(0,1fr)_minmax(28rem,1fr)]"}`}>
+      <div className={`xl:grid xl:grid-rows-[auto_1fr] xl:items-start xl:gap-x-8 ${portrait ? "xl:grid-cols-[minmax(20rem,30rem)_minmax(0,1fr)]" : "xl:grid-cols-[minmax(0,1fr)_minmax(28rem,1fr)]"}`}>
       <header className="xl:col-start-2 xl:row-start-1">
       <h1 className="text-[26px] font-semibold tracking-tight">TV hub</h1>
       <p className="mt-1 text-sm text-[var(--muted)]">
@@ -258,8 +259,7 @@ export default function TvHubPage() {
 
       <div className={`flex flex-col xl:col-start-2 xl:row-start-2 ${portrait ? "min-[1600px]:grid min-[1600px]:grid-cols-2 min-[1600px]:items-start min-[1600px]:gap-x-6" : ""}`}>
       <div className={`contents ${portrait ? "min-[1600px]:block" : ""}`}>
-      <section className={`${card} mt-6`} aria-label="Calendar colours">
-        <h2 className="font-medium">Calendar colours</h2>
+      <FoldCard title="Calendar colours">
         <p className="mt-1 text-xs text-[var(--muted)]">
           Tap a dot to pick any colour. These are the calendars you connected; add more on the{" "}
           <Link href="/today" className="underline">
@@ -316,10 +316,9 @@ export default function TvHubPage() {
         ) : (
           <p className="mt-2 text-sm text-[var(--muted)]">No calendars yet. Connect one on the Today page.</p>
         )}
-      </section>
+      </FoldCard>
       {isAdmin ? (
-        <section className={`${card} mt-6`} aria-label="Screens">
-          <h2 className="font-medium">Screens</h2>
+        <FoldCard title="Screens">
           <ul className="mt-2 divide-y divide-[var(--line)] text-sm">
             {data.displays.map((d) => (
               <li key={d.id} className="py-2">
@@ -454,10 +453,9 @@ export default function TvHubPage() {
             )}
             </details>
           </div>
-        </section>
+        </FoldCard>
       ) : null}
-      <section className={`${card} mt-6`} aria-label="What the TV shows">
-        <h2 className="font-medium">What it shows</h2>
+      <FoldCard title="What it shows">
         <div className="divide-y divide-[var(--line)]">
           <Toggle label="Photos" checked={s.showPhotos} disabled={locked} onChange={(v) => save({ showPhotos: v })} />
           <Toggle
@@ -514,7 +512,10 @@ export default function TvHubPage() {
             </div>
           </div>
           <label className="flex items-center justify-between gap-4 py-2">
-            <span className="text-[15px]">Weeks of calendar (month grid)</span>
+            <span>
+              <span className="block text-[15px]">Weeks of calendar (month grid)</span>
+              <span className="block text-xs text-[var(--muted)]">The most it shows. A busy week makes it show fewer, so nothing gets cut off.</span>
+            </span>
             <select className="rounded-lg border border-[var(--line)] bg-[var(--background)] px-2 py-1 text-sm" disabled={locked} value={s.calendarWeeks} onChange={(e) => save({ calendarWeeks: Number(e.target.value) })}>
               {[2, 3, 4, 5, 6].map((n) => (
                 <option key={n} value={n}>
@@ -523,6 +524,43 @@ export default function TvHubPage() {
               ))}
             </select>
           </label>
+          <label className="flex items-center justify-between gap-4 py-2">
+            <span>
+              <span className="block text-[15px]">Calendar text size</span>
+              <span className="block text-xs text-[var(--muted)]">
+                Bigger text shows fewer weeks when a day is busy. On a tall TV, XL shows the Big print list.
+              </span>
+            </span>
+            <select
+              className="rounded-lg border border-[var(--line)] bg-[var(--background)] px-2 py-1 text-sm"
+              disabled={locked}
+              value={s.calendarTextSize}
+              onChange={(e) => save({ calendarTextSize: e.target.value as "small" | "medium" | "large" | "xl" })}
+            >
+              <option value="small">Small</option>
+              <option value="medium">Medium</option>
+              <option value="large">Large</option>
+              <option value="xl">XL</option>
+            </select>
+          </label>
+          <div className="flex items-center justify-between gap-4 py-2">
+            <span className="flex items-center gap-3">
+              {!locked ? (
+                <ColorPicker label="today" value={s.todayColor} fallback="#f59e0b" onChange={(todayColor) => void save({ todayColor })} />
+              ) : (
+                <span className="block h-6 w-6 rounded-full border-2 border-white/30" style={{ background: s.todayColor || "#f59e0b" }} aria-hidden />
+              )}
+              <span>
+                <span className="block text-[15px]">Today&rsquo;s colour</span>
+                <span className="block text-xs text-[var(--muted)]">Outlines today&rsquo;s box on the month grid, with its name and date</span>
+              </span>
+            </span>
+            {!locked && s.todayColor ? (
+              <button type="button" className="shrink-0 text-xs text-[var(--muted)] underline-offset-2 hover:underline" onClick={() => void save({ todayColor: "" })}>
+                Reset
+              </button>
+            ) : null}
+          </div>
           <label className="flex items-center justify-between gap-4 py-2">
             <span className="text-[15px]">Days of calendar (wide screen)</span>
             <select className="rounded-lg border border-[var(--line)] bg-[var(--background)] px-2 py-1 text-sm" disabled={locked} value={s.calendarDays} onChange={(e) => save({ calendarDays: Number(e.target.value) })}>
@@ -543,9 +581,8 @@ export default function TvHubPage() {
             Weather address
           </Link>
         </p>
-      </section>
-      <section className={`${card} mt-6`} aria-label="School">
-        <h2 className="font-medium">School</h2>
+      </FoldCard>
+      <FoldCard title="School">
         <p className="mt-1 text-xs text-[var(--muted)]">
           The school menu shows on each day. Find your school on MealViewer and paste the link to its page. Early release and no-school days are
           spotted from your calendars (events like &ldquo;Early Release&rdquo; or &ldquo;No School&rdquo;) and marked on the day. Set the
@@ -597,11 +634,10 @@ export default function TvHubPage() {
         <p className="mt-2 text-xs text-[var(--muted)]">
           School not on MealViewer? If its menu is a calendar, connect it on the Today page and set it to &ldquo;Lunch menu&rdquo; under Calendar colours.
         </p>
-      </section>
+      </FoldCard>
       </div>
       <div className={`contents ${portrait ? "min-[1600px]:block" : ""}`}>
-      <section className={`${card} mt-6`} aria-label="Guest Wi-Fi">
-        <h2 className="font-medium">Guest Wi-Fi</h2>
+      <FoldCard title="Guest Wi-Fi" alert={s.showWifi && (!s.wifiSsid || (s.wifiSecurity !== "nopass" && !s.wifiPasswordSet))}>
         <p className="mt-1 text-xs text-[var(--muted)]">
           A QR code guests can scan with their phone camera to join. It moves to a new spot on the screen every 10 minutes so it can&rsquo;t burn
           in. The password is stored encrypted and never shown again here.
@@ -656,11 +692,10 @@ export default function TvHubPage() {
         {s.showWifi && (!s.wifiSsid || (s.wifiSecurity !== "nopass" && !s.wifiPasswordSet)) ? (
           <p className="mt-2 text-xs text-amber-300">Add the network name{s.wifiSecurity !== "nopass" ? " and password" : ""} to show the code.</p>
         ) : null}
-      </section>
+      </FoldCard>
       <CamsSettings s={s} locked={locked} save={save} />
       <PresenceSettings s={s} locked={locked} save={save} />
-      <section className={`${card} mt-6`} aria-label="Photos">
-        <h2 className="font-medium">Photos</h2>
+      <FoldCard title="Photos" alert={Boolean(data.photos.driveError && s.driveFolderUrl)}>
         <p className="mt-1 text-xs text-[var(--muted)]">
           {data.photos.driveCount} from Google Drive · {data.photos.uploadCount} uploaded
           {data.photos.driveError && s.driveFolderUrl ? <span className="block text-rose-400">{data.photos.driveError}</span> : null}
@@ -721,9 +756,8 @@ export default function TvHubPage() {
             </select>
           </label>
         </div>
-      </section>
-      <section className={`${card} mt-6`} aria-label="Screen care">
-        <h2 className="font-medium">Burn-in protection</h2>
+      </FoldCard>
+      <FoldCard title="Burn-in protection">
         <p className="mt-1 text-xs text-[var(--muted)]">Keeps a TV that is on all day from getting shapes stuck on it.</p>
         <div className="mt-2 divide-y divide-[var(--line)]">
           <Toggle label="Nudge the layout" hint="Moves everything a few pixels every 3 minutes. You won't notice it." checked={s.pixelShift} disabled={locked} onChange={(v) => save({ pixelShift: v })} />
@@ -768,7 +802,7 @@ export default function TvHubPage() {
             </div>
           </div>
         </div>
-      </section>
+      </FoldCard>
       </div>
       </div>
       </div>
