@@ -563,9 +563,10 @@ export const clientApi = {
       method: "POST",
       body: JSON.stringify({ transcript }),
     }),
-  readSchoolPdf: async (file: File) => {
+  readSchoolPdf: async (file: File | string) => {
     const form = new FormData();
-    form.append("file", file, file.name || "calendar.pdf");
+    if (typeof file === "string") form.append("url", file);
+    else form.append("file", file, file.name || "calendar.pdf");
     const res = await fetch("/api/calendar/school-pdf/read", {
       method: "POST",
       body: form,

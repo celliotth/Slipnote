@@ -36,6 +36,7 @@ export default function SchoolCalendarPage() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [saved, setSaved] = useState<{ label: string; count: number } | null>(null);
+  const [link, setLink] = useState("");
 
   useEffect(() => {
     clientApi
@@ -60,7 +61,7 @@ export default function SchoolCalendarPage() {
     return [...out].filter(([, list]) => list.length > 0);
   }, [events, found]);
 
-  async function read(file: File) {
+  async function read(file: File | string) {
     setMsg(null);
     setSaved(null);
     setBusy(true);
@@ -138,6 +139,25 @@ export default function SchoolCalendarPage() {
           }}
         />
       </label>
+
+      <form
+        className="mt-3 flex gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (link.trim()) void read(link.trim());
+        }}
+      >
+        <input
+          className="min-w-0 flex-1 rounded-lg border border-[var(--line)] bg-[var(--background)] px-3 py-2 text-sm"
+          placeholder="…or paste a link to the PDF (https://…)"
+          inputMode="url"
+          value={link}
+          onChange={(e) => setLink(e.target.value)}
+        />
+        <button type="submit" className={button} disabled={busy || !link.trim()}>
+          Read link
+        </button>
+      </form>
 
       {msg ? (
         <p className={`mt-4 rounded-xl px-4 py-3 text-sm ${msg.ok ? "bg-emerald-500/15 text-emerald-200" : "bg-rose-500/15 text-rose-200"}`}>{msg.text}</p>
