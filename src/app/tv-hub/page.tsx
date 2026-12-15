@@ -31,25 +31,31 @@ function Toggle({ label, hint, checked, onChange, disabled }: { label: string; h
   );
 }
 
-/** The hub page in a small frame, drawn at TV size and scaled down to fit. */
-function HubPreview({ portrait }: { portrait: boolean }) {
+/**
+ * The hub page in a small frame, drawn at TV size and scaled down to fit.
+ * With `fill`, it grows to the space its column gives it (width and height), for the
+ * wide-screen layout where a tall preview stays put beside the settings. With `full`, it
+ * takes the whole width of its column (a wide TV on a wide screen).
+ */
+function HubPreview({ portrait, fill, full }: { portrait: boolean; fill?: boolean; full?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(0);
+  const [size, setSize] = useState({ w: 0, h: 0 });
   useEffect(() => {
     const el = box.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => setWidth(el.clientWidth));
+    const ro = new ResizeObserver(() => setSize({ w: el.clientWidth, h: el.clientHeight }));
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
   const tvW = portrait ? 1080 : 1920;
   const tvH = portrait ? 1920 : 1080;
   // A tall TV preview is kept narrower so it doesn't take the whole phone screen.
-  const maxW = portrait ? 300 : 640;
-  const w = Math.min(width, maxW);
+  // A wide preview on a wide screen also stays short enough to fit the window under its title.
+  const maxW = full ? ((window.innerHeight - 160) * tvW) / tvH : portrait ? 300 : 640;
+  const w = Math.floor(fill && size.h > 0 ? Math.min(size.w, (size.h * tvW) / tvH) : Math.min(size.w, maxW));
   const scale = w / tvW;
   return (
-    <div ref={box} className="mt-3 w-full">
+    <div ref={box} className={fill ? "mt-3 min-h-0 w-full flex-1" : "mt-3 w-full"}>
       <a
         href="/hub"
         target="_blank"
@@ -70,6 +76,19 @@ function HubPreview({ portrait }: { portrait: boolean }) {
       </a>
     </div>
   );
+}
+
+/** True on screens wide enough for the side-by-side layout (Tailwind's xl). */
+function useWide(): boolean {
+  const [wide, setWide] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 80rem)");
+    const on = () => setWide(mq.matches);
+    on();
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  return wide;
 }
 
 function ago(iso: string | null): string {
@@ -100,6 +119,7 @@ export default function TvHubPage() {
   const [calendars, setCalendars] = useState<CalendarSourceWire[]>([]);
   // Bumped after each change so the preview below reloads and shows it.
   const [previewKey, setPreviewKey] = useState(0);
+  const wide = useWide();
 
   const load = useCallback(async () => {
     const me = await clientApi.me();
@@ -190,9 +210,15 @@ export default function TvHubPage() {
     ? `curl -fsSL ${origin}/pi/slipnote-tv-setup.sh | sudo bash -s -- '${link}'${tvOn && tvOff && timesOk ? ` --tv-on ${tvOn} --tv-off ${tvOff}` : ""}`
     : "";
   const locked = !isAdmin;
+  const portrait = s.layout !== "landscape";
 
   return (
-    <div className="mx-auto min-h-dvh max-w-md px-5 pb-28 pt-10 md:max-w-2xl md:px-10 md:pt-14">
+    <div className="mx-auto min-h-dvh max-w-md px-5 pb-28 pt-10 md:max-w-2xl md:px-10 md:pt-14 xl:max-w-none xl:pb-14 xl:pt-6">
+      {/* Phones and small windows: one column. Wide screens: the preview stays put on the left
+          while the settings scroll beside it, in two columns when there is room for both. The
+          two columns split the cards in page order, so keyboard and screen-reader order match. */}
+      <div className={`xl:grid xl:items-start xl:gap-x-8 ${portrait ? "xl:grid-cols-[minmax(20rem,30rem)_minmax(0,1fr)]" : "xl:grid-cols-[minmax(0,1fr)_minmax(28rem,1fr)]"}`}>
+      <header className="xl:col-start-2 xl:row-start-1">
       <h1 className="text-[26px] font-semibold tracking-tight">TV hub</h1>
       <p className="mt-1 text-sm text-[var(--muted)]">
         A wall screen with your calendars, the weather and family photos. Everything is set here, so the TV never needs touching.
@@ -215,8 +241,10 @@ export default function TvHubPage() {
       </div>
       {locked ? <p className="mt-3 text-xs text-[var(--muted)]">Only an admin can change these settings. You can add photos.</p> : null}
       {msg ? <p className="mt-3 rounded-lg bg-amber-500/10 px-3 py-2 text-sm text-amber-300" role="status">{msg}</p> : null}
+      </header>
 
-      <section className={`${card} mt-6`} aria-label="Preview">
+      <aside className={`xl:sticky xl:top-6 xl:col-start-1 xl:row-span-2 xl:row-start-1 ${portrait ? "xl:flex xl:h-[calc(100dvh-3rem)] xl:flex-col" : ""}`}>
+      <section className={`${card} mt-6 xl:mt-0 ${portrait ? "xl:flex xl:min-h-0 xl:flex-1 xl:flex-col" : ""}`} aria-label="Preview">
         <div className="flex items-center justify-between gap-3">
           <h2 className="font-medium">Preview</h2>
           <a href="/hub" target="_blank" rel="noopener" className="text-sm text-amber-400 underline-offset-2 hover:underline">
@@ -224,9 +252,12 @@ export default function TvHubPage() {
           </a>
         </div>
         <p className="mt-1 text-xs text-[var(--muted)]">What the TV shows right now. It updates when you change something here.</p>
-        <HubPreview key={previewKey} portrait={data.settings.layout !== "landscape"} />
+        <HubPreview key={`${previewKey}-${wide ? "w" : "n"}`} portrait={portrait} fill={wide && portrait} full={wide && !portrait} />
       </section>
+      </aside>
 
+      <div className={`flex flex-col xl:col-start-2 xl:row-start-2 ${portrait ? "min-[1600px]:grid min-[1600px]:grid-cols-2 min-[1600px]:items-start min-[1600px]:gap-x-6" : ""}`}>
+      <div className={`contents ${portrait ? "min-[1600px]:block" : ""}`}>
       <section className={`${card} mt-6`} aria-label="Calendar colours">
         <h2 className="font-medium">Calendar colours</h2>
         <p className="mt-1 text-xs text-[var(--muted)]">
@@ -286,7 +317,6 @@ export default function TvHubPage() {
           <p className="mt-2 text-sm text-[var(--muted)]">No calendars yet. Connect one on the Today page.</p>
         )}
       </section>
-
       {isAdmin ? (
         <section className={`${card} mt-6`} aria-label="Screens">
           <h2 className="font-medium">Screens</h2>
@@ -426,7 +456,6 @@ export default function TvHubPage() {
           </div>
         </section>
       ) : null}
-
       <section className={`${card} mt-6`} aria-label="What the TV shows">
         <h2 className="font-medium">What it shows</h2>
         <div className="divide-y divide-[var(--line)]">
@@ -515,7 +544,6 @@ export default function TvHubPage() {
           </Link>
         </p>
       </section>
-
       <section className={`${card} mt-6`} aria-label="School">
         <h2 className="font-medium">School</h2>
         <p className="mt-1 text-xs text-[var(--muted)]">
@@ -570,7 +598,8 @@ export default function TvHubPage() {
           School not on MealViewer? If its menu is a calendar, connect it on the Today page and set it to &ldquo;Lunch menu&rdquo; under Calendar colours.
         </p>
       </section>
-
+      </div>
+      <div className={`contents ${portrait ? "min-[1600px]:block" : ""}`}>
       <section className={`${card} mt-6`} aria-label="Guest Wi-Fi">
         <h2 className="font-medium">Guest Wi-Fi</h2>
         <p className="mt-1 text-xs text-[var(--muted)]">
@@ -628,10 +657,8 @@ export default function TvHubPage() {
           <p className="mt-2 text-xs text-amber-300">Add the network name{s.wifiSecurity !== "nopass" ? " and password" : ""} to show the code.</p>
         ) : null}
       </section>
-
       <CamsSettings s={s} locked={locked} save={save} />
       <PresenceSettings s={s} locked={locked} save={save} />
-
       <section className={`${card} mt-6`} aria-label="Photos">
         <h2 className="font-medium">Photos</h2>
         <p className="mt-1 text-xs text-[var(--muted)]">
@@ -695,7 +722,6 @@ export default function TvHubPage() {
           </label>
         </div>
       </section>
-
       <section className={`${card} mt-6`} aria-label="Screen care">
         <h2 className="font-medium">Burn-in protection</h2>
         <p className="mt-1 text-xs text-[var(--muted)]">Keeps a TV that is on all day from getting shapes stuck on it.</p>
@@ -743,6 +769,9 @@ export default function TvHubPage() {
           </div>
         </div>
       </section>
+      </div>
+      </div>
+      </div>
     </div>
   );
 }

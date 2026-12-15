@@ -38,6 +38,11 @@ const MoreIcon = ({ className }: IconProps) => (
     <circle cx="18.5" cy="12" r="1.6" />
   </svg>
 );
+const ChevronIcon = ({ className }: IconProps) => (
+  <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d="M6 9l6 6 6-6" />
+  </svg>
+);
 const PenIcon = ({ className }: IconProps) => (
   <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
     <path d="M12 5v14M5 12h14" />
@@ -109,8 +114,22 @@ const SIDEBAR: { title?: string; links: { href: string; label: string; adminOnly
   },
 ];
 
+/** The titled sidebar group that holds the page you are on ("" when it is a top link). */
+function groupFor(is: (p: string) => boolean): string {
+  return SIDEBAR.find((g) => g.title && g.links.some((l) => is(l.href)))?.title ?? "";
+}
+
 function Sidebar({ is }: { is: (p: string) => boolean }) {
   const [signingOut, setSigningOut] = useState(false);
+  // One group open at a time, like a drop-down. It starts on the group of the page you are on,
+  // and moves there again whenever you go to a page in another group.
+  const here = groupFor(is);
+  const [openGroup, setOpenGroup] = useState<string | null>(here);
+  const [lastHere, setLastHere] = useState(here);
+  if (here !== lastHere) {
+    setLastHere(here);
+    if (here) setOpenGroup(here);
+  }
   const [isAdmin, setIsAdmin] = useState(false);
   const [isChild, setIsChild] = useState(false);
   useEffect(() => {
@@ -147,28 +166,50 @@ function Sidebar({ is }: { is: (p: string) => boolean }) {
         Write a note
       </Link>
       <nav className="mt-6 flex-1 overflow-y-auto">
-        {SIDEBAR.map((g, i) => (
-          <div key={i} className={i === 0 ? "" : "mt-4"}>
-            {g.title ? <p className="mb-1 px-3 text-xs text-[var(--muted)]">{g.title}</p> : null}
-            <ul>
-              {g.links.filter((l) => (!l.adminOnly || isAdmin) && !(l.hideForChild && isChild)).map((l) => (
-                <li key={l.href}>
-                  <Link
-                    href={l.href}
-                    aria-current={is(l.href) ? "page" : undefined}
-                    className={`block rounded-lg px-3 py-1.5 text-[15px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
-                      is(l.href)
-                        ? "bg-[var(--surface)] font-medium text-[var(--accent)]"
-                        : "text-[var(--foreground)]/80 hover:bg-[var(--surface)]"
-                    }`}
-                  >
-                    {l.label}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
+        {SIDEBAR.map((g, i) => {
+          const links = g.links.filter((l) => (!l.adminOnly || isAdmin) && !(l.hideForChild && isChild));
+          if (!links.length) return null;
+          const key = g.title ?? "";
+          const open = !g.title || openGroup === key;
+          return (
+            <div key={i} className={i === 0 ? "" : "mt-3"}>
+              {g.title ? (
+                <button
+                  type="button"
+                  aria-expanded={open}
+                  onClick={() => setOpenGroup(open ? null : key)}
+                  className={`mb-1 flex w-full items-center gap-2 rounded-md px-3 py-1 text-left text-xs outline-none hover:text-[var(--foreground)] focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                    !open && key === here ? "font-medium text-[var(--accent)]" : "text-[var(--muted)]"
+                  }`}
+                >
+                  <span>{g.title}</span>
+                  {!open && key === here ? <span className="sr-only">(the page you are on is in here)</span> : null}
+                  <span className="h-px flex-1 bg-[var(--line)]" aria-hidden />
+                  <ChevronIcon className={`h-3.5 w-3.5 shrink-0 transition-transform ${open ? "" : "-rotate-90"}`} />
+                </button>
+              ) : null}
+              {open ? (
+                <ul>
+                  {links.map((l) => (
+                    <li key={l.href}>
+                      <Link
+                        href={l.href}
+                        aria-current={is(l.href) ? "page" : undefined}
+                        className={`block rounded-lg px-3 py-1.5 text-[15px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                          is(l.href)
+                            ? "bg-[var(--surface)] font-medium text-[var(--accent)]"
+                            : "text-[var(--foreground)]/80 hover:bg-[var(--surface)]"
+                        }`}
+                      >
+                        {l.label}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          );
+        })}
       </nav>
       <button
         type="button"
