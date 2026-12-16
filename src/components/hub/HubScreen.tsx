@@ -357,8 +357,8 @@ export function HubScreen({ token }: { token: string | null }) {
   const screenIsPortrait = usePortrait();
   const photoUrl = useCallback((id: string) => `/api/hub/photo/${encodeURIComponent(id)}${q}`, [q]);
 
-  // Month grid: never cut a day's events off. If any day overflows, show one week less (down to one),
-  // so the weeks left get taller; if even one week can't hold a day, make the text a little smaller.
+  // Month grid: never cut a day's events off. Weeks share the height by how busy they are; if they
+  // still don't fit, show fewer weeks and then smaller text (see the steps below).
   // Starts again from the full count on new data or a turned screen.
   const monthBox = useRef<HTMLDivElement>(null);
   const [fit, setFit] = useState<{ data: HubData; portrait: boolean; epoch: number; weeks: number; shrink: number } | null>(null);
@@ -381,12 +381,35 @@ export function HubScreen({ token }: { token: string | null }) {
     if (!box || !data) return;
     const rows = [...box.querySelectorAll<HTMLElement>("[data-week]")];
     if (!rows.length) return;
-    // A day is cut off when its content is taller than its week's row.
-    const cut = rows.some((r) => [...r.children].some((day) => (day as HTMLElement).scrollHeight > r.clientHeight + 1));
-    if (!cut) return;
+    // Each week needs the height of its busiest day. Measured from the day's last item, so it doesn't
+    // depend on how tall the row is now (and offsets ignore the burn-in scale).
+    const needs = rows.map((r) => {
+      const tallest = Math.max(
+        0,
+        ...[...r.children].map((day) => {
+          const last = day.lastElementChild as HTMLElement | null;
+          return last ? last.offsetTop + last.offsetHeight : 0;
+        }),
+      );
+      return Math.ceil(tallest + (r.offsetHeight - r.clientHeight) + 4);
+    });
+    const header = box.firstElementChild as HTMLElement | null;
+    const room = box.clientHeight - (header?.offsetHeight ?? 0);
+    if (needs.reduce((a, b) => a + b, 0) <= room) {
+      // Everything fits: a busy week gets the height it needs and a quiet one gives up its spare room;
+      // whatever is left over is shared out evenly.
+      rows.forEach((r, i) => (r.style.flex = `1 0 ${needs[i]}px`));
+      return;
+    }
+    rows.forEach((r) => (r.style.flex = ""));
+    // Too much for the space: drop a week (down to two), then make the text a little smaller (to about
+    // 75%), then show just this week, then shrink again (to 60%).
     const base = { data, portrait: screenIsPortrait, epoch: fitEpoch };
-    if (rows.length > 1) setFit({ ...base, weeks: rows.length - 1, shrink: 1 });
-    else if (fitShrink > 0.6) setFit({ ...base, weeks: 1, shrink: Math.round(fitShrink * 0.9 * 1000) / 1000 });
+    const smaller = Math.round(fitShrink * 0.9 * 1000) / 1000;
+    if (rows.length > 2) setFit({ ...base, weeks: rows.length - 1, shrink: 1 });
+    else if (rows.length === 2 && fitShrink > 0.8) setFit({ ...base, weeks: 2, shrink: smaller });
+    else if (rows.length === 2) setFit({ ...base, weeks: 1, shrink: 1 });
+    else if (fitShrink > 0.6) setFit({ ...base, weeks: 1, shrink: smaller });
   });
 
   if (!data || !clock) {
@@ -897,7 +920,7 @@ export function HubScreen({ token }: { token: string | null }) {
                       return (
                         <div
                           key={d.date}
-                          className={`min-w-0 overflow-hidden px-[calc(0.6*var(--ub))] pt-[calc(1*var(--u))] ${d.isPast ? "opacity-40" : ""} ${di > 0 ? "border-l border-white/5" : ""} ${
+                          className={`relative min-w-0 overflow-hidden px-[calc(0.6*var(--ub))] pt-[calc(1*var(--u))] ${d.isPast ? "opacity-40" : ""} ${di > 0 ? "border-l border-white/5" : ""} ${
                             d.isToday ? "rounded-[calc(1*var(--u))]" : ""
                           }`}
                           style={d.isToday ? { boxShadow: `inset 0 0 0 calc(0.35 * var(--u)) ${today}`, background: `${today}26` } : undefined}
