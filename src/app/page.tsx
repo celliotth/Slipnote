@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ReceiptPreview } from "@/components/ReceiptPreview";
 import {
   clientApi,
@@ -33,12 +33,28 @@ export default function HomePage() {
   const [held, setHeld] = useState(0);
   const [mine, setMine] = useState<Awaited<ReturnType<typeof clientApi.myChores>> | null>(null);
   const [now, setNow] = useState<Date | null>(null);
+  // The day picked on the "Coming up" calendar (null = today); the slip on the left follows it.
+  const [slipDate, setSlipDate] = useState<string | null>(null);
+  const slipDateRef = useRef<string | null>(null);
+  const slipRequest = useRef(0);
 
   const loadSlip = useCallback(async () => {
-    const res = await clientApi.printPreview({ kind: "today" });
+    const date = slipDateRef.current;
+    const ticket = ++slipRequest.current;
+    const res = await clientApi.printPreview(date ? { kind: "today", date } : { kind: "today" });
+    if (ticket !== slipRequest.current) return; // a newer day was picked while this one loaded
     setPreview(res.previewItems);
     setPendingReceipt(res.receipt);
   }, []);
+
+  function pickDay(date: string | null) {
+    slipDateRef.current = date;
+    setSlipDate(date);
+    setStatus(null);
+    setPendingReceipt(null);
+    setPreview(null);
+    loadSlip().catch(() => setStatus("Couldn't load that day"));
+  }
 
   const load = useCallback(async () => {
     const me = await clientApi.me();
@@ -113,7 +129,7 @@ export default function HomePage() {
     setPrinting(true);
     setStatus(null);
     try {
-      await clientApi.printEnqueue({ label: "Today slip", receipt: pendingReceipt });
+      await clientApi.printEnqueue({ label: slipDate ? `Slip for ${slipDate}` : "Today slip", receipt: pendingReceipt });
       setStatus("Sent to the printer");
     } catch (e) {
       setStatus(e instanceof Error ? e.message : "Could not print");
@@ -123,6 +139,9 @@ export default function HomePage() {
   }
 
   const primaryList = lists[0];
+  const slipDay = slipDate
+    ? new Date(`${slipDate}T12:00:00`).toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" })
+    : null;
   const date = now?.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }) ?? "";
   // Finished tasks leave the main page; they wait in "Completed" in case of a mistake.
   const visibleLists = lists
@@ -196,7 +215,21 @@ export default function HomePage() {
       ) : null}
 
       <div className="md:mt-10 md:grid md:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] md:items-start md:gap-14">
-      <section className="mt-8 md:sticky md:top-10 md:mt-0" aria-label="Today's slip">
+      <section className="mt-8 md:sticky md:top-10 md:mt-0" aria-label={slipDay ? `Slip for ${slipDay}` : "Today's slip"}>
+        {slipDay ? (
+          <div className="mb-3 flex items-center justify-between gap-3 rounded-xl border border-[var(--accent)] px-3 py-2 text-sm">
+            <span>
+              Showing <span className="font-medium">{slipDay}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => pickDay(null)}
+              className="shrink-0 rounded-lg border border-[var(--line)] px-2.5 py-1 text-xs outline-none hover:bg-[var(--surface)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            >
+              Back to today
+            </button>
+          </div>
+        ) : null}
         {preview ? (
           <ReceiptPreview items={preview} bare />
         ) : (
@@ -209,7 +242,7 @@ export default function HomePage() {
             disabled={!pendingReceipt || printing}
             className="glow-accent flex-1 rounded-2xl bg-[var(--accent)] py-3.5 text-base font-semibold text-[var(--background)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--background)] active:scale-[0.99] disabled:opacity-40"
           >
-            {printing ? "Sending…" : "Print today's slip"}
+            {printing ? "Sending…" : slipDay ? `Print ${slipDay.split(",")[0]}'s slip` : "Print today's slip"}
           </button>
         </div>
         <p aria-live="polite" className="mt-3 min-h-5 text-center text-sm text-[var(--muted)]">
@@ -271,7 +304,7 @@ export default function HomePage() {
           </details>
         ) : null}
 
-        <ComingUp />
+        <ComingUp picked={slipDate} onPick={pickDay} />
       </section>
 
       {primaryList ? (

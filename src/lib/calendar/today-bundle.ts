@@ -1,7 +1,13 @@
 import { formatFamilyDailyReceipt, formatTodayCombinedReceipt } from "@slipnote/print-engine";
 import { defaultColumnsForWidth } from "@slipnote/config";
 import { prisma } from "@/lib/db";
-import { fetchTodayOpenItems, fetchTodayOpenItemsWithAssignee, todayRowsForReceipt } from "@/lib/todos/today-items";
+import { DateTime } from "luxon";
+import {
+  fetchOpenItemsDueBetween,
+  fetchTodayOpenItems,
+  fetchTodayOpenItemsWithAssignee,
+  todayRowsForReceipt,
+} from "@/lib/todos/today-items";
 import {
   fetchTodayCalendarEventsForHousehold,
   fetchTodayCalendarEventsForUser,
@@ -25,32 +31,59 @@ const householdMorningSelect = {
   verseBundle: true,
 } as const;
 
+/**
+ * One person's daily slip. With `forDate` ("yyyy-MM-dd", the household's calendar) it shows that day
+ * instead: its events, tasks due that day, that weekday's chores and dinner, and the day's forecast.
+ * The quote and verse stay today's.
+ */
 export async function buildTodaySlipForUser(
   householdId: string,
   userId: string,
   columns = 48,
   now = new Date(),
+  forDate?: string,
 ): Promise<ReceiptBuildResult> {
   const household = await prisma.household.findUniqueOrThrow({
     where: { id: householdId },
     select: householdMorningSelect,
   });
-  const events = await fetchTodayCalendarEventsForUser(householdId, userId, household.timeZone, now);
-  const todos = await fetchTodayOpenItems(householdId, userId, now);
   const { localDate } = householdLocalClock(now, household.timeZone);
-  const extras = await buildTodaySlipExtras({ ...household, householdId, now });
+  const otherDay = forDate && forDate !== localDate ? forDate : undefined;
+  // Noon on the picked day in the household's zone: safely inside that day for every lookup below.
+  const dayRef = otherDay
+    ? DateTime.fromISO(otherDay, { zone: household.timeZone }).set({ hour: 12 }).toJSDate()
+    : now;
+  const events = await fetchTodayCalendarEventsForUser(householdId, userId, household.timeZone, dayRef);
+  const todos = otherDay
+    ? await (async () => {
+        const { startUtc, endUtc } = zonedDayRange(household.timeZone, dayRef);
+        return fetchOpenItemsDueBetween(householdId, userId, startUtc, endUtc);
+      })()
+    : await fetchTodayOpenItems(householdId, userId, now);
+  const extras = await buildTodaySlipExtras({
+    ...household,
+    householdId,
+    now,
+    ...(otherDay ? { forecastDate: otherDay, dayRef } : {}),
+  });
   const person = await prisma.user.findUnique({ where: { id: userId }, select: { name: true } });
   const child = await childProfileForUser(userId);
-  const chores = child ? await choresForToday(child.id, householdId, now) : undefined;
-  const completedYesterday = await countCompletedYesterday({
-    householdId,
-    userId,
-    childId: child?.id ?? null,
-    timeZone: household.timeZone,
-    now,
-  });
+  const chores = child ? await choresForToday(child.id, householdId, dayRef) : undefined;
+  const completedYesterday = otherDay
+    ? 0
+    : await countCompletedYesterday({
+        householdId,
+        userId,
+        childId: child?.id ?? null,
+        timeZone: household.timeZone,
+        now,
+      });
+  const dayLabel = otherDay
+    ? DateTime.fromISO(otherDay, { zone: household.timeZone }).toFormat("cccc, LLL d")
+    : undefined;
   return formatTodayCombinedReceipt({
-    subtitle: `Today · ${localDate}`,
+    subtitle: dayLabel ? `${dayLabel} · ${otherDay}` : `Today · ${localDate}`,
+    dayLabel,
     forName: person?.name,
     chores,
     completedYesterday,

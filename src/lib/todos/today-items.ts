@@ -19,8 +19,8 @@ export function sortTodayOpenItems(items: TodayTodoRow[], now = new Date()): Tod
   });
 }
 
-export function todayOpenItemWhere(householdId: string, userId: string) {
-  const end = endOfDay(new Date());
+export function todayOpenItemWhere(householdId: string, userId: string, now = new Date()) {
+  const end = endOfDay(now);
   return {
     list: listWhereVisibleToUser(householdId, userId),
     status: { not: "DONE" as const },
@@ -36,10 +36,32 @@ export async function fetchTodayOpenItems(
   now = new Date(),
 ): Promise<TodayTodoRow[]> {
   const items = await prisma.todoItem.findMany({
-    where: todayOpenItemWhere(householdId, userId),
+    where: todayOpenItemWhere(householdId, userId, now),
     select: { id: true, title: true, dueAt: true, status: true },
   });
   return sortTodayOpenItems(items, now);
+}
+
+/**
+ * Open tasks due on another day (between `startUtc` and `endUtc`), for a slip about that day.
+ * Unlike today's slip, undated and overdue tasks are left out: they belong to today.
+ */
+export async function fetchOpenItemsDueBetween(
+  householdId: string,
+  userId: string,
+  startUtc: Date,
+  endUtc: Date,
+): Promise<TodayTodoRow[]> {
+  const items = await prisma.todoItem.findMany({
+    where: {
+      list: listWhereVisibleToUser(householdId, userId),
+      status: { not: "DONE" },
+      dueAt: { gte: startUtc, lte: endUtc },
+      AND: [{ OR: [{ assigneeId: null }, { assigneeId: userId }] }],
+    },
+    select: { id: true, title: true, dueAt: true, status: true },
+  });
+  return sortTodayOpenItems(items, startUtc);
 }
 
 /** Scheduled household slip: shared lists only (no private lists). */

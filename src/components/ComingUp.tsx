@@ -8,10 +8,22 @@ type Upcoming = Awaited<ReturnType<typeof clientApi.upcomingEvents>>;
 
 const parse = (iso: string) => new Date(`${iso}T12:00:00`);
 
-/** A small two-week calendar: tap a day to see what is on it. */
-export function ComingUp() {
+/**
+ * A small two-week calendar: tap a day to see what is on it. `onPick` tells the page which day is
+ * picked (null = back to today) so the slip beside it can follow.
+ */
+export function ComingUp({
+  picked: pickedProp,
+  onPick,
+}: { picked?: string | null; onPick?: (date: string | null) => void } = {}) {
   const [data, setData] = useState<Upcoming | null>(null);
-  const [picked, setPicked] = useState<string | null>(null);
+  const [ownPick, setOwnPick] = useState<string | null>(null);
+  const picked = onPick ? (pickedProp ?? null) : ownPick;
+  const setPicked = (date: string) => {
+    const next = data && date === data.days[0]?.date ? null : date;
+    if (onPick) onPick(next);
+    else setOwnPick(next);
+  };
 
   useEffect(() => {
     clientApi.upcomingEvents().then(setData).catch(() => setData(null));
