@@ -15,7 +15,7 @@ const ALERTS = [
   ["motion", "Any movement (cars, animals, trees…)"],
 ] as const;
 
-type Save = (patch: Partial<HubSettingsWire>, okText?: string) => Promise<boolean>;
+type Save = (patch: Parameters<typeof clientApi.patchHubSettings>[0], okText?: string) => Promise<boolean>;
 
 function Check({ label, checked, disabled, onChange }: { label: string; checked: boolean; disabled?: boolean; onChange: (v: boolean) => void }) {
   return (
@@ -154,10 +154,12 @@ export function CamsSettings({ s, locked, save }: { s: HubSettingsWire; locked: 
         </select>
       </label>
       <p className="mt-2 text-xs text-[var(--muted)]">
-        The cam, the front door and the guest Wi-Fi QR sit side by side along the bottom, whichever are turned on, and the row moves between
+        The cam, the security camera, the front door and the guest Wi-Fi QR sit side by side along the bottom, whichever are turned on, and the row moves between
         left, middle and right every 5 minutes so it can&rsquo;t burn in. Each screen can pick its own under Screens. On a Raspberry Pi 2 or 3,
         keep it small.
       </p>
+
+      <SecurityCamSettings s={s} locked={locked} save={save} />
 
       <h2 className="mt-6 font-medium">Front door (Nest doorbell)</h2>
       {!nest ? (
@@ -218,5 +220,142 @@ export function CamsSettings({ s, locked, save }: { s: HubSettingsWire; locked: 
         </>
       )}
     </FoldCard>
+  );
+}
+
+/** The security camera: any camera on the home network with a snapshot (still picture) address. */
+function SecurityCamSettings({ s, locked, save }: { s: HubSettingsWire; locked: boolean; save: Save }) {
+  const [name, setName] = useState(s.securityCamName);
+  const [url, setUrl] = useState(s.securityCamUrl);
+  const [user, setUser] = useState(s.securityCamUser);
+  const [password, setPassword] = useState("");
+  const [test, setTest] = useState<{ busy?: boolean; error?: string; img?: string } | null>(null);
+  // After a save the server may have tidied the address (an rtsp link, a login inside it): show what it kept.
+  const [savedPair, setSavedPair] = useState(`${s.securityCamUrl}\n${s.securityCamUser}`);
+  if (savedPair !== `${s.securityCamUrl}\n${s.securityCamUser}`) {
+    setSavedPair(`${s.securityCamUrl}\n${s.securityCamUser}`);
+    setUrl(s.securityCamUrl);
+    setUser(s.securityCamUser);
+  }
+
+  useEffect(() => () => {
+    if (test?.img) URL.revokeObjectURL(test.img);
+  }, [test]);
+
+  async function runTest() {
+    setTest({ busy: true });
+    try {
+      const res = await fetch(`/api/hub/security-cam?t=${Date.now()}`, { cache: "no-store", credentials: "include" });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { error?: string };
+        setTest({ error: body.error ?? "The camera didn't send a picture." });
+        return;
+      }
+      setTest({ img: URL.createObjectURL(await res.blob()) });
+    } catch {
+      setTest({ error: "Couldn't reach SlipNote." });
+    }
+  }
+
+  async function saveCam() {
+    const patch: Parameters<Save>[0] = {
+      securityCamName: name.trim() || "Security camera",
+      securityCamUrl: url.trim(),
+      securityCamUser: user.trim(),
+    };
+    if (password) patch.securityCamPassword = password;
+    const ok = await save(patch, "Camera saved.");
+    if (ok) {
+      setPassword("");
+      if (url.trim()) void runTest();
+      else setTest(null);
+    }
+  }
+
+  return (
+    <>
+      <h2 className="mt-6 font-medium">Security camera</h2>
+      <p className="mt-1 text-xs text-[var(--muted)]">
+        Show one of your own cameras along the bottom of the TV, as a picture that refreshes every 2 seconds. Works with most cameras that have a
+        snapshot (still picture) address. SlipNote&rsquo;s server signs in to the camera, so its password never reaches the TV.
+      </p>
+      <Check
+        label="Show the security camera on the TV"
+        checked={s.securityCamEnabled}
+        disabled={locked || !s.securityCamUrl}
+        onChange={(v) => void save({ securityCamEnabled: v })}
+      />
+      <label className="mt-3 block text-sm">
+        Name on the TV
+        <input className={`${input} mt-1`} disabled={locked} maxLength={40} placeholder="Driveway" value={name} onChange={(e) => setName(e.target.value)} />
+      </label>
+      <label className="mt-2 block text-sm">
+        Camera address
+        <input
+          className={`${input} mt-1`}
+          disabled={locked}
+          inputMode="url"
+          autoComplete="off"
+          placeholder="http://192.168.1.64/ISAPI/Streaming/channels/101/picture"
+          value={url}
+          onChange={(e) => setUrl(e.target.value)}
+        />
+      </label>
+      <p className="mt-1 text-xs text-[var(--muted)]">
+        The camera&rsquo;s snapshot address. For Hikvision cameras (and brands built on them) you can paste the same rtsp:// link you use in VLC, or
+        just the camera&rsquo;s IP address. Other brands: Dahua/Amcrest use <code>/cgi-bin/snapshot.cgi</code>, Reolink{" "}
+        <code>/cgi-bin/api.cgi?cmd=Snap&amp;channel=0</code>. A username and password inside the link are moved to the boxes below.
+      </p>
+      <div className="mt-2 grid grid-cols-2 gap-2">
+        <label className="block text-sm">
+          Username
+          <input className={`${input} mt-1`} disabled={locked} autoComplete="off" value={user} onChange={(e) => setUser(e.target.value)} />
+        </label>
+        <label className="block text-sm">
+          Password
+          <input
+            className={`${input} mt-1`}
+            disabled={locked}
+            type="password"
+            autoComplete="new-password"
+            placeholder={s.securityCamPasswordSet ? "Saved (type to change)" : ""}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+        </label>
+      </div>
+      {!locked ? (
+        <div className="mt-2 flex flex-wrap gap-2">
+          <button type="button" className={button} onClick={() => void saveCam()}>
+            Save camera
+          </button>
+          <button
+            type="button"
+            className="rounded-lg border border-[var(--line)] px-3 py-1.5 text-sm disabled:opacity-50"
+            disabled={!s.securityCamUrl || test?.busy}
+            onClick={() => void runTest()}
+          >
+            {test?.busy ? "Testing…" : "Test"}
+          </button>
+          {s.securityCamPasswordSet ? (
+            <button
+              type="button"
+              className="rounded-lg border border-[var(--line)] px-3 py-1.5 text-sm"
+              onClick={() => void save({ securityCamPassword: "" }, "Camera password removed.")}
+            >
+              Remove password
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      {test?.error ? <p className="mt-2 text-sm text-rose-300">{test.error}</p> : null}
+      {test?.img ? (
+        <div className="mt-3 overflow-hidden rounded-xl bg-black">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={test.img} alt="Security camera test" className="block aspect-video w-full object-cover" />
+          <p className="px-3 py-1.5 text-xs text-emerald-300">Working. The TV shows a fresh picture like this every 2 seconds.</p>
+        </div>
+      ) : null}
+    </>
   );
 }

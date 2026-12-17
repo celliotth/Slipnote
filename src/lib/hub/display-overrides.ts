@@ -29,6 +29,7 @@ export const displayOverrides = hubSettingsPatch
     cameraSize: true,
     doorbellEnabled: true,
     doorbellAlwaysOn: true,
+    securityCamEnabled: true,
     presenceEnabled: true,
     presenceIdleMinutes: true,
     screensaverStyle: true,

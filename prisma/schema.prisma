@@ -688,6 +688,15 @@ model HubSettings {
   doorbellAlwaysOn  Boolean   @default(true)
   /// What flashes the screen and pops up the door view, comma separated: "ring", "person", "motion".
   doorbellAlerts    String    @default("ring,person")
+  /// Security camera tile: a still picture from a camera on the home network, refreshed every 2 seconds.
+  securityCamEnabled Boolean  @default(false)
+  /// Its label on the TV, e.g. "Driveway".
+  securityCamName   String    @default("Security camera")
+  /// The camera's snapshot address (no login in it).
+  securityCamUrl    String    @default("")
+  securityCamUser   String    @default("")
+  /// The camera's password, encrypted at rest; never sent to a browser.
+  securityCamSecretCiphertext String @default("")
   /// Wake on motion: a webcam on the TV box watches for someone nearby (in the browser, on the box).
   presenceEnabled   Boolean   @default(false)
   /// Minutes with nobody seen before the screensaver starts.

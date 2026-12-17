@@ -116,6 +116,9 @@ export async function GET(req: Request) {
     }
   }
 
+  // Security camera: only its name; the screen fetches the picture from /api/hub/security-cam every 2 seconds.
+  const securityCam = settings.securityCamEnabled && settings.securityCamUrl ? { name: settings.securityCamName || "Security camera" } : null;
+
   return jsonOk({
     build: process.env.SLIPNOTE_BUILD ?? "dev",
     reloadVersion: settings.reloadVersion,
@@ -149,6 +152,7 @@ export async function GET(req: Request) {
       screensaverEffect: settings.screensaverEffect,
     },
     camera,
+    securityCam,
     doorbell,
     weather,
     weatherMissing: settings.showWeather && (household.weatherLat == null || household.weatherLon == null),
