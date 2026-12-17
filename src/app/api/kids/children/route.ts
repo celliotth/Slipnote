@@ -4,6 +4,7 @@ import { jsonError, jsonOk } from "@/lib/api";
 import { requireApiAuth } from "@/lib/auth/guard";
 import { parseDays } from "@/lib/kids/schedule";
 import { hashPassword } from "@/lib/auth/password";
+import { zonedDayRange } from "@/lib/calendar/local-day";
 
 export async function GET() {
   const auth = await requireApiAuth();
@@ -15,6 +16,20 @@ export async function GET() {
     },
     orderBy: { createdAt: "asc" },
   });
+  // Chores ticked off today (household time zone), so the page shows them as done after a refresh.
+  const household = await prisma.household.findUnique({
+    where: { id: auth.session!.householdId },
+    select: { timeZone: true },
+  });
+  const { startUtc, endUtc } = zonedDayRange(household?.timeZone || "America/Chicago", new Date());
+  const doneToday = new Set(
+    (
+      await prisma.choreCompletion.findMany({
+        where: { childId: { in: children.map((c) => c.id) }, completedAt: { gte: startUtc, lt: endUtc } },
+        select: { choreId: true },
+      })
+    ).map((d) => d.choreId),
+  );
   return jsonOk({
     children: children.map((c) => ({
       id: c.id,
@@ -27,6 +42,7 @@ export async function GET() {
         title: ch.title,
         points: ch.points,
         days: parseDays(ch.days),
+        doneToday: doneToday.has(ch.id),
       })),
     })),
   });

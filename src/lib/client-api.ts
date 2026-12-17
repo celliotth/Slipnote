@@ -476,7 +476,7 @@ export const clientApi = {
         points: number;
         streak: number;
         hasPin: boolean;
-        chores: { id: string; title: string; points: number; days: number[] }[];
+        chores: { id: string; title: string; points: number; days: number[]; doneToday: boolean }[];
       }[];
     }>("/api/kids/children"),
   createChild: (body: { name: string; pin?: string }) =>
