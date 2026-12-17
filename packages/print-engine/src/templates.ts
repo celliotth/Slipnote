@@ -152,6 +152,8 @@ export function formatTodayCombinedReceipt(input: {
   chores?: { title: string; points: number; done: boolean }[];
   /** Tasks finished yesterday; a thank-you line is printed at the bottom when above zero. */
   completedYesterday?: number;
+  /** The day the slip is about when it is not today, e.g. "Friday, Dec 19" (changes the empty-day wording). */
+  dayLabel?: string;
   extras?: {
     weatherLine?: string | null;
     /** Tonight's planned dinner. */
@@ -207,7 +209,7 @@ export function formatTodayCombinedReceipt(input: {
     }
   }
   if (input.events.length === 0) {
-    blocks.push(textBlock("(no events today)", "normal"));
+    blocks.push(textBlock(input.dayLabel ? "(no events this day)" : "(no events today)", "normal"));
   }
   blocks.push({ type: "divider" as const });
   blocks.push(textBlock(padCenter("Tasks", cols), "bold"));
@@ -224,7 +226,7 @@ export function formatTodayCombinedReceipt(input: {
   if (input.chores) {
     blocks.push({ type: "divider" as const });
     blocks.push(textBlock(padCenter("My chores", cols), "bold"));
-    if (input.chores.length === 0) blocks.push(textBlock("(no chores today)", "normal"));
+    if (input.chores.length === 0) blocks.push(textBlock(input.dayLabel ? "(no chores this day)" : "(no chores today)", "normal"));
     for (const chore of input.chores) {
       for (const line of checkbox(chore.done, `${chore.title} (+${chore.points} pts)`, cols)) {
         blocks.push(textBlock(line, "normal"));

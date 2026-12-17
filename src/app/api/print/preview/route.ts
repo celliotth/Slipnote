@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DateTime } from "luxon";
 import {
   formatActionItemsReceipt,
   formatNoteReceipt,
@@ -36,6 +37,12 @@ const schema = z.discriminatedUnion("kind", [
   }),
   z.object({
     kind: z.literal("today"),
+    /** Another day from the home page calendar ("yyyy-MM-dd"); today when left out. */
+    date: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .refine((d) => DateTime.fromISO(d).isValid)
+      .optional(),
     printerId: z.string().optional(),
   }),
   z.object({
@@ -222,6 +229,8 @@ export async function POST(req: Request) {
       householdId,
       auth.session!.userId,
       await resolvePrintColumns(householdId, parsed.data.printerId),
+      new Date(),
+      parsed.data.date,
     );
   }
 
