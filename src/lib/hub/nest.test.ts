@@ -180,6 +180,37 @@ describe("Nest doorbell", () => {
     expect(db.wheres.at(-1)).toEqual({ householdId: "h1", generation: 0 });
   });
 
+  it("leaves events unacknowledged when the doorbell was signed in again during the pull", async () => {
+    const data = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64");
+    const acked: string[] = [];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      if (url.endsWith(":pull")) {
+        return new Response(
+          JSON.stringify({
+            receivedMessages: [{ ackId: "b1", message: { data: data(msg({ "sdm.devices.events.DoorbellChime.Chime": { eventSessionId: "s9" } })) } }],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith(":acknowledge")) acked.push(...(JSON.parse(String(init.body)) as { ackIds: string[] }).ackIds);
+      return new Response("{}", { status: 200 });
+    });
+    // The pull started on generation 0; a new sign-in moved it to 1 before the messages came back.
+    // Another household, so the one-second gap after the previous test's pull doesn't skip this one.
+    db.current = row({ householdId: "h2", generation: 1 });
+    db.updates.length = 0;
+    let pulls = 0;
+    const realFetch = globalThis.fetch;
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      if (url.endsWith(":pull")) pulls++;
+      return realFetch(url, init);
+    });
+    await pullNestEvents(row({ householdId: "h2" }));
+    expect(pulls).toBe(1);
+    expect(acked).toEqual([]);
+    expect(db.updates).toEqual([]);
+  });
+
   it("keeps one alert per visit: a person seen after the ring doesn't flash again", () => {
     const at = new Date();
     const ring = { id: "s1", type: "ring" as const, at };
