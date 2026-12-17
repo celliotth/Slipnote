@@ -121,8 +121,10 @@ if ($Undo) {
         $value = (Get-ItemProperty $list -ErrorAction SilentlyContinue).($e.name)
         if ($value -and $value -eq $e.value) { Remove-ItemProperty $list -Name $e.name }
       }
-    } else {
-      # Set up by an older version that kept no record: it always added this entry itself.
+    }
+    if (-not $record -or -not $record.cameraChecked) {
+      # Set up by an older version that kept no record (it always added this entry itself), or a setup
+      # stopped before it looked for that older entry: take the older entry out too.
       $item = Get-ItemProperty $list
       foreach ($p in $item.PSObject.Properties) {
         if ($p.Name -match '^\d+$' -and $p.Value -eq $Server) { Remove-ItemProperty $list -Name $p.Name }

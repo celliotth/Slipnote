@@ -183,16 +183,37 @@ export default function TvHubPage() {
   // A failed change goes back to what is really saved, and only if no newer change came after it.
   // Changes to one setting are sent one after another, so "last saved" follows the server's order.
   // A reload starts a new list (calList): a failed change made on the old list leaves the new one
-  // alone. "Last saved" outlives a reload while a change to that setting is still being sent, since
-  // a change that lands after the reload is what's really saved then.
+  // alone. "Last saved" outlives a reload while a change to that setting is still being sent, or if it
+  // was saved after the reload's request went out (calRev counts saves): the reload read the row
+  // before that save, so the saved value is kept over the one it brought back.
   const calSaved = useRef(new Map<string, unknown>());
+  const calSavedRev = useRef(new Map<string, number>());
+  const calRev = useRef(0);
   const calLatest = useRef(new Map<string, number>());
   const calQueue = useRef(new Map<string, Promise<unknown>>());
   const calPending = useRef(new Map<string, number>());
   const calList = useRef(0);
-  const newCalList = () => {
+  /** Show a freshly read calendar list. `readFrom` is calRev when its request went out. */
+  const newCalList = (sources: CalendarSourceWire[], readFrom: number) => {
     calList.current++;
-    for (const key of [...calSaved.current.keys()]) if (!calPending.current.get(key)) calSaved.current.delete(key);
+    const newer = new Map<string, unknown>();
+    for (const key of [...calSaved.current.keys()]) {
+      if ((calSavedRev.current.get(key) ?? 0) > readFrom) newer.set(key, calSaved.current.get(key));
+      else if (!calPending.current.get(key)) {
+        calSaved.current.delete(key);
+        calSavedRev.current.delete(key);
+      }
+    }
+    setCalendars(
+      sources.map((c) => {
+        let row = c;
+        for (const field of ["color", "hubKind", "showOnHub"] as const) {
+          const key = `${c.id}:${field}`;
+          if (newer.has(key)) row = { ...row, [field]: newer.get(key) };
+        }
+        return row;
+      }),
+    );
   };
   const patchCalendar = <K extends "color" | "hubKind" | "showOnHub">(c: CalendarSourceWire, field: K, value: CalendarSourceWire[K], ok: string) => {
     const key = `${c.id}:${field}`;
@@ -212,6 +233,7 @@ export default function TvHubPage() {
       .then(() => {
         // Changes to one setting are sent in order, so this is what the server holds now.
         calSaved.current.set(key, value);
+        calSavedRev.current.set(key, ++calRev.current);
         setMsg(ok);
         setPreviewKey((k) => k + 1);
       })
@@ -224,9 +246,9 @@ export default function TvHubPage() {
       });
   };
   const reloadCalendars = useCallback(async () => {
+    const readFrom = calRev.current;
     const cal = await clientApi.calendarSources().catch(() => ({ sources: [], googleCalendarEnabled: false }));
-    newCalList();
-    setCalendars(cal.sources);
+    newCalList(cal.sources, readFrom);
     setGoogleSignIn(Boolean(cal.googleCalendarEnabled));
     setPreviewKey((k) => k + 1);
   }, []);
@@ -260,12 +282,12 @@ export default function TvHubPage() {
     confirmed.current = { drive: d.settings.driveFolderUrl, school: d.settings.schoolMenuUrl, wifi: d.settings.wifiSsid };
     // Photos and calendars load on their own: one failing doesn't stop the rest of the page.
     void loadPhotos();
+    const readFrom = calRev.current;
     void clientApi
       .calendarSources()
       .catch(() => ({ sources: [], googleCalendarEnabled: false }))
       .then((cal) => {
-        newCalList();
-        setCalendars(cal.sources);
+        newCalList(cal.sources, readFrom);
         setGoogleSignIn(Boolean(cal.googleCalendarEnabled));
       });
   }, [loadPhotos]);

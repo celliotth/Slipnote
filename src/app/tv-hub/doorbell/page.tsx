@@ -54,7 +54,8 @@ export default function DoorbellSetupPage() {
   const [busy, setBusy] = useState(false);
   const [signInUrl, setSignInUrl] = useState("");
   const [doorbellOn, setDoorbellOn] = useState<boolean | null>(null);
-  // Bumped whenever a change starts: a status read that began before it is out of date.
+  // Bumped when a change starts and again when its answer arrives: a status read that began before
+  // either (and so may have read the row before the change was saved) is out of date.
   const generation = useRef(0);
   const changing = () => ++generation.current;
   // The server turns the TV's doorbell off when the connection is reset; show what it really is now.
@@ -131,6 +132,7 @@ export default function DoorbellSetupPage() {
       setMsg({ ok: false, text: e instanceof Error ? e.message : "Couldn't save" });
       return false;
     } finally {
+      changing();
       setBusy(false);
     }
   }
@@ -167,6 +169,7 @@ export default function DoorbellSetupPage() {
     } catch (e) {
       setMsg({ ok: false, text: e instanceof Error ? e.message : "Couldn't finish the sign-in" });
     } finally {
+      changing();
       setBusy(false);
     }
   }
@@ -484,7 +487,10 @@ export default function DoorbellSetupPage() {
                       setMsg({ ok: true, text: "The doorbell is disconnected." });
                     })
                     .catch((e) => setMsg({ ok: false, text: e instanceof Error ? e.message : "Couldn't disconnect. Try again." }))
-                    .finally(() => setBusy(false));
+                    .finally(() => {
+                      changing();
+                      setBusy(false);
+                    });
                 }}
               >
                 Disconnect the doorbell
