@@ -383,7 +383,7 @@ export const clientApi = {
       `/api/calendar/sources/${id}/test`,
       { method: "POST" },
     ),
-  calendarSources: () => api<{ sources: CalendarSourceWire[] }>("/api/calendar/sources"),
+  calendarSources: () => api<{ sources: CalendarSourceWire[]; googleCalendarEnabled?: boolean }>("/api/calendar/sources"),
   addIcsCalendar: (body: { label: string; url: string; visibility?: "SHARED" | "PRIVATE" }) =>
     api<{ source: CalendarSourceWire }>("/api/calendar/sources", {
       method: "POST",
