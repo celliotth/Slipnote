@@ -1,3 +1,4 @@
+import { dedupeEvents } from "./dedupe";
 import { DateTime } from "luxon";
 import { prisma } from "@/lib/db";
 import { formatEventTimeInZone, zonedDayRange } from "./local-day";
@@ -26,7 +27,7 @@ export async function fetchTodayCalendarEventsForUser(
     orderBy: [{ allDay: "desc" }, { startAt: "asc" }],
   });
 
-  return rows.map((r) => ({
+  return dedupeEvents(rows, timeZone).map((r) => ({
     id: r.id,
     title: r.title,
     location: r.location,
@@ -58,7 +59,7 @@ export async function fetchTodayCalendarEventsForHousehold(
     orderBy: [{ allDay: "desc" }, { startAt: "asc" }],
   });
 
-  return rows.map((r) => ({
+  return dedupeEvents(rows, timeZone).map((r) => ({
     id: r.id,
     title: r.title,
     location: r.location,
@@ -100,6 +101,7 @@ export async function fetchUpcomingEventsForUser(
     where: { ...calendarEventWhereVisibleToUser(householdId, userId), startAt: { lt: endUtc }, endAt: { gt: startUtc } },
     orderBy: [{ allDay: "desc" }, { startAt: "asc" }],
   });
+  const unique = dedupeEvents(rows, timeZone);
   const out: UpcomingDay[] = [];
   for (let i = 0; i < days; i++) {
     const day = first.plus({ days: i });
@@ -107,7 +109,7 @@ export async function fetchUpcomingEventsForUser(
     const dayEnd = day.plus({ days: 1 }).toUTC().toJSDate();
     out.push({
       date: day.toISODate()!,
-      events: rows
+      events: unique
         .filter((r) => r.startAt < dayEnd && r.endAt > dayStart)
         .map((r) => ({
           id: r.id,
