@@ -58,11 +58,15 @@ export default function DoorbellSetupPage() {
   const generation = useRef(0);
   const changing = () => ++generation.current;
   // The server turns the TV's doorbell off when the connection is reset; show what it really is now.
-  const refreshDoorbellOn = () =>
-    clientApi
-      .hubSettings()
-      .then((r) => setDoorbellOn(r.settings.doorbellEnabled))
-      .catch(() => undefined);
+  // Every read or write of the TV setting takes a number; only the newest one's answer is shown.
+  const doorbellReq = useRef(0);
+  const applyDoorbellOn = (p: Promise<{ settings: { doorbellEnabled: boolean } }>) => {
+    const mine = ++doorbellReq.current;
+    return p.then((r) => {
+      if (mine === doorbellReq.current) setDoorbellOn(r.settings.doorbellEnabled);
+    });
+  };
+  const refreshDoorbellOn = () => applyDoorbellOn(clientApi.hubSettings()).catch(() => undefined);
 
   const load = useCallback(async () => {
     const me = await clientApi.me();
@@ -427,10 +431,7 @@ export default function DoorbellSetupPage() {
                   checked={Boolean(doorbellOn)}
                   onChange={(e) => {
                     const v = e.target.checked;
-                    clientApi
-                      .patchHubSettings({ doorbellEnabled: v })
-                      .then((r) => setDoorbellOn(r.settings.doorbellEnabled))
-                      .catch((err) => setMsg({ ok: false, text: err instanceof Error ? err.message : "Couldn't save" }));
+                    applyDoorbellOn(clientApi.patchHubSettings({ doorbellEnabled: v })).catch((err) => setMsg({ ok: false, text: err instanceof Error ? err.message : "Couldn't save" }));
                   }}
                 />
                 <span>Show the doorbell on the TV</span>
@@ -467,10 +468,12 @@ export default function DoorbellSetupPage() {
                   setBusy(true);
                   setMsg(null);
                   changing();
+                  doorbellReq.current++; // a settings read still on its way is now out of date
                   clientApi
                     .disconnectHubNest()
                     .then((r) => {
                       setNest(r.nest);
+                      doorbellReq.current++;
                       setDoorbellOn(false);
                       setMsg({ ok: true, text: "The doorbell is disconnected." });
                     })

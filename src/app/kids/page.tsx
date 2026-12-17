@@ -16,6 +16,9 @@ type ChildWire = {
 
 type RewardsWire = Awaited<ReturnType<typeof clientApi.rewards>>;
 
+/** Which load of the page is newest (only one Kids page is open at a time). */
+let loadRun = 0;
+
 export default function KidsPage() {
   const [isChild, setIsChild] = useState(false);
   const [children, setChildren] = useState<ChildWire[]>([]);
@@ -37,16 +40,22 @@ export default function KidsPage() {
   const ok = (text: string) => setMsg({ ok: true, text });
   const fail = (e: unknown) => setMsg({ ok: false, text: e instanceof Error ? e.message : String(e) });
 
+  // Each load takes a number: a slow background refresh can't put back older chores or points
+  // after a newer load (say, right after a chore was marked done).
   const load = useCallback(async () => {
+    const mine = ++loadRun;
+    const current = () => mine === loadRun;
     const me = await clientApi.me();
+    if (!current()) return;
     if (me.csrfToken) setCsrfToken(me.csrfToken);
     if (me.user.role === "CHILD") {
       setIsChild(true);
       return;
     }
-    const data = await clientApi.kidsChildren();
+    const [data, rewardList] = await Promise.all([clientApi.kidsChildren(), clientApi.rewards()]);
+    if (!current()) return;
     setChildren(data.children);
-    setRewards(await clientApi.rewards());
+    setRewards(rewardList);
     setSelectedChild((cur) => cur || data.children[0]?.id || "");
   }, []);
 

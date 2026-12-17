@@ -115,20 +115,25 @@ export async function hubCalendarDays(
   // Read the whole window in pages, so a busy month never loses its later days to a row limit.
   const rows: Awaited<ReturnType<typeof prisma.calendarEventCache.findMany>> = [];
   if (sources.length) {
+    // Each page carries on after the last row read (not by count), so a sync running meanwhile
+    // can't make a page repeat or skip rows.
     const PAGE = 2000;
-    for (let skip = 0; ; skip += PAGE) {
-      const page = await prisma.calendarEventCache.findMany({
+    let after: { startAt: Date; id: string } | null = null;
+    for (;;) {
+      const page: typeof rows = await prisma.calendarEventCache.findMany({
         where: {
           sourceId: { in: sources.map((s) => s.id) },
           startAt: { lt: last.toUTC().toJSDate() },
           endAt: { gt: first.toUTC().toJSDate() },
+          ...(after ? { OR: [{ startAt: { gt: after.startAt } }, { startAt: after.startAt, id: { gt: after.id } }] } : {}),
         },
         orderBy: [{ startAt: "asc" }, { id: "asc" }],
-        skip,
         take: PAGE,
       });
       rows.push(...page);
-      if (page.length < PAGE || rows.length >= 50_000) break;
+      const end = page[page.length - 1];
+      if (!end || page.length < PAGE || rows.length >= 50_000) break;
+      after = { startAt: end.startAt, id: end.id };
     }
   }
   // The same event on several calendars shows once (earliest-added calendar wins, for its colour).

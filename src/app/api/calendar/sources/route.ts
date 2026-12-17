@@ -43,6 +43,17 @@ export async function GET() {
   });
 }
 
+const SOURCE_FIELDS = {
+  id: true,
+  label: true,
+  type: true,
+  visibility: true,
+  lastSyncAt: true,
+  syncError: true,
+  color: true,
+  showOnHub: true,
+} as const;
+
 export async function POST(req: Request) {
   const auth = await requireApiAuth(true);
   if ("error" in auth && auth.error) return auth.error;
@@ -68,19 +79,11 @@ export async function POST(req: Request) {
       visibility: parsed.data.visibility ?? "SHARED",
       secretCiphertext: encryptIcsSecret(parsed.data.url),
     },
-    select: {
-      id: true,
-      label: true,
-      type: true,
-      visibility: true,
-      lastSyncAt: true,
-      syncError: true,
-      color: true,
-      showOnHub: true,
-    },
+    select: SOURCE_FIELDS,
   });
 
   await syncCalendarSource(source.id).catch(() => undefined);
-
-  return jsonOk({ source });
+  // Answer with how the first sync went (its error or time), not the row as it was before it.
+  const synced = await prisma.calendarSource.findUnique({ where: { id: source.id }, select: SOURCE_FIELDS }).catch(() => null);
+  return jsonOk({ source: synced ?? source });
 }

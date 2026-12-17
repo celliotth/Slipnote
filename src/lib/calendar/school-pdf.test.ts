@@ -101,6 +101,23 @@ describe("readSchoolCalendar", () => {
     expect(r.events.find((e) => e.title === "Classes resume")?.start).toBe("2028-01-05");
   });
 
+  it("doesn't read a printed date as the school year", () => {
+    const grid2027: PdfPage = { ...page, texts: [...page.texts.map((x) => (x.s === "September 2026" ? { ...x, s: "September 2027" } : x)), t("Updated 2026-12-01", 20, 20)] };
+    const list: PdfPage = { texts: [t("1/5", 20, 600, 12), t("Classes resume", 40, 600)], fills: [], lines: [] };
+    const r = readSchoolCalendar([grid2027, list], new Date("2026-12-15"));
+    expect(r.events.find((e) => e.title === "Classes resume")?.start).toBe("2028-01-05");
+  });
+
+  it("lets a page's own legend win over another page's for the same colour", () => {
+    const other: PdfPage = {
+      texts: [t("Staff Development", 300, 400)],
+      fills: [{ color: "#999999", x0: 280, x1: 296, y0: 398, y1: 408 }],
+      lines: [],
+    };
+    const r = readSchoolCalendar([page, other], new Date("2026-12-15"));
+    expect(r.events.some((e) => e.title === "Staff Development")).toBe(false);
+  });
+
   it("uses a legend on one page for the month grids on another", () => {
     const legendOnly: PdfPage = {
       texts: [t("No School", 300, 400)],

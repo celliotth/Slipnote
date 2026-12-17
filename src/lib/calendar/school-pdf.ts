@@ -413,8 +413,10 @@ export function readSchoolCalendar(pages: PdfPage[], today = new Date()): School
   for (const g of grids) for (const [m, y] of headingYears(g.headers)) if (!docMonthYear.has(m)) docMonthYear.set(m, y);
   const schoolYear = (() => {
     const all = pages.flatMap((p) => p.texts.map((t) => t.s)).join(" ");
-    const sy = all.match(/\b(20\d\d)\s*[-–/]\s*(?:20)?(\d\d)\b/);
-    if (sy) return Number(sy[1]);
+    // "2027-28" or "2027-2028": the second year must be the next one ("2026-12-01" is a date).
+    for (const sy of all.matchAll(/\b(20\d\d)\s*[-–/]\s*(?:20)?(\d\d)\b/g)) {
+      if (Number(sy[2]) === (Number(sy[1]) + 1) % 100) return Number(sy[1]);
+    }
     const fromHeadings = [...docMonthYear].map(([m, y]) => (m >= 7 ? y : y - 1));
     if (fromHeadings.length) return median(fromHeadings);
     return today.getUTCMonth() + 1 >= 6 ? today.getUTCFullYear() : today.getUTCFullYear() - 1;
@@ -488,7 +490,11 @@ export function readSchoolCalendar(pages: PdfPage[], today = new Date()): School
   pages.forEach((page, pageIndex) => {
     const grid = grids[pageIndex]!;
     const own = pageLegends[pageIndex]!;
-    const legend = [...own, ...docLegend.filter((d) => !own.some((o) => norm(o.label) === norm(d.label)))];
+    // The page's own legend wins: another page's entry is left out if it has the same label or uses
+    // a colour or outline this page already gives a meaning.
+    const clashes = (d: LegendEntry) =>
+      own.some((o) => norm(o.label) === norm(d.label) || sameColor(o.fill, d.fill) || sameColor(o.outline, d.outline));
+    const legend = [...own, ...docLegend.filter((d) => !clashes(d))];
     if (!legend.length || !grid.days.length || !grid.colPitch || !grid.rowPitch) return;
     const halfW = grid.colPitch / 2;
     const halfH = grid.rowPitch / 2;

@@ -63,18 +63,46 @@ function Get-AcValue([string]$scheme, $s) {
   return [Convert]::ToInt64($hex[$hex.Count - 2], 16)
 }
 
+# What setup changed, for undo: each power plan's settings as they were before setup first touched it,
+# and each camera entry setup added. Older records (one plan, one entry) are read the same way.
+function Read-Record {
+  if (-not (Test-Path $recordFile)) { return $null }
+  $raw = Get-Content -Raw $recordFile | ConvertFrom-Json
+  $r = [pscustomobject]@{ firstScheme = $null; plans = @(); cameraEntries = @() }
+  if ($raw.plans) {
+    $r.firstScheme = $raw.firstScheme
+    $r.plans = @($raw.plans)
+    $r.cameraEntries = @($raw.cameraEntries | Where-Object { $_ })
+  } else {
+    $r.firstScheme = $raw.scheme
+    $r.plans = @([pscustomobject]@{ scheme = $raw.scheme; power = $raw.power })
+    if ($raw.cameraEntry) { $r.cameraEntries = @([pscustomobject]@{ name = $raw.cameraEntry; value = $raw.cameraValue }) }
+  }
+  return $r
+}
+function Save-Record($r) {
+  New-Item -ItemType Directory -Force -Path $recordDir | Out-Null
+  [pscustomobject]@{ version = 2; firstScheme = $r.firstScheme; plans = @($r.plans); cameraEntries = @($r.cameraEntries) } |
+    ConvertTo-Json -Depth 6 | Set-Content -Path $recordFile -Encoding UTF8
+}
+
+# One setup or undo at a time, so two at once can't both take "before" snapshots.
+$lock = New-Object System.Threading.Mutex($false, 'Global\SlipNoteTVSetup')
+# A run that crashed while holding it leaves it "abandoned": this run then owns it, which is fine.
+try { [void]$lock.WaitOne() } catch [System.Threading.AbandonedMutexException] { }
+try {
+
 if ($Undo) {
   if (Test-Path $shortcut) { Remove-Item $shortcut }
-  $record = $null
-  if (Test-Path $recordFile) { $record = Get-Content -Raw $recordFile | ConvertFrom-Json }
+  $record = Read-Record
 
-  # Take out only the camera entry setup added, and only if it still points at SlipNote; an entry
-  # that was there before (set by whoever runs this PC) stays.
+  # Take out only the camera entries setup added, and only if they still point where setup put them;
+  # an entry someone else set on this PC stays.
   if (Test-Path $list) {
     if ($record) {
-      if ($record.cameraEntry) {
-        $value = (Get-ItemProperty $list -ErrorAction SilentlyContinue).($record.cameraEntry)
-        if ($value -eq $record.cameraValue) { Remove-ItemProperty $list -Name $record.cameraEntry }
+      foreach ($e in $record.cameraEntries) {
+        $value = (Get-ItemProperty $list -ErrorAction SilentlyContinue).($e.name)
+        if ($value -and $value -eq $e.value) { Remove-ItemProperty $list -Name $e.name }
       }
     } else {
       # Set up by an older version that kept no record: it always added this entry itself.
@@ -86,16 +114,18 @@ if ($Undo) {
   }
 
   if ($record) {
-    # Put back each power setting as it was before setup, on the power plan that was in use.
+    # Put back each power setting as it was before setup, on every power plan setup changed.
     $done = @()
-    foreach ($s in $powerSettings) {
-      $before = $record.power.($s.Setting)
-      if ($null -eq $before) { continue }
-      $left = if ($done.Count) { "Already put back: $($done -join ', ')." } else { 'No power settings were put back yet.' }
-      Invoke-Powercfg $s.Name @('/setacvalueindex', $record.scheme, $s.Sub, $s.Setting, "$before") $left | Out-Null
-      $done += $s.Name
+    foreach ($plan in $record.plans) {
+      foreach ($s in $powerSettings) {
+        $before = $plan.power.($s.Setting)
+        if ($null -eq $before) { continue }
+        $left = if ($done.Count) { "Already put back: $($done -join ', ')." } else { 'No power settings were put back yet.' }
+        Invoke-Powercfg $s.Name @('/setacvalueindex', $plan.scheme, $s.Sub, $s.Setting, "$before") $left | Out-Null
+        $done += $s.Name
+      }
     }
-    Invoke-Powercfg 'the power plan' @('/setactive', $record.scheme) 'The settings are saved and apply from the next restart.' | Out-Null
+    Invoke-Powercfg 'the power plan' @('/setactive', $record.firstScheme) 'The settings are saved and apply from the next restart.' | Out-Null
     Remove-Item $recordFile
     Say "SlipNote no longer opens by itself, and the PC's power settings are back to how they were. Press Alt+F4 to close SlipNote."
   } else {
@@ -118,18 +148,21 @@ try {
   throw "This PC can't reach SlipNote at $Server. Check it's on the home network (the same Wi-Fi) and SlipNote is running."
 }
 
-# Remember how this PC was set up before the first run; running setup again keeps that first record.
-$record = $null
-if (Test-Path $recordFile) { $record = Get-Content -Raw $recordFile | ConvertFrom-Json }
-if (-not $record) {
-  $active = (& powercfg /getactivescheme) -join ' '
-  if ($LASTEXITCODE -ne 0 -or $active -notmatch '([0-9a-fA-F]{8}-[0-9a-fA-F-]{27})') { throw "Couldn't read the PC's power plan. Nothing was changed." }
-  $scheme = $Matches[1]
+# Remember how the power plan in use was set before setup first changed it. A plan already in the
+# record keeps its first snapshot; a plan switched to since then gets its own.
+$active = (& powercfg /getactivescheme) -join ' '
+if ($LASTEXITCODE -ne 0 -or $active -notmatch '([0-9a-fA-F]{8}-[0-9a-fA-F-]{27})') { throw "Couldn't read the PC's power plan. Nothing was changed." }
+$scheme = $Matches[1]
+$firstRun = -not (Test-Path $recordFile)
+$record = Read-Record
+if (-not $record) { $record = [pscustomobject]@{ firstScheme = $scheme; plans = @(); cameraEntries = @() } }
+$plan = $record.plans | Where-Object { $_.scheme -eq $scheme } | Select-Object -First 1
+if (-not $plan) {
   $power = [ordered]@{}
   foreach ($s in $powerSettings) { $power[$s.Setting] = Get-AcValue $scheme $s }
-  $record = [pscustomobject]@{ scheme = $scheme; power = [pscustomobject]$power; cameraEntry = $null; cameraValue = $null }
-  New-Item -ItemType Directory -Force -Path $recordDir | Out-Null
-  $record | ConvertTo-Json | Set-Content -Path $recordFile -Encoding UTF8
+  $plan = [pscustomobject]@{ scheme = $scheme; power = [pscustomobject]$power }
+  $record.plans = @($record.plans) + $plan
+  Save-Record $record
 }
 
 # Let SlipNote use the camera (for wake on motion) without asking. Edge only offers the camera to a
@@ -139,13 +172,18 @@ if ($Server -match '^https://') {
   if (-not (Test-Path $list)) { New-Item -Path $list -Force | Out-Null }
   $item = Get-ItemProperty $list
   $numbers = @($item.PSObject.Properties | Where-Object { $_.Name -match '^\d+$' })
-  if (-not ($numbers | Where-Object { $_.Value -eq $Server })) {
+  $existing = $numbers | Where-Object { $_.Value -eq $Server } | Select-Object -First 1
+  if (-not $existing) {
     $next = 1 + (($numbers | ForEach-Object { [int]$_.Name }) + 0 | Measure-Object -Maximum).Maximum
     Set-ItemProperty $list -Name "$next" -Value $Server
-    # Only an entry setup added itself is taken out again by undo.
-    $record.cameraEntry = "$next"
-    $record.cameraValue = $Server
-    $record | ConvertTo-Json | Set-Content -Path $recordFile -Encoding UTF8
+    # Every entry setup adds is noted, so undo takes each one out again.
+    $record.cameraEntries = @($record.cameraEntries) + [pscustomobject]@{ name = "$next"; value = $Server }
+    Save-Record $record
+  } elseif ($firstRun -and -not ($record.cameraEntries | Where-Object { $_.name -eq $existing.Name })) {
+    # Already there before any record: an older SlipNote setup added it (they kept no record), so
+    # undo takes it out too.
+    $record.cameraEntries = @($record.cameraEntries) + [pscustomobject]@{ name = $existing.Name; value = $Server }
+    Save-Record $record
   }
 } else {
   Say "Wake on motion needs SlipNote on an https address, so this screen won't use the camera. Everything else works."
@@ -154,12 +192,12 @@ if ($Server -match '^https://') {
 # Keep the screen and PC awake while plugged in, and keep going with the lid shut.
 $done = @()
 foreach ($s in $powerSettings) {
-  if ($s.Optional -and $null -eq $record.power.($s.Setting)) { continue }
+  if ($s.Optional -and $null -eq $plan.power.($s.Setting)) { continue }
   $left = if ($done.Count) { "Already changed: $($done -join ', '). Run the undo line to put them back." } else { 'No power settings were changed yet.' }
-  Invoke-Powercfg $s.Name @('/setacvalueindex', 'SCHEME_CURRENT', $s.Sub, $s.Setting, '0') $left | Out-Null
+  Invoke-Powercfg $s.Name @('/setacvalueindex', $scheme, $s.Sub, $s.Setting, '0') $left | Out-Null
   $done += $s.Name
 }
-Invoke-Powercfg 'the power plan' @('/setactive', 'SCHEME_CURRENT') "Already changed: $($done -join ', '). Run the undo line to put them back." | Out-Null
+Invoke-Powercfg 'the power plan' @('/setactive', $scheme) "Already changed: $($done -join ', '). Run the undo line to put them back." | Out-Null
 
 # Open SlipNote full screen at every sign-in, in its own Edge profile so your normal Edge is untouched.
 $edgeArgs = "--app=$Server/tv --start-fullscreen --user-data-dir=`"$profileDir`" --no-first-run --autoplay-policy=no-user-gesture-required"
@@ -174,3 +212,8 @@ Start-Process -FilePath $edge -ArgumentList $edgeArgs
 Write-Host ""
 Say "SlipNote is opening full screen. It shows a code: type it into SlipNote (TV hub, Connect a screen)."
 Say "To leave the SlipNote screen, press Alt+F4. It opens again by itself next time you sign in."
+
+} finally {
+  $lock.ReleaseMutex()
+  $lock.Dispose()
+}

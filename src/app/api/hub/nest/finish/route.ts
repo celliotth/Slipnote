@@ -12,7 +12,6 @@ import {
   getNest,
   listNestDevices,
   pickDoorbell,
-  revokeNestTokens,
   saveTokens,
   setUpNestEvents,
 } from "@/lib/hub/nest";
@@ -48,12 +47,19 @@ export async function POST(req: Request) {
     projectId: row.projectId,
     cloudProjectId: row.cloudProjectId,
     tokenCiphertext: row.tokenCiphertext,
+    generation: row.generation,
   };
   try {
     const tokens = await exchangeNestCode(row, code);
     // Google only finishes the sign-in (and starts sending events) after this first device list.
     const devices = await listNestDevices(row.projectId, tokens.accessToken);
     const bell = pickDoorbell(devices);
+    if (!bell && row.tokenCiphertext) {
+      // A working connection stays as it is: this sign-in shared no doorbell, so it isn't saved.
+      const message = "Google didn't share a doorbell. Sign in again and turn on the doorbell on Google's list. Your doorbell is still connected as before.";
+      await prisma.hubNest.updateMany({ where: unchanged, data: { lastError: message } }).catch(() => undefined);
+      return jsonError(message, 400);
+    }
     let events: { topic: string; subscription: string } | null = null;
     let eventsError = "";
     if (!bell) {
@@ -67,7 +73,7 @@ export async function POST(req: Request) {
     } else {
       eventsError = "Add the Google Cloud project ID to get ring and motion alerts.";
     }
-    // Everything is saved together, so a half-finished sign-in never leaves a token with no doorbell.
+    // Everything is saved together. A first sign-in with no doorbell is saved with its error, so the page can say why.
     const saved = await prisma.hubNest.updateMany({
       where: unchanged,
       data: {
@@ -79,10 +85,12 @@ export async function POST(req: Request) {
         topic: events?.topic ?? "",
         subscription: events?.subscription ?? "",
         lastError: eventsError,
+        generation: { increment: 1 },
       },
     });
     if (saved.count === 0) {
-      await revokeNestTokens(tokens);
+      // Not saved. The new tokens aren't revoked: Google ends the whole grant on a revoke, which may be
+      // the one the connection that won is using. They are never stored, so nothing can use them.
       return jsonError("The doorbell settings changed while Google was being asked. Start the sign-in again.", 409);
     }
     // The new connection is saved: now end the old one (keeping anything the new one uses).

@@ -326,8 +326,11 @@ if [ -n "$SLEEP_AT" ]; then
     echo "SLEEP_AT=$SLEEP_AT; WAKE_AT=$WAKE_AT"
     cat <<'SLEEPER'
 mins() { echo $(( 10#${1%%:*} * 60 + 10#${1##*:} )); }
+# One reading of the clock for every check below, so passing the wake time part way through can't
+# make it look like tomorrow's.
+SNAP=$(date +%s)
 if [ "${1:-}" = "--if-night" ]; then
-  NOW=$(mins "$(date +%H:%M)"); S=$(mins "$SLEEP_AT"); W=$(mins "$WAKE_AT")
+  NOW=$(mins "$(date -d "@$SNAP" +%H:%M)"); S=$(mins "$SLEEP_AT"); W=$(mins "$WAKE_AT")
   if [ "$S" -lt "$W" ]; then
     { [ "$NOW" -ge "$S" ] && [ "$NOW" -lt "$W" ]; } || exit 0
   else
@@ -336,9 +339,9 @@ if [ "${1:-}" = "--if-night" ]; then
 fi
 # The next wake time: today's if it is still ahead, else tomorrow's.
 T=$(date -d "today $WAKE_AT" +%s)
-[ "$T" -gt "$(date +%s)" ] || T=$(date -d "tomorrow $WAKE_AT" +%s)
+[ "$T" -gt "$SNAP" ] || T=$(date -d "tomorrow $WAKE_AT" +%s)
 # Started up just before wake time: stay awake rather than sleep for a minute or two.
-if [ "${1:-}" = "--if-night" ] && [ "$T" -le $(( $(date +%s) + 120 )) ]; then exit 0; fi
+if [ "${1:-}" = "--if-night" ] && [ "$T" -le $(( SNAP + 120 )) ]; then exit 0; fi
 logger -t slipnote-tv "sleeping until $WAKE_AT"
 # Suspend to memory; a PC that can't uses the lightest sleep instead.
 rtcwake -m mem -t "$T" >/dev/null 2>&1 || rtcwake -m freeze -t "$T" >/dev/null 2>&1 || exit 1

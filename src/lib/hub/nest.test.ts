@@ -51,6 +51,7 @@ function row(extra: Partial<NestRow> = {}): NestRow {
     lastEventType: "",
     lastEventAt: null,
     lastError: "",
+    generation: 0,
     updatedAt: new Date(),
     ...extra,
   };

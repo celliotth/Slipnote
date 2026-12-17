@@ -93,9 +93,12 @@ async function listWithApiKey(folderId: string, key: string, resourceKey?: strin
       headers: resourceKey ? { "X-Goog-Drive-Resource-Keys": `${folderId}/${resourceKey}` } : undefined,
     });
     if (!res.ok) {
-      const data = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
+      const data = (await res.json().catch(() => ({}))) as { error?: { message?: string; errors?: { reason?: string }[] } };
       const message = data.error?.message ?? `Google Drive answered ${res.status}`;
       if (res.status === 404) throw new DriveAccessError("Google Drive can't find that folder. Check the link, and that it is shared as \"Anyone with the link\".");
+      // A 403 is also how Google says "too many requests today": that passes, sharing has nothing to do with it.
+      const reasons = (data.error?.errors ?? []).map((x) => x?.reason ?? "").join(" ");
+      if (/rateLimitExceeded|dailyLimitExceeded|quotaExceeded/i.test(reasons)) throw new Error("Google Drive is busy (too many requests). Trying again soon.");
       if (res.status === 401 || res.status === 403) throw new DriveAccessError(NOT_PUBLIC);
       throw new Error(message);
     }
@@ -165,7 +168,8 @@ export async function listDriveFolderImages(
     const files = key ? await listWithApiKey(folderId, key, opts.resourceKey) : await listFromEmbedPage(folderId, opts.resourceKey);
     const now = Date.now();
     const value: Listing = { at: now, files, error: files.length ? null : "No photos found in that folder yet.", listedAt: now };
-    cache.set(cacheKey, value);
+    // Two refreshes can finish out of order: only the one that started from the current entry writes.
+    if (cache.get(cacheKey) === hit) cache.set(cacheKey, value);
     return { files: value.files, error: value.error };
   } catch (e) {
     const error = e instanceof Error ? e.message : "Could not read the Google Drive folder";

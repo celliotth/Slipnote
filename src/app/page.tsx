@@ -28,6 +28,8 @@ export default function HomePage() {
   const [preview, setPreview] = useState<PreviewItemWire[] | null>(null);
   const [pendingReceipt, setPendingReceipt] = useState<unknown>(null);
   const [status, setStatus] = useState<string | null>(null);
+  // Kept apart from action messages: it clears itself when the preview loads again.
+  const [previewError, setPreviewError] = useState<string | null>(null);
   const [printing, setPrinting] = useState(false);
   const [loading, setLoading] = useState(true);
   const [held, setHeld] = useState(0);
@@ -49,6 +51,7 @@ export default function HomePage() {
       throw e;
     }
     if (ticket !== slipRequest.current) return; // a newer day was picked while this one loaded
+    setPreviewError(null);
     setPreview(res.previewItems);
     setPendingReceipt(res.receipt);
   }, []);
@@ -59,7 +62,7 @@ export default function HomePage() {
     setStatus(null);
     setPendingReceipt(null);
     setPreview(null);
-    loadSlip().catch(() => setStatus("Couldn't load that day"));
+    loadSlip().catch(() => setPreviewError("Couldn't load that day"));
   }
 
   const load = useCallback(async () => {
@@ -90,7 +93,7 @@ export default function HomePage() {
     load()
       .then(() => {
         // The slip preview failing isn't a sign-in problem: say so beside it instead.
-        loadSlip().catch(() => setStatus("Couldn't load that day"));
+        loadSlip().catch(() => setPreviewError("Couldn't load that day"));
       })
       .catch(() => {
         window.location.href = "/login";
@@ -255,7 +258,7 @@ export default function HomePage() {
           </button>
         </div>
         <p aria-live="polite" className="mt-3 min-h-5 text-center text-sm text-[var(--muted)]">
-          {status}
+          {[previewError, status].filter(Boolean).join(" · ")}
         </p>
       </section>
 

@@ -120,22 +120,45 @@ export class TransientFeedError extends Error {
 
 export const MAX_FEED_BYTES = 2_000_000;
 
+/** Network problems that pass by themselves: the server is down, slow or busy for now. */
+const PASSING = new Set(["ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "EHOSTUNREACH", "ENETUNREACH", "EAI_AGAIN", "EPIPE", "UND_ERR_SOCKET", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT", "UND_ERR_CLOSED"]);
+
+/**
+ * A failed calendar download, sorted: a slow or unreachable server is passing (the calendar is still
+ * saved and tried again later); a refused address, a name that doesn't exist or anything else isn't.
+ */
+function feedFetchError(e: unknown): Error {
+  if (isBlockedAddressError(e)) return e instanceof Error ? e : new Error(String(e));
+  for (let cur: unknown = e, i = 0; cur && i < 4; i++, cur = (cur as { cause?: unknown }).cause) {
+    const name = cur instanceof Error ? cur.name : "";
+    if (name === "AbortError" || name === "TimeoutError") return new TransientFeedError("The calendar server took too long to answer. Try again.");
+    const code = (cur as { code?: unknown }).code;
+    if (code === "ENOTFOUND") return new Error("That calendar's web address doesn't exist. Check the link.");
+    if (typeof code === "string" && PASSING.has(code)) return new TransientFeedError("The calendar server isn't answering right now. It will be tried again.");
+  }
+  return e instanceof Error ? e : new Error(String(e));
+}
+
 export async function fetchIcsBody(url: string, timeoutMs = 20_000): Promise<string> {
   const signal = AbortSignal.timeout(timeoutMs);
   let res: Response;
   try {
     ({ res } = await fetchPublicLink(url, "text/calendar,text/plain,*/*", signal));
   } catch (e) {
-    const name = e instanceof Error ? e.name : "";
-    if (name === "AbortError" || name === "TimeoutError") throw new TransientFeedError("The calendar server took too long to answer. Try again.");
-    throw e;
+    throw feedFetchError(e);
   }
   if (!res.ok) {
     await res.body?.cancel().catch(() => undefined);
     const message = icsStatusMessage(res.status, url);
     throw res.status >= 500 || res.status === 429 ? new TransientFeedError(message) : new Error(message);
   }
-  const data = await readCapped(res, MAX_FEED_BYTES);
+  let data: Buffer | null;
+  try {
+    data = await readCapped(res, MAX_FEED_BYTES);
+  } catch (e) {
+    // The server sent its headers, then stalled or dropped the line part way through.
+    throw feedFetchError(e);
+  }
   if (!data) throw new Error("Calendar feed too large");
   const text = data.toString("utf8");
   if (text.startsWith("%PDF-")) {

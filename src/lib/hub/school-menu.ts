@@ -61,6 +61,7 @@ const SKIP = /^(choice of:?|or|and|milk|choice of milk|assorted milk|.*\bmilk ch
 export function parseMealViewer(json: unknown, wanted: string[]): Map<string, SchoolMeal[]> {
   const want = wanted.map((w) => w.toLowerCase()).filter(Boolean);
   const out = new Map<string, SchoolMeal[]>();
+  const seen = new Map<string, Set<string>>();
   for (const sched of list(field(json, "menuSchedules"))) {
     const date = dayKey(field(field(sched, "dateInformation"), "dateFull")) ?? dayKey(field(sched, "dateFull"));
     if (!date) continue;
@@ -77,12 +78,20 @@ export function parseMealViewer(json: unknown, wanted: string[]): Map<string, Sc
       if (!items.length) continue;
       const day = out.get(date) ?? [];
       const existing = day.find((d) => d.meal.toLowerCase() === meal.toLowerCase());
+      // Whole food names seen for this day and meal ("Chicken, Rice" is one food, not two).
+      const seenKey = `${date}\n${meal.toLowerCase()}`;
+      const have = seen.get(seenKey) ?? new Set<string>();
+      seen.set(seenKey, have);
+      const fresh: string[] = [];
+      for (const x of items) {
+        if (have.has(x.toLowerCase())) continue;
+        have.add(x.toLowerCase());
+        fresh.push(x);
+      }
       if (existing) {
         // A second block for the same meal: add only foods not already listed.
-        const have = new Set(existing.items.split(", ").map((x) => x.toLowerCase()));
-        const extra = items.filter((x) => !have.has(x.toLowerCase()));
-        if (extra.length) existing.items += `, ${extra.join(", ")}`;
-      } else day.push({ meal, items: items.join(", ") });
+        if (fresh.length) existing.items += `, ${fresh.join(", ")}`;
+      } else day.push({ meal, items: fresh.join(", ") });
       out.set(date, day);
     }
   }

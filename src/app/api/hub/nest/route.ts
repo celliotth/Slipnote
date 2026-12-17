@@ -90,13 +90,15 @@ export async function PATCH(req: Request) {
       },
     });
   });
-  if (reset) await forgetNestConnection(before);
+  if (reset) await endOldConnection(before);
   return jsonOk({ nest: nestStatus(row) });
 }
 
 /** Clear the sign-in and turn the doorbell off on the TV and on every screen, in one go. */
 async function resetLocalConnection(tx: Prisma.TransactionClient, householdId: string) {
-  await tx.hubNest.update({ where: { householdId }, data: CONNECTION_RESET });
+  // The generation moves even when there was nothing to clear, so a sign-in already under way
+  // knows it was cancelled.
+  await tx.hubNest.update({ where: { householdId }, data: { ...CONNECTION_RESET, generation: { increment: 1 } } });
   await tx.hubSettings.updateMany({ where: { householdId }, data: { doorbellEnabled: false } });
   await turnOffScreenDoorbells(householdId, tx);
 }
@@ -111,6 +113,15 @@ export async function DELETE() {
     await resetLocalConnection(tx, householdId);
     return tx.hubNest.findUniqueOrThrow({ where: { householdId } });
   });
-  await forgetNestConnection(before);
+  await endOldConnection(before);
   return jsonOk({ nest: nestStatus(row) });
+}
+
+/**
+ * Tell Google the old connection is over. If a new sign-in was saved meanwhile, it may use the same
+ * subscription and the same grant: those are left alone.
+ */
+async function endOldConnection(before: Awaited<ReturnType<typeof getNest>>) {
+  const now = await getNest(before.householdId).catch(() => null);
+  await forgetNestConnection(before, now?.tokenCiphertext ? { subscription: now.subscription } : undefined);
 }

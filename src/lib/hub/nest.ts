@@ -158,16 +158,6 @@ export async function forgetNestConnection(row: NestRow, replacedBy?: { subscrip
   }).catch(() => undefined);
 }
 
-/** End a sign-in that was never saved (another change won the race). Best effort. */
-export async function revokeNestTokens(tokens: Tokens): Promise<void> {
-  await fetch("https://oauth2.googleapis.com/revoke", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ token: tokens.refreshToken || tokens.accessToken }),
-    signal: AbortSignal.timeout(15_000),
-  }).catch(() => undefined);
-}
-
 const refreshing = new Map<string, Promise<string>>();
 const refreshPause = new Map<string, { until: number; wait: number; token: string; message: string }>();
 const PULL_ERROR = "Couldn't read doorbell events from Google";

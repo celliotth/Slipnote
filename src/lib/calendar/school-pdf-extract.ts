@@ -80,8 +80,17 @@ export async function pdfToPages(data: Uint8Array): Promise<PdfPage[]> {
             } else break;
           }
           if (cur.length) subpaths.push(cur);
-          const isFill = paint === OPS.fill || paint === OPS.eoFill || paint === OPS.fillStroke;
-          const isStroke = paint === OPS.stroke || paint === OPS.fillStroke || paint === OPS.closeStroke;
+          const both = paint === OPS.fillStroke || paint === OPS.closeFillStroke || paint === OPS.eoFillStroke || paint === OPS.closeEOFillStroke;
+          const isFill = paint === OPS.fill || paint === OPS.eoFill || both;
+          const isStroke = paint === OPS.stroke || paint === OPS.closeStroke || both;
+          // The "close" painters draw the last side back to the start as well.
+          if (paint === OPS.closeStroke || paint === OPS.closeFillStroke || paint === OPS.closeEOFillStroke) {
+            for (const sp of subpaths) {
+              const a = sp[0];
+              const b = sp[sp.length - 1];
+              if (a && b && sp.length > 1 && (a[0] !== b[0] || a[1] !== b[1])) sp.push(a);
+            }
+          }
           for (const sp of subpaths) {
             if (isFill && sp.length >= 3) {
               const xs = sp.map((p) => p[0]);

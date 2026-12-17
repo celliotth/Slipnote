@@ -737,6 +737,9 @@ model HubNest {
   lastEventAt            DateTime?
   /// Last problem talking to Google, shown on the settings page.
   lastError              String    @default("")
+  /// Goes up whenever the connection is saved or cleared, so a sign-in that started before a
+  /// disconnect (even of an empty connection) can tell and not save over it.
+  generation             Int       @default(0)
   updatedAt              DateTime  @updatedAt
 }
 

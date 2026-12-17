@@ -28,10 +28,13 @@ function NightTime({ label, value, disabled, onSave }: { label: string; value: s
   const [draft, setDraft] = useState(value);
   const [failed, setFailed] = useState(false);
   const [saved, setSaved] = useState(value);
+  // The time sent and not answered yet: typing after it is kept when its answer comes back.
+  const [pending, setPending] = useState<string | null>(null);
   if (saved !== value) {
-    // The setting changed elsewhere (another save, a reload): follow it.
+    // The setting changed (this save, another one, a reload): follow it, unless a newer time was
+    // typed in the meantime.
     setSaved(value);
-    setDraft(value);
+    if (draft === saved || draft === pending) setDraft(value);
     setFailed(false);
   }
   return (
@@ -46,7 +49,11 @@ function NightTime({ label, value, disabled, onSave }: { label: string; value: s
         onChange={(e) => setDraft(e.target.value)}
         onBlur={() => {
           if (!draft || draft === value) return;
-          void onSave(draft).then((ok) => setFailed(!ok));
+          setPending(draft);
+          void onSave(draft).then((ok) => {
+            setFailed(!ok);
+            setPending(null);
+          });
         }}
       />
       {failed ? <span className="mt-1 block text-xs text-rose-400">Not saved</span> : null}
@@ -151,6 +158,8 @@ export default function TvHubPage() {
   const [wifiPassword, setWifiPassword] = useState("");
   const [uploading, setUploading] = useState(false);
   const [photos, setPhotos] = useState<{ id: string; ref: string }[]>([]);
+  // How many uploads there are now (after an upload or a removal), once the list has loaded.
+  const [photosLoaded, setPhotosLoaded] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [photosShown, setPhotosShown] = useState(40);
   // The saved values the text boxes started from: a reload only refreshes a box nobody has typed in.
@@ -165,8 +174,34 @@ export default function TvHubPage() {
   const [previewKey, setPreviewKey] = useState(0);
   const wide = useWide();
 
+  // For each calendar setting being changed: the value last saved, and which change is the newest.
+  // A failed change goes back to what is really saved, and only if no newer change came after it.
+  const calSaved = useRef(new Map<string, unknown>());
+  const calLatest = useRef(new Map<string, number>());
+  const patchCalendar = <K extends "color" | "hubKind" | "showOnHub">(c: CalendarSourceWire, field: K, value: CalendarSourceWire[K], ok: string) => {
+    const key = `${c.id}:${field}`;
+    if (!calSaved.current.has(key)) calSaved.current.set(key, field === "showOnHub" ? (c.showOnHub ?? true) : c[field]);
+    const mine = (calLatest.current.get(key) ?? 0) + 1;
+    calLatest.current.set(key, mine);
+    setCalendars((cur) => cur.map((x) => (x.id === c.id ? { ...x, [field]: value } : x)));
+    clientApi
+      .patchCalendarSource(c.id, { [field]: value })
+      .then(() => {
+        calSaved.current.set(key, value);
+        setMsg(ok);
+        setPreviewKey((k) => k + 1);
+      })
+      .catch((err: unknown) => {
+        if (calLatest.current.get(key) === mine) {
+          const back = calSaved.current.get(key);
+          setCalendars((cur) => cur.map((x) => (x.id === c.id ? { ...x, [field]: back } : x)));
+        }
+        setMsg(err instanceof Error ? err.message : "Couldn't save");
+      });
+  };
   const reloadCalendars = useCallback(async () => {
     const cal = await clientApi.calendarSources().catch(() => ({ sources: [], googleCalendarEnabled: false }));
+    calSaved.current.clear();
     setCalendars(cal.sources);
     setGoogleSignIn(Boolean(cal.googleCalendarEnabled));
     setPreviewKey((k) => k + 1);
@@ -175,6 +210,7 @@ export default function TvHubPage() {
   const loadPhotos = useCallback(async () => {
     try {
       setPhotos((await clientApi.hubPhotos()).photos);
+      setPhotosLoaded(true);
       setPhotoError(null);
     } catch (e) {
       setPhotoError(e instanceof Error ? e.message : "Couldn't load the uploaded photos.");
@@ -198,6 +234,7 @@ export default function TvHubPage() {
       .calendarSources()
       .catch(() => ({ sources: [], googleCalendarEnabled: false }))
       .then((cal) => {
+        calSaved.current.clear();
         setCalendars(cal.sources);
         setGoogleSignIn(Boolean(cal.googleCalendarEnabled));
       });
@@ -381,21 +418,7 @@ export default function TvHubPage() {
                   label={c.label}
                   value={c.color ?? ""}
                   fallback={c.tvColor ?? HUB_PALETTE[0]!}
-                  onChange={(color) => {
-                    const before = c.color;
-                    setCalendars((cur) => cur.map((x) => (x.id === c.id ? { ...x, color } : x)));
-                    clientApi
-                      .patchCalendarSource(c.id, { color })
-                      .then(() => {
-                        setMsg("Colour saved. The TV updates within a minute.");
-                        setPreviewKey((k) => k + 1);
-                      })
-                      .catch((e) => {
-                        // Put it back, unless it was changed again meanwhile.
-                        setCalendars((cur) => cur.map((x) => (x.id === c.id && x.color === color ? { ...x, color: before } : x)));
-                        setMsg(e.message);
-                      });
-                  }}
+                  onChange={(color) => patchCalendar(c, "color", color, "Colour saved. The TV updates within a minute.")}
                 />
                 <span className="min-w-0 flex-1 truncate">{c.label}</span>
                 <select
@@ -404,18 +427,7 @@ export default function TvHubPage() {
                   value={c.hubKind ?? ""}
                   onChange={(e) => {
                     const hubKind = e.target.value as "" | "lunch" | "school";
-                    const before = c.hubKind;
-                    setCalendars((cur) => cur.map((x) => (x.id === c.id ? { ...x, hubKind } : x)));
-                    clientApi
-                      .patchCalendarSource(c.id, { hubKind })
-                      .then(() => {
-                        setMsg("Saved. The TV updates within a minute.");
-                        setPreviewKey((k) => k + 1);
-                      })
-                      .catch((err) => {
-                        setCalendars((cur) => cur.map((x) => (x.id === c.id && x.hubKind === hubKind ? { ...x, hubKind: before } : x)));
-                        setMsg(err.message);
-                      });
+                    patchCalendar(c, "hubKind", hubKind, "Saved. The TV updates within a minute.");
                   }}
                 >
                   <option value="">Events</option>
@@ -430,19 +442,7 @@ export default function TvHubPage() {
                     className={`shrink-0 rounded-lg border px-2 py-1 text-xs ${(c.showOnHub ?? true) ? "border-amber-500/60 text-amber-300" : "border-[var(--line)] text-[var(--muted)]"}`}
                     aria-pressed={c.showOnHub ?? true}
                     onClick={() => {
-                      const showOnHub = !(c.showOnHub ?? true);
-                      setCalendars((cur) => cur.map((x) => (x.id === c.id ? { ...x, showOnHub } : x)));
-                      clientApi
-                        .patchCalendarSource(c.id, { showOnHub })
-                        .then(() => {
-                          setMsg("Saved. The TV updates within a minute.");
-                          setPreviewKey((k) => k + 1);
-                        })
-                        .catch((err) => {
-                          // Show what is really saved, so the next tap tries the same change again.
-                          setCalendars((cur) => cur.map((x) => (x.id === c.id && (x.showOnHub ?? true) === showOnHub ? { ...x, showOnHub: !showOnHub } : x)));
-                          setMsg(err.message);
-                        });
+                      patchCalendar(c, "showOnHub", !(c.showOnHub ?? true), "Saved. The TV updates within a minute.");
                     }}
                   >
                     {(c.showOnHub ?? true) ? "On TV" : "Not on TV"}
@@ -894,7 +894,7 @@ export default function TvHubPage() {
       <PresenceSettings s={s} locked={locked} save={save} />
       <FoldCard title="Photos" alert={Boolean(data.photos.driveError && s.driveFolderUrl)}>
         <p className="mt-1 text-xs text-[var(--muted)]">
-          {data.photos.driveCount} from Google Drive · {data.photos.uploadCount} uploaded
+          {data.photos.driveCount} from Google Drive · {photosLoaded ? photos.length : data.photos.uploadCount} uploaded
           {data.photos.driveError && s.driveFolderUrl ? <span className="block text-rose-400">{data.photos.driveError}</span> : null}
         </p>
         <label className="mt-3 block text-sm">

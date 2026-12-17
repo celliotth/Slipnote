@@ -268,13 +268,17 @@ function SecurityCamSettings({ s, locked, save }: { s: HubSettingsWire; locked: 
     if (test?.img) URL.revokeObjectURL(test.img);
   }, [test]);
 
+  // Each test takes a number; a slower, older test's answer is dropped (and its picture freed).
+  const camRun = useRef(0);
   async function runTest() {
+    const mine = ++camRun.current;
+    const current = () => mine === camRun.current;
     setTest({ busy: true });
     try {
       const res = await fetch(`/api/hub/security-cam?t=${Date.now()}`, { cache: "no-store", credentials: "include" });
       if (!res.ok) {
         const body = (await res.json().catch(() => ({}))) as { error?: string };
-        setTest({ error: body.error ?? "The camera didn't send a picture." });
+        if (current()) setTest({ error: body.error ?? "The camera didn't send a picture." });
         return;
       }
       const img = URL.createObjectURL(await res.blob());
@@ -285,14 +289,14 @@ function SecurityCamSettings({ s, locked, save }: { s: HubSettingsWire; locked: 
         () => true,
         () => false,
       );
-      if (!drawn) {
+      if (!drawn || !current()) {
         URL.revokeObjectURL(img);
-        setTest({ error: "The camera sent something that isn't a picture the browser can show." });
+        if (current()) setTest({ error: "The camera sent something that isn't a picture the browser can show." });
         return;
       }
       setTest({ img });
     } catch {
-      setTest({ error: "Couldn't reach SlipNote." });
+      if (current()) setTest({ error: "Couldn't reach SlipNote." });
     }
   }
 
@@ -310,7 +314,10 @@ function SecurityCamSettings({ s, locked, save }: { s: HubSettingsWire; locked: 
     if (ok) {
       setPassword("");
       if (url.trim()) void runTest();
-      else setTest(null);
+      else {
+        camRun.current++;
+        setTest(null);
+      }
     }
   }
 
