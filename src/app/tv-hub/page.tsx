@@ -51,7 +51,11 @@ function NightTime({ label, value, disabled, onSave }: { label: string; value: s
         onBlur={() => {
           // Compared with the newest time sent, so going back to the saved time while a save is out
           // is sent too.
-          if (!draft || draft === (pending ?? value)) return;
+          if (!draft || draft === (pending ?? value)) {
+            // Typed back to the saved time with nothing out: it's saved, so not "Not saved".
+            if (pending === null && draft === value) setFailed(false);
+            return;
+          }
           const mine = ++sent.current;
           setPending(draft);
           void onSave(draft).then((ok) => {
@@ -179,20 +183,19 @@ export default function TvHubPage() {
   const [previewKey, setPreviewKey] = useState(0);
   const wide = useWide();
 
-  // For each calendar setting being changed: the value last saved, and which change is the newest.
-  // A failed change goes back to what is really saved, and only if no newer change came after it.
-  // Changes to one setting are sent one after another, so "last saved" follows the server's order.
-  // A reload starts a new list (calList): a failed change made on the old list leaves the new one
-  // alone. "Last saved" outlives a reload while a change to that setting is still being sent, or if it
-  // was saved after the reload's request went out (calRev counts saves): the reload read the row
-  // before that save, so the saved value is kept over the one it brought back.
+  // For each calendar setting being changed: the value the server holds (calSaved), the newest value
+  // asked for (calWant) and which change is the newest (calLatest). Changes to one setting are sent
+  // one after another, so a success is what the server holds then; a failed change goes back to that,
+  // and only if no newer change came after it. A reload is the newest word on what's saved, unless a
+  // change was saved after its request went out (calRev counts saves): then that save wins. Either
+  // way, a change still being sent keeps showing what was asked for.
   const calSaved = useRef(new Map<string, unknown>());
   const calSavedRev = useRef(new Map<string, number>());
   const calRev = useRef(0);
   const calLatest = useRef(new Map<string, number>());
   const calQueue = useRef(new Map<string, Promise<unknown>>());
   const calPending = useRef(new Map<string, number>());
-  const calList = useRef(0);
+  const calWant = useRef(new Map<string, unknown>());
   // Only the newest calendar-list request is shown: an older one that answers late read the list
   // before a change the newer one already saw.
   const calRequest = useRef(0);
@@ -201,22 +204,15 @@ export default function TvHubPage() {
   /** Show a freshly read calendar list, unless a newer read was started since. */
   const newCalList = (sources: CalendarSourceWire[], read: { request: number; readFrom: number }) => {
     if (read.request !== calRequest.current) return false;
-    const { readFrom } = read;
-    calList.current++;
-    const newer = new Map<string, unknown>();
-    for (const key of [...calSaved.current.keys()]) {
-      if ((calSavedRev.current.get(key) ?? 0) > readFrom) newer.set(key, calSaved.current.get(key));
-      else if (!calPending.current.get(key)) {
-        calSaved.current.delete(key);
-        calSavedRev.current.delete(key);
-      }
-    }
     setCalendars(
       sources.map((c) => {
         let row = c;
         for (const field of ["color", "hubKind", "showOnHub"] as const) {
           const key = `${c.id}:${field}`;
-          if (newer.has(key)) row = { ...row, [field]: newer.get(key) };
+          if (!calSaved.current.has(key)) continue; // never changed here: the list is right
+          if ((calSavedRev.current.get(key) ?? 0) > read.readFrom) row = { ...row, [field]: calSaved.current.get(key) };
+          else calSaved.current.set(key, field === "showOnHub" ? (c.showOnHub ?? true) : c[field]);
+          if (calPending.current.get(key)) row = { ...row, [field]: calWant.current.get(key) };
         }
         return row;
       }),
@@ -225,10 +221,10 @@ export default function TvHubPage() {
   };
   const patchCalendar = <K extends "color" | "hubKind" | "showOnHub">(c: CalendarSourceWire, field: K, value: CalendarSourceWire[K], ok: string) => {
     const key = `${c.id}:${field}`;
-    const list = calList.current;
     if (!calSaved.current.has(key)) calSaved.current.set(key, field === "showOnHub" ? (c.showOnHub ?? true) : c[field]);
     const mine = (calLatest.current.get(key) ?? 0) + 1;
     calLatest.current.set(key, mine);
+    calWant.current.set(key, value);
     setCalendars((cur) => cur.map((x) => (x.id === c.id ? { ...x, [field]: value } : x)));
     const send = () => clientApi.patchCalendarSource(c.id, { [field]: value });
     calPending.current.set(key, (calPending.current.get(key) ?? 0) + 1);
@@ -246,7 +242,7 @@ export default function TvHubPage() {
         setPreviewKey((k) => k + 1);
       })
       .catch((err: unknown) => {
-        if (list === calList.current && calLatest.current.get(key) === mine) {
+        if (calLatest.current.get(key) === mine) {
           const back = calSaved.current.get(key);
           setCalendars((cur) => cur.map((x) => (x.id === c.id ? { ...x, [field]: back } : x)));
         }
