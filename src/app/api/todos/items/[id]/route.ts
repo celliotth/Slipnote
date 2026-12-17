@@ -2,7 +2,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { jsonError, jsonOk } from "@/lib/api";
 import { requireApiAuth } from "@/lib/auth/guard";
-import { dueAfterCompletion, parseRecurringRule } from "@/lib/todos/recurrence";
+import { DEFAULT_TIME_ZONE, dueAfterCompletion, parseRecurringRule } from "@/lib/todos/recurrence";
 import { listWhereVisibleToUser } from "@/lib/visibility";
 import { isItemComplete } from "@/lib/todos/status";
 import type { TodoStatus } from "@prisma/client";
@@ -26,7 +26,11 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
 
   const item = await prisma.todoItem.findFirst({
     where: { id, list: listWhereVisibleToUser(auth.session!.householdId, auth.session!.userId) },
-    include: { list: { select: { visibility: true, ownerUserId: true, householdId: true } } },
+    include: {
+      list: {
+        select: { visibility: true, ownerUserId: true, householdId: true, household: { select: { timeZone: true } } },
+      },
+    },
   });
   if (!item) return jsonError("Not found", 404);
 
@@ -50,7 +54,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   const updated = await prisma.$transaction(async (tx) => {
     let nextDue = undefined as Date | null | undefined;
     if (willComplete && !wasComplete && rule) {
-      nextDue = dueAfterCompletion(completedAt, rule);
+      nextDue = dueAfterCompletion(completedAt, rule, item.list.household?.timeZone || DEFAULT_TIME_ZONE);
     } else if (parsed.data.dueAt !== undefined) {
       nextDue = parsed.data.dueAt ? new Date(parsed.data.dueAt) : null;
     }

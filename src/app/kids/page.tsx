@@ -11,7 +11,7 @@ type ChildWire = {
   points: number;
   streak: number;
   hasPin: boolean;
-  chores: { id: string; title: string; points: number; days: number[] }[];
+  chores: { id: string; title: string; points: number; days: number[]; doneToday: boolean }[];
 };
 
 type RewardsWire = Awaited<ReturnType<typeof clientApi.rewards>>;
@@ -274,7 +274,8 @@ export default function KidsPage() {
               {child.chores.map((ch) => (
                 <li key={ch.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
                   <span className="text-[15px]">
-                    {ch.title} <span className="text-[var(--accent)]">+{ch.points}</span>
+                    <span className={ch.doneToday ? "text-[var(--muted)] line-through" : ""}>{ch.title}</span>{" "}
+                    <span className="text-[var(--accent)]">+{ch.points}</span>
                     <span className="mt-1.5 block">{dayChips(ch.days, (d) => toggleChoreDay(ch.id, ch.days, d).catch(fail))}</span>
                   </span>
                   {removingChore === ch.id ? (
@@ -293,33 +294,41 @@ export default function KidsPage() {
                     </span>
                   ) : (
                     <span className="flex items-center gap-2">
-                      {child.hasPin ? (
-                        <input
-                          className="w-24 rounded-lg border border-stone-700 bg-stone-900 px-2 py-1.5 text-sm"
-                          inputMode="numeric"
-                          pattern="[0-9]*"
-                          maxLength={8}
-                          placeholder="PIN"
-                          aria-label={`${child.name}'s PIN`}
-                          value={donePins[child.id] ?? ""}
-                          onChange={(e) => setDonePins({ ...donePins, [child.id]: e.target.value.replace(/\D/g, "") })}
-                        />
-                      ) : null}
-                      <button
-                        type="button"
-                        className={btn}
-                        onClick={() =>
-                          clientApi
-                            .completeChore(ch.id, child.hasPin ? donePins[child.id] : undefined)
-                            .then(() => {
-                              ok("Chore done");
-                              return load();
-                            })
-                            .catch(fail)
-                        }
-                      >
-                        Done
-                      </button>
+                      {ch.doneToday ? (
+                        <span className="text-sm font-medium text-[var(--accent)]">
+                          ✓ Done today
+                        </span>
+                      ) : (
+                        <>
+                          {child.hasPin ? (
+                            <input
+                              className="w-24 rounded-lg border border-stone-700 bg-stone-900 px-2 py-1.5 text-sm"
+                              inputMode="numeric"
+                              pattern="[0-9]*"
+                              maxLength={8}
+                              placeholder="PIN"
+                              aria-label={`${child.name}'s PIN`}
+                              value={donePins[child.id] ?? ""}
+                              onChange={(e) => setDonePins({ ...donePins, [child.id]: e.target.value.replace(/\D/g, "") })}
+                            />
+                          ) : null}
+                          <button
+                            type="button"
+                            className={btn}
+                            onClick={() =>
+                              clientApi
+                                .completeChore(ch.id, child.hasPin ? donePins[child.id] : undefined)
+                                .then(() => {
+                                  ok("Chore done");
+                                  return load();
+                                })
+                                .catch(fail)
+                            }
+                          >
+                            Done
+                          </button>
+                        </>
+                      )}
                       <button
                         type="button"
                         className="rounded-md px-1.5 py-1 text-xs text-[var(--muted)] outline-none hover:text-red-300 focus-visible:ring-2 focus-visible:ring-[var(--accent)]"

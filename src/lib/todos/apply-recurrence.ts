@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/db";
-import { computeRecurrenceResets } from "./recurrence";
+import { computeRecurrenceResets, DEFAULT_TIME_ZONE } from "./recurrence";
 
 export async function applyRecurringResets(householdId?: string): Promise<number> {
   const items = await prisma.todoItem.findMany({
@@ -8,15 +8,32 @@ export async function applyRecurringResets(householdId?: string): Promise<number
       status: "DONE",
       ...(householdId ? { list: { householdId } } : {}),
     },
-    select: { id: true, status: true, dueAt: true, recurring: true, doneAt: true },
+    select: {
+      id: true,
+      status: true,
+      dueAt: true,
+      recurring: true,
+      doneAt: true,
+      list: { select: { household: { select: { timeZone: true } } } },
+    },
   });
 
-  const patches = computeRecurrenceResets(items);
-  for (const p of patches) {
-    await prisma.todoItem.update({
-      where: { id: p.id },
-      data: { status: p.status, dueAt: p.dueAt },
-    });
+  // Each household's own midnight decides when its daily / weekly / monthly items open again.
+  const byZone = new Map<string, typeof items>();
+  for (const item of items) {
+    const zone = item.list.household?.timeZone || DEFAULT_TIME_ZONE;
+    byZone.set(zone, [...(byZone.get(zone) ?? []), item]);
   }
-  return patches.length;
+  const now = new Date();
+  let count = 0;
+  for (const [zone, rows] of byZone) {
+    for (const p of computeRecurrenceResets(rows, now, zone)) {
+      await prisma.todoItem.update({
+        where: { id: p.id },
+        data: { status: p.status, dueAt: p.dueAt },
+      });
+      count++;
+    }
+  }
+  return count;
 }
