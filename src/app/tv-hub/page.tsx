@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ColorPicker } from "@/components/hub/ColorPicker";
 import { ConnectScreen } from "@/components/hub/ConnectScreen";
+import { AddGoogleCalendar } from "@/components/hub/AddGoogleCalendar";
 import { CamsSettings } from "@/components/hub/CamsSettings";
 import { FoldCard } from "@/components/hub/FoldCard";
 import { GoogleCalendarPicker } from "@/components/hub/GoogleCalendarPicker";
@@ -120,12 +121,15 @@ export default function TvHubPage() {
   const [photos, setPhotos] = useState<{ id: string; ref: string }[]>([]);
   const fileRef = useRef<HTMLInputElement>(null);
   const [calendars, setCalendars] = useState<CalendarSourceWire[]>([]);
+  const [googleSignIn, setGoogleSignIn] = useState(false);
   // Bumped after each change so the preview below reloads and shows it.
   const [previewKey, setPreviewKey] = useState(0);
   const wide = useWide();
 
   const reloadCalendars = useCallback(async () => {
-    setCalendars((await clientApi.calendarSources().catch(() => ({ sources: [] }))).sources);
+    const cal = await clientApi.calendarSources().catch(() => ({ sources: [], googleCalendarEnabled: false }));
+    setCalendars(cal.sources);
+    setGoogleSignIn(Boolean(cal.googleCalendarEnabled));
     setPreviewKey((k) => k + 1);
   }, []);
 
@@ -139,7 +143,9 @@ export default function TvHubPage() {
     setSchoolUrl(d.settings.schoolMenuUrl);
     setWifiSsid(d.settings.wifiSsid);
     setPhotos((await clientApi.hubPhotos()).photos);
-    setCalendars((await clientApi.calendarSources().catch(() => ({ sources: [] }))).sources);
+    const cal = await clientApi.calendarSources().catch(() => ({ sources: [], googleCalendarEnabled: false }));
+    setCalendars(cal.sources);
+    setGoogleSignIn(Boolean(cal.googleCalendarEnabled));
   }, []);
 
   useEffect(() => {
@@ -370,9 +376,13 @@ export default function TvHubPage() {
           <p className="mt-2 text-sm text-[var(--muted)]">No calendars yet.</p>
         )}
         <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-[var(--line)] pt-3 text-sm">
-          <a href="/api/calendar/google/connect" className="rounded-lg bg-amber-500 px-3 py-1.5 font-medium text-stone-950">
-            Connect a Google account
-          </a>
+          <AddGoogleCalendar
+            googleSignIn={googleSignIn}
+            onAdded={async (name) => {
+              await reloadCalendars();
+              setMsg(`${name} added. The TV shows it within a minute.`);
+            }}
+          />
           <Link href="/tv-hub/school-calendar" className="rounded-lg bg-amber-500 px-3 py-1.5 font-medium text-stone-950">
             Add a school calendar (PDF)
           </Link>

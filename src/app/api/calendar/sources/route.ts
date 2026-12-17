@@ -6,6 +6,7 @@ import { hubColorsFor } from "@/lib/hub/calendar";
 import { fetchIcsBody } from "@/lib/calendar/ics-fetch";
 import { countUpcomingBySource } from "@/lib/calendar/today-query";
 import { encryptIcsSecret, syncCalendarSource } from "@/lib/calendar/sync";
+import { googleCalendarConfig } from "@/config/google-calendar";
 
 const icsSchema = z.object({
   label: z.string().min(1).max(80),
@@ -36,7 +37,10 @@ export async function GET() {
     countUpcomingBySource(sources.map((x) => x.id)),
     hubColorsFor(auth.session!.householdId, sources.map((x) => x.id)),
   ]);
-  return jsonOk({ sources: sources.map((x) => ({ ...x, eventCount: counts[x.id] ?? 0, tvColor: tvColors[x.id] })) });
+  return jsonOk({
+    sources: sources.map((x) => ({ ...x, eventCount: counts[x.id] ?? 0, tvColor: tvColors[x.id] })),
+    googleCalendarEnabled: googleCalendarConfig.enabled,
+  });
 }
 
 export async function POST(req: Request) {

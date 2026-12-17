@@ -211,7 +211,7 @@ export default function TodayPage() {
             </a>
           ) : (
             <p className="text-xs text-stone-500">
-              Google OAuth not configured — add client ID/secret to server env (see README).
+              Add each Google calendar with its secret iCal link below (Google sign-in isn&apos;t set up on this server).
             </p>
           )}
         </div>
