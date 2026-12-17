@@ -2,15 +2,17 @@
 
 import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { nightClockPosition } from "@/lib/hub/screen-care";
+import { nightClockPosition, pixelChangeFor } from "@/lib/hub/screen-care";
 import { Slideshow } from "./Slideshow";
 
 export type ScreensaverStyle = "pile" | "photos" | "scenery";
 export type ScreensaverEffect = "pan" | "fade";
 
 const MOTION_KEY = "slipnote-hub-last-motion";
-/** How much one small grey pixel must change (0-255, after taking out overall brightness). */
-const PIXEL_CHANGE = 22;
+/** A picture that doesn't change at all for this long is a stuck camera (real cameras always flicker). */
+const FROZEN_MS = 30_000;
+/** A gap this long between two checks means the computer was asleep: open the camera fresh. */
+const RESUME_GAP_MS = 60_000;
 /** Share of the picture that must change, two frames running, to count as someone moving. */
 const WAKE_SHARE = 0.012;
 /** Fully Kiosk Browser's JavaScript interface (Fire tablets and other Android tablets). */
@@ -123,6 +125,12 @@ export function usePresence(enabled: boolean): {
     let lastTime = -1;
     let retry: ReturnType<typeof setTimeout> | undefined;
     let camera = "Camera";
+    let frozenSince = 0;
+    let frozenRestarts = 0;
+    let lastSampleAt = Date.now();
+    // The camera's own flicker from frame to frame (average per pixel), so a noisy dark picture
+    // doesn't count as someone moving now that the bar drops in the dark.
+    let noise = 0;
 
     const closeCamera = () => {
       clearInterval(timer);
@@ -145,6 +153,14 @@ export function usePresence(enabled: boolean): {
     const sample = () => {
       if (!g) return;
       const now = Date.now();
+      // The computer slept (night mode on the NUC): many USB webcams come back stuck, so start afresh.
+      const gap = now - lastSampleAt;
+      lastSampleAt = now;
+      // Only while the page is showing: a hidden page's timers are slowed to once a minute on purpose.
+      if (gap > RESUME_GAP_MS && document.visibilityState === "visible") {
+        restart("the computer woke up");
+        return;
+      }
       // The hidden video can be paused by the browser; start it again.
       if (video.paused) void video.play().catch(() => undefined);
       if (video.readyState >= 2 && video.currentTime !== lastTime) {
@@ -165,16 +181,47 @@ export function usePresence(enabled: boolean): {
       // Each frame is compared after taking out its overall brightness, so the room getting
       // lighter or darker (the screen's own photos changing, a lamp) isn't taken for someone moving.
       const mean = sum / (W * H);
+      const bar = Math.max(pixelChangeFor(mean), Math.round(noise * 4));
       let changed = 0;
+      let rawDiff = 0;
       if (prev) {
         for (let i = 0; i < W * H; i++) {
-          if (Math.abs(grey[i]! - mean - (prev[i]! - prevMean)) > PIXEL_CHANGE) changed++;
+          rawDiff += Math.abs(grey[i]! - prev[i]!);
+          if (Math.abs(grey[i]! - mean - (prev[i]! - prevMean)) > bar) changed++;
+        }
+        // Exactly the same picture again and again: the camera is stuck, even if the video says it's playing.
+        if (rawDiff === 0 && mean > 4) {
+          frozenSince ||= now;
+          if (now - frozenSince > FROZEN_MS) {
+            frozenSince = 0;
+            frozenRestarts += 1;
+            if (frozenRestarts > 3) {
+              // Still stuck after opening it again: stay awake (no camera) and try again in 10 minutes,
+              // rather than flicking between the screensaver and the calendar.
+              frozenRestarts = 0;
+              closeCamera();
+              setAvailable(false);
+              if (showCheck) setCheck({ camera: `${camera}: the picture stays stuck, trying again in 10 minutes`, level: 0, wakes: WAKE_SHARE * 100 });
+              retry = setTimeout(() => {
+                retry = undefined;
+                open();
+              }, 10 * 60_000);
+              return;
+            }
+            restart("the picture is stuck");
+            return;
+          }
+        } else {
+          frozenSince = 0;
+          frozenRestarts = 0;
         }
       }
       prev = grey;
       prevMean = mean;
       // Two changed frames in a row, so camera noise or a flicker doesn't count.
       streak = changed > W * H * WAKE_SHARE ? streak + 1 : 0;
+      // Learn the flicker only from still frames (nobody moving).
+      if (rawDiff > 0 && streak === 0) noise = noise ? noise * 0.95 + (rawDiff / (W * H)) * 0.05 : rawDiff / (W * H);
       if (streak >= 2) seen();
       if (showCheck) setCheck({ camera, level: Math.round((changed / (W * H)) * 1000) / 10, wakes: WAKE_SHARE * 100 });
     };
@@ -199,6 +246,8 @@ export function usePresence(enabled: boolean): {
           streak = 0;
           lastTime = -1;
           lastFrameAt = Date.now();
+          lastSampleAt = Date.now();
+          frozenSince = 0;
           setAvailable(true);
           timer = setInterval(sample, 400);
         })

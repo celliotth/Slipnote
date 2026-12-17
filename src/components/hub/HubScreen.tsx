@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import {
   inPhotoBreak,
   isQuietTime,
+  minutesSinceQuietEnd,
   nightClockPosition,
   pixelShiftOffset,
   layoutDrift,
@@ -1028,7 +1029,8 @@ export function HubScreen({ token }: { token: string | null }) {
     presence.available === true &&
     presence.lastMotion > 0 &&
     !quietNow &&
-    epoch - presence.lastMotion > s.presenceIdleMinutes * 60_000;
+    epoch - presence.lastMotion > s.presenceIdleMinutes * 60_000 &&
+    (minutesSinceQuietEnd(clock.minuteOfDay, s.quietStart, s.quietEnd) ?? Infinity) >= s.presenceIdleMinutes;
   const tilesHidden =
     quietNow || idle || (s.showPhotos && data.photos.length > 0 && !someoneHere && inPhotoBreak(clock.minuteOfHour, s.photoBreakMinutes));
   return (
