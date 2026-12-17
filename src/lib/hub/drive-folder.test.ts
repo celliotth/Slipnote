@@ -24,7 +24,7 @@ describe("Google Drive folder", () => {
       `<div class="flip-entry" id="entry-${id}" tabindex="0" role="link"><div class="flip-entry-info"><a href="${href}" target="_blank"><div class="flip-entry-thumb"><img src="x"></div><div class="flip-entry-visual"><div class="flip-entry-title">${name}</div></div></a></div></div>`;
     const html = `<html><body><div class="flip-entries">${[
       entry("1photoAAAAAAAAAAAAAAAA", "Beach &amp; sun.JPG"),
-      entry("1folderBBBBBBBBBBBBBBB", "Older", "https://drive.google.com/drive/folders/1folderBBBBBBBBBBBBBBB"),
+      entry("1folderBBBBBBBBBBBBBBB", "Older.jpg", "https://drive.google.com/drive/folders/1folderBBBBBBBBBBBBBBB"),
       entry("1docCCCCCCCCCCCCCCCCCC", "Notes.pdf"),
       entry("1photoDDDDDDDDDDDDDDDD", "IMG_0042.heic"),
     ].join("")}</div></body></html>`;

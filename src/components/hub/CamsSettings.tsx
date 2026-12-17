@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { FoldCard } from "@/components/hub/FoldCard";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { clientApi, type HubCamWire, type HubNestWire, type HubSettingsWire } from "@/lib/client-api";
 
 const input = "w-full rounded-lg border border-[var(--line)] bg-[var(--background)] px-3 py-2 text-sm";
@@ -30,13 +30,24 @@ function Check({ label, checked, disabled, onChange }: { label: string; checked:
 export function CamsSettings({ s, locked, save }: { s: HubSettingsWire; locked: boolean; save: Save }) {
   const [cams, setCams] = useState<HubCamWire[]>([]);
   const [nest, setNest] = useState<HubNestWire | null>(null);
+  const [nestFailed, setNestFailed] = useState(false);
   const [link, setLink] = useState(s.cameraUrl);
   const [test, setTest] = useState<{ embedUrl?: string; error?: string; busy?: boolean } | null>(null);
+  const [savingAlerts, setSavingAlerts] = useState(false);
+  // Each test (and each change of cam) gets a number; a late answer for an older one is dropped.
+  const testRun = useRef(0);
 
+  const loadNest = () => {
+    setNestFailed(false);
+    clientApi.hubNest().then(
+      (r) => setNest(r.nest),
+      () => setNestFailed(true),
+    );
+  };
   useEffect(() => {
     const t = setTimeout(() => {
       clientApi.hubCams().then((r) => setCams(r.cams), () => setCams([]));
-      clientApi.hubNest().then((r) => setNest(r.nest), () => setNest(null));
+      loadNest();
     }, 0);
     return () => clearTimeout(t);
   }, []);
@@ -44,13 +55,19 @@ export function CamsSettings({ s, locked, save }: { s: HubSettingsWire; locked: 
   const groups = [...new Set(cams.map((c) => c.group))];
   const alerts = s.doorbellAlerts.split(",").filter(Boolean);
 
+  function clearTest(next: typeof test = null) {
+    testRun.current += 1;
+    setTest(next);
+  }
+
   async function runTest(cameraId: string, cameraUrl: string) {
+    const run = ++testRun.current;
     setTest({ busy: true });
     try {
       const r = await clientApi.testHubCam(cameraId, cameraUrl);
-      setTest({ embedUrl: r.embedUrl });
+      if (run === testRun.current) setTest({ embedUrl: r.embedUrl });
     } catch (e) {
-      setTest({ error: e instanceof Error ? e.message : "That cam didn't load" });
+      if (run === testRun.current) setTest({ error: e instanceof Error ? e.message : "That cam didn't load" });
     }
   }
 
@@ -68,10 +85,10 @@ export function CamsSettings({ s, locked, save }: { s: HubSettingsWire; locked: 
           value={s.cameraId}
           onChange={(e) => {
             const cameraId = e.target.value;
-            setTest(null);
+            clearTest();
             if (cameraId === "custom" && !s.cameraUrl) {
               // Wait for a link before turning it on.
-              void save({ cameraId: "" }).then(() => setTest({ error: "Paste a YouTube link below and press Save link." }));
+              void save({ cameraId: "" }).then(() => clearTest({ error: "Paste a YouTube link below and press Save link." }));
               return;
             }
             void save({ cameraId });
@@ -162,7 +179,14 @@ export function CamsSettings({ s, locked, save }: { s: HubSettingsWire; locked: 
       <SecurityCamSettings s={s} locked={locked} save={save} />
 
       <h2 className="mt-6 font-medium">Front door (Nest doorbell)</h2>
-      {!nest ? (
+      {!nest && nestFailed ? (
+        <p className="mt-1 text-sm text-rose-400">
+          Couldn&rsquo;t load the doorbell setup.{" "}
+          <button type="button" className="underline" onClick={loadNest}>
+            Try again
+          </button>
+        </p>
+      ) : !nest ? (
         <p className="mt-1 text-sm text-[var(--muted)]">Loading…</p>
       ) : !nest.hasDoorbell ? (
         <>
@@ -207,10 +231,12 @@ export function CamsSettings({ s, locked, save }: { s: HubSettingsWire; locked: 
               key={key}
               label={label}
               checked={alerts.includes(key)}
-              disabled={locked || !s.doorbellEnabled || !nest.eventsReady}
+              disabled={locked || !s.doorbellEnabled || !nest.eventsReady || savingAlerts}
               onChange={(v) => {
+                // One change at a time, so a second tick can't be built on the list from before the first saved.
                 const next = ALERTS.map(([k]) => k).filter((k) => (k === key ? v : alerts.includes(k)));
-                void save({ doorbellAlerts: next.join(",") });
+                setSavingAlerts(true);
+                void save({ doorbellAlerts: next.join(",") }).finally(() => setSavingAlerts(false));
               }}
             />
           ))}
@@ -251,11 +277,27 @@ function SecurityCamSettings({ s, locked, save }: { s: HubSettingsWire; locked: 
         setTest({ error: body.error ?? "The camera didn't send a picture." });
         return;
       }
-      setTest({ img: URL.createObjectURL(await res.blob()) });
+      const img = URL.createObjectURL(await res.blob());
+      // Only call it working once the browser can really draw the picture.
+      const probe = new Image();
+      probe.src = img;
+      const drawn = await probe.decode().then(
+        () => true,
+        () => false,
+      );
+      if (!drawn) {
+        URL.revokeObjectURL(img);
+        setTest({ error: "The camera sent something that isn't a picture the browser can show." });
+        return;
+      }
+      setTest({ img });
     } catch {
       setTest({ error: "Couldn't reach SlipNote." });
     }
   }
+
+  // Test always checks the saved camera, so it waits until the boxes are saved.
+  const unsaved = url.trim() !== s.securityCamUrl || user.trim() !== s.securityCamUser || password !== "";
 
   async function saveCam() {
     const patch: Parameters<Save>[0] = {
@@ -332,10 +374,11 @@ function SecurityCamSettings({ s, locked, save }: { s: HubSettingsWire; locked: 
           <button
             type="button"
             className="rounded-lg border border-[var(--line)] px-3 py-1.5 text-sm disabled:opacity-50"
-            disabled={!s.securityCamUrl || test?.busy}
+            disabled={!s.securityCamUrl || test?.busy || unsaved}
+            title={unsaved ? "Save the camera first" : undefined}
             onClick={() => void runTest()}
           >
-            {test?.busy ? "Testing…" : "Test"}
+            {test?.busy ? "Testing…" : "Test saved camera"}
           </button>
           {s.securityCamPasswordSet ? (
             <button

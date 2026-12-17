@@ -56,6 +56,20 @@ export default function KidsPage() {
     });
   }, [load]);
 
+  // "Done today" ends at the household's midnight: check again every few minutes and whenever the
+  // page comes back into view, so a page left open overnight offers today's chores again.
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState === "visible") load().catch(() => undefined);
+    };
+    const timer = window.setInterval(refresh, 5 * 60_000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [load]);
+
   async function addChild() {
     if (!childName.trim()) return;
     await clientApi.createChild({ name: childName.trim(), ...(wantPin && childPin ? { pin: childPin } : {}) });

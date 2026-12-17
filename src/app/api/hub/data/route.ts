@@ -48,7 +48,7 @@ export async function GET(req: Request) {
     // Portrait screens show whole weeks, from this week's Sunday.
     settings.showCalendar ? hubCalendarDays(householdId, tz, settings.calendarWeeks * 7, now, { fromWeekStart: true }) : null,
     settings.showWeather && household.weatherLat != null && household.weatherLon != null
-      ? fetchHubWeather(household.weatherLat, household.weatherLon, household.weatherPlace, localIso)
+      ? fetchHubWeather(household.weatherLat, household.weatherLon, household.weatherPlace, localIso, tz)
       : null,
     settings.showTodos ? hubTodos(householdId, tz, now) : [],
     settings.showChores ? hubChores(householdId, tz, now) : [],
@@ -177,6 +177,8 @@ async function hubTodos(householdId: string, timeZone: string, now: Date) {
       OR: [{ dueAt: null }, { dueAt: { lte: endUtc } }],
     },
     select: { id: true, title: true, dueAt: true },
+    // Oldest due first (overdue ones), undated last, so the limit never drops an overdue task.
+    orderBy: [{ dueAt: { sort: "asc", nulls: "last" } }, { id: "asc" }],
     take: 50,
   });
   return items

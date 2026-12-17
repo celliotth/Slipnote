@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import { jsonError, jsonOk } from "@/lib/api";
 import { checkPairing, makeLimiter, startPairing } from "@/lib/hub/pairing";
@@ -5,8 +6,10 @@ import { checkPairing, makeLimiter, startPairing } from "@/lib/hub/pairing";
 const schema = z.object({ secret: z.string().min(1).max(100).optional() });
 // New codes: a screen needs one every 30 minutes at most, so this leaves room for several screens.
 const allowStart = makeLimiter(30, 60 * 60_000);
-// Checks: a waiting screen asks every few seconds.
-const allowCheck = makeLimiter(4000, 60 * 60_000);
+// Checks: a waiting screen asks every few seconds. Each screen (each secret) has its own allowance,
+// because screens on the home network often share one address; the address limit only stops abuse.
+const allowCheck = makeLimiter(1500, 60 * 60_000);
+const allowCheckFromAddress = makeLimiter(20_000, 60 * 60_000, 1000);
 
 function clientKey(req: Request): string {
   return req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || req.headers.get("x-real-ip") || "local";
@@ -24,7 +27,8 @@ export async function POST(req: Request) {
   const key = clientKey(req);
   const { secret } = parsed.data;
   if (secret) {
-    if (!allowCheck(key)) return jsonError("Too many tries from this screen. Wait a few minutes.", 429);
+    const session = createHash("sha256").update(secret).digest("hex").slice(0, 32);
+    if (!allowCheckFromAddress(key) || !allowCheck(session)) return jsonError("Too many tries from this screen. Wait a few minutes.", 429);
     const r = await checkPairing(secret);
     if (r.state === "waiting") return jsonOk({ state: "waiting", code: r.code, expiresAt: r.expiresAt.toISOString() });
     return jsonOk(r);

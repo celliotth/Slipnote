@@ -7,7 +7,8 @@ import { parseIcsEventsInWindow } from "./ics-parse";
 import type { GoogleTokenSecret, IcsSecret } from "./types";
 import { encryptGoogleSecret, refreshGoogleAccessToken } from "./google-oauth";
 import { zonedDayRange } from "./local-day";
-import { assertSafeIcsUrl, icsStatusMessage, normalizeIcsUrl } from "./ics-fetch";
+import { fetchPublicLink, icsStatusMessage, MAX_FEED_BYTES, normalizeIcsUrl } from "./ics-fetch";
+import { readCapped } from "@/lib/net/read-capped";
 import { analyzeIcsFeed } from "./diagnose";
 
 // The TV hub month grid starts on this week's Sunday and can run six weeks, so keep a week back
@@ -123,19 +124,27 @@ async function fetchGoogleEvents(secret: GoogleTokenSecret, timeMin: Date, timeM
   };
   const items: GoogleItem[] = [];
   // Follow nextPageToken so a busy calendar over the whole window isn't cut off at 250 events.
-  for (let page = 0; page < 20; page++) {
+  // The cache is pruned to what comes back, so a cut-off or unreadable answer must fail instead.
+  for (let page = 0; ; page++) {
+    if (page >= 40) throw new Error("This calendar has too many events to read in one go");
     const url = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(secret.calendarId)}/events?${params}`;
     const res = await fetch(url, {
       headers: { Authorization: `Bearer ${secret.accessToken}` },
       signal: AbortSignal.timeout(15_000),
     });
-    const data = (await res.json().catch(() => ({}))) as {
+    const parsed: unknown = await res.json().catch(() => null);
+    const data = (parsed && typeof parsed === "object" ? parsed : {}) as {
       items?: GoogleItem[];
       nextPageToken?: string;
       error?: { message?: string };
     };
     if (!res.ok) {
       throw new Error(data.error?.message ?? "Google Calendar API error");
+    }
+    // A good answer is an events list: items may be empty, or left out, for a quiet calendar.
+    const kind = (parsed as { kind?: unknown } | null)?.kind;
+    if (!parsed || typeof parsed !== "object" || (data.items !== undefined && !Array.isArray(data.items)) || (!Array.isArray(data.items) && kind !== "calendar#events")) {
+      throw new Error("Google Calendar sent an answer SlipNote couldn't read");
     }
     items.push(...(data.items ?? []));
     if (!data.nextPageToken) break;
@@ -240,12 +249,16 @@ export async function testCalendarSource(sourceId: string, userId: string, now =
   if (source.type === "ICS") {
     const secret = JSON.parse(decryptAtRest(source.secretCiphertext)) as IcsSecret;
     try {
-      const safe = await assertSafeIcsUrl(secret.url);
+      const { res } = await fetchPublicLink(secret.url, "text/calendar,text/plain,*/*", AbortSignal.timeout(20_000));
       lines.push("The link is allowed.");
-      const res = await fetch(safe.toString(), { signal: AbortSignal.timeout(20_000), redirect: "follow", headers: { Accept: "text/calendar,text/plain,*/*" } });
       lines.push(`The calendar server answered ${res.status}.`);
-      if (!res.ok) return { ok: false, headline: `Could not download the calendar (${res.status}).`, lines, hint: icsStatusMessage(res.status, secret.url), upcoming };
-      const report = analyzeIcsFeed(await res.text(), timeZone, now);
+      if (!res.ok) {
+        await res.body?.cancel().catch(() => undefined);
+        return { ok: false, headline: `Could not download the calendar (${res.status}).`, lines, hint: icsStatusMessage(res.status, secret.url), upcoming };
+      }
+      const data = await readCapped(res, MAX_FEED_BYTES);
+      if (!data) return { ok: false, headline: "The calendar is too big (over 2 MB).", lines, hint: null, upcoming };
+      const report = analyzeIcsFeed(data.toString("utf8"), timeZone, now);
       lines.push(report.looksLikeCalendar ? `Downloaded a calendar (${Math.max(1, Math.round(report.bytes / 1024))} KB) with ${report.eventsInFile} event${report.eventsInFile === 1 ? "" : "s"} in it.` : "Downloaded something, but it is not a calendar.");
       if (report.problem) return { ok: false, headline: report.problem, lines, hint: report.hint, upcoming: report.upcoming };
       upcoming = report.upcoming;

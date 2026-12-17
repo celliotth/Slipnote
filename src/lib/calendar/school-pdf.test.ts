@@ -74,6 +74,64 @@ describe("readSchoolCalendar", () => {
     ]);
   });
 
+  it("reads a date and title drawn as one piece, and stops a title at the next date on the line", () => {
+    const list: PdfPage = {
+      texts: [
+        t("8/17 First day of school", 20, 600, 96),
+        t("10/12", 20, 580, 20),
+        t("Fall Break", 45, 580, 40),
+        t("10/20", 100, 580, 20),
+        t("Picture Day", 125, 580, 44),
+      ],
+      fills: [],
+      lines: [],
+    };
+    const r = readSchoolCalendar([list], new Date("2026-12-15"));
+    expect(r.events.map((e) => [e.start, e.title])).toEqual([
+      ["2026-08-17", "First day of school"],
+      ["2026-10-12", "Fall Break"],
+      ["2026-10-20", "Picture Day"],
+    ]);
+  });
+
+  it("takes the school year from the month headings before today's date", () => {
+    const grid2027: PdfPage = { ...page, texts: page.texts.map((x) => (x.s === "September 2026" ? { ...x, s: "September 2027" } : x)) };
+    const list: PdfPage = { texts: [t("1/5", 20, 600, 12), t("Classes resume", 40, 600)], fills: [], lines: [] };
+    const r = readSchoolCalendar([grid2027, list], new Date("2026-12-15"));
+    expect(r.events.find((e) => e.title === "Classes resume")?.start).toBe("2028-01-05");
+  });
+
+  it("uses a legend on one page for the month grids on another", () => {
+    const legendOnly: PdfPage = {
+      texts: [t("No School", 300, 400)],
+      fills: [{ color: "#999999", x0: 280, x1: 296, y0: 398, y1: 408 }],
+      lines: [],
+    };
+    const gridOnly: PdfPage = {
+      texts: page.texts.filter((x) => !["No School", "Early Release Day", "9/7", "Labor Day - No School"].includes(x.s)),
+      fills: page.fills.slice(0, 2),
+      lines: [],
+    };
+    const r = readSchoolCalendar([gridOnly, legendOnly], new Date("2026-12-15"));
+    expect(r.events.map((e) => [e.start, e.end, e.title])).toEqual([["2026-09-07", "2026-09-07", "No School"], ["2026-09-14", "2026-09-14", "No School"]]);
+  });
+
+  it("finds an outlined cell when the day number sits in its corner", () => {
+    // Sep 18's cell runs 380..400; the number is drawn at its left edge, not in the middle.
+    const corner: PdfPage = {
+      ...page,
+      lines: [
+        { color: "#0038a8", x0: 379, x1: 399, y0: 486, y1: 486 },
+        { color: "#0038a8", x0: 379, x1: 399, y0: 498, y1: 498 },
+        { color: "#0038a8", x0: 379, x1: 379, y0: 486, y1: 498 },
+        { color: "#0038a8", x0: 399, x1: 399, y0: 486, y1: 498 },
+        ...page.lines.slice(3),
+      ],
+    };
+    const r = readSchoolCalendar([corner], new Date("2026-12-15"));
+    expect(r.events.filter((e) => e.group === "Early Release Day").map((e) => e.start)).toEqual(["2026-09-18"]);
+  });
+
   it("says when a PDF has no text", () => {
     expect(readSchoolCalendar([{ texts: [], fills: [], lines: [] }]).notes[0]).toMatch(/no text/);
   });

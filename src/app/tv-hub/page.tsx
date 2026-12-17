@@ -11,6 +11,7 @@ import { GoogleCalendarPicker } from "@/components/hub/GoogleCalendarPicker";
 import { PresenceSettings } from "@/components/hub/PresenceSettings";
 import { ScreenSettings } from "@/components/hub/ScreenSettings";
 import { HUB_PALETTE } from "@/lib/hub/screen-care";
+import { copyText, selectText } from "@/lib/copy-text";
 import {
   clientApi,
   setCsrfToken,
@@ -21,6 +22,37 @@ import {
 
 const card = "rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-4";
 const input = "w-full rounded-lg border border-[var(--line)] bg-[var(--background)] px-3 py-2 text-sm";
+
+/** A night-mode time: saved only when it really changed, and shown as unsaved if the save fails. */
+function NightTime({ label, value, disabled, onSave }: { label: string; value: string; disabled?: boolean; onSave: (v: string) => Promise<boolean> }) {
+  const [draft, setDraft] = useState(value);
+  const [failed, setFailed] = useState(false);
+  const [saved, setSaved] = useState(value);
+  if (saved !== value) {
+    // The setting changed elsewhere (another save, a reload): follow it.
+    setSaved(value);
+    setDraft(value);
+    setFailed(false);
+  }
+  return (
+    <span className="block">
+      <input
+        type="time"
+        className={`${input} ${failed ? "border-rose-400" : ""}`}
+        disabled={disabled}
+        value={draft}
+        aria-label={label}
+        aria-invalid={failed || undefined}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => {
+          if (!draft || draft === value) return;
+          void onSave(draft).then((ok) => setFailed(!ok));
+        }}
+      />
+      {failed ? <span className="mt-1 block text-xs text-rose-400">Not saved</span> : null}
+    </span>
+  );
+}
 
 function Toggle({ label, hint, checked, onChange, disabled }: { label: string; hint?: string; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
   return (
@@ -55,8 +87,8 @@ function HubPreview({ portrait, fill, full, size: tv }: { portrait: boolean; fil
   const tvH = tv ? tv.h : portrait ? 1920 : 1080;
   // A tall TV preview is kept narrower so it doesn't take the whole phone screen.
   // A wide preview on a wide screen also stays short enough to fit the window under its title.
-  const maxW = full ? ((window.innerHeight - 160) * tvW) / tvH : portrait ? 300 : 640;
-  const w = Math.floor(fill && size.h > 0 ? Math.min(size.w, (size.h * tvW) / tvH) : Math.min(size.w, maxW));
+  const maxW = full ? (Math.max(0, window.innerHeight - 160) * tvW) / tvH : portrait ? 300 : 640;
+  const w = Math.max(0, Math.floor(fill && size.h > 0 ? Math.min(size.w, (size.h * tvW) / tvH) : Math.min(size.w, maxW)));
   const scale = w / tvW;
   return (
     <div ref={box} className={fill ? "mt-3 min-h-0 w-full flex-1" : "mt-3 w-full"}>
@@ -66,9 +98,9 @@ function HubPreview({ portrait, fill, full, size: tv }: { portrait: boolean; fil
         rel="noopener"
         aria-label="Open the TV preview full size"
         className="relative mx-auto block overflow-hidden rounded-xl border border-[var(--line)] bg-black"
-        style={{ width: w || "100%", height: w ? tvH * scale : 200 }}
+        style={{ width: w > 0 ? w : "100%", height: w > 0 ? tvH * scale : 200 }}
       >
-        {w ? (
+        {w > 0 ? (
           <iframe
             src="/hub"
             title="TV preview"
@@ -119,7 +151,14 @@ export default function TvHubPage() {
   const [wifiPassword, setWifiPassword] = useState("");
   const [uploading, setUploading] = useState(false);
   const [photos, setPhotos] = useState<{ id: string; ref: string }[]>([]);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const [photosShown, setPhotosShown] = useState(40);
+  // The saved values the text boxes started from: a reload only refreshes a box nobody has typed in.
+  const confirmed = useRef({ drive: "", school: "", wifi: "" });
+  // Settings saves go one after another, so an older answer can never show over a newer one.
+  const saving = useRef<Promise<unknown>>(Promise.resolve());
   const fileRef = useRef<HTMLInputElement>(null);
+  const piLine = useRef<HTMLTextAreaElement>(null);
   const [calendars, setCalendars] = useState<CalendarSourceWire[]>([]);
   const [googleSignIn, setGoogleSignIn] = useState(false);
   // Bumped after each change so the preview below reloads and shows it.
@@ -133,31 +172,55 @@ export default function TvHubPage() {
     setPreviewKey((k) => k + 1);
   }, []);
 
+  const loadPhotos = useCallback(async () => {
+    try {
+      setPhotos((await clientApi.hubPhotos()).photos);
+      setPhotoError(null);
+    } catch (e) {
+      setPhotoError(e instanceof Error ? e.message : "Couldn't load the uploaded photos.");
+    }
+  }, []);
+
   const load = useCallback(async () => {
     const me = await clientApi.me();
     if (me.csrfToken) setCsrfToken(me.csrfToken);
     setIsAdmin(me.user.role === "ADMIN");
     const d = await clientApi.hubSettings();
     setData(d);
-    setDrive(d.settings.driveFolderUrl);
-    setSchoolUrl(d.settings.schoolMenuUrl);
-    setWifiSsid(d.settings.wifiSsid);
-    setPhotos((await clientApi.hubPhotos()).photos);
-    const cal = await clientApi.calendarSources().catch(() => ({ sources: [], googleCalendarEnabled: false }));
-    setCalendars(cal.sources);
-    setGoogleSignIn(Boolean(cal.googleCalendarEnabled));
-  }, []);
+    const was = confirmed.current;
+    setDrive((cur) => (cur === was.drive ? d.settings.driveFolderUrl : cur));
+    setSchoolUrl((cur) => (cur === was.school ? d.settings.schoolMenuUrl : cur));
+    setWifiSsid((cur) => (cur === was.wifi ? d.settings.wifiSsid : cur));
+    confirmed.current = { drive: d.settings.driveFolderUrl, school: d.settings.schoolMenuUrl, wifi: d.settings.wifiSsid };
+    // Photos and calendars load on their own: one failing doesn't stop the rest of the page.
+    void loadPhotos();
+    void clientApi
+      .calendarSources()
+      .catch(() => ({ sources: [], googleCalendarEnabled: false }))
+      .then((cal) => {
+        setCalendars(cal.sources);
+        setGoogleSignIn(Boolean(cal.googleCalendarEnabled));
+      });
+  }, [loadPhotos]);
 
   useEffect(() => {
     const t = setTimeout(() => {
-      load().catch(() => {
-        window.location.href = "/login";
+      load().catch((e) => {
+        // Only a lost sign-in goes to the login page; anything else is shown here.
+        if (e instanceof Error && /sign in|unauthori[sz]ed|not signed|401/i.test(e.message)) window.location.href = "/login";
+        else setMsg(e instanceof Error ? `Couldn't load the TV hub settings: ${e.message}` : "Couldn't load the TV hub settings.");
       });
     }, 0);
     return () => clearTimeout(t);
   }, [load]);
 
-  async function save(patch: Parameters<typeof clientApi.patchHubSettings>[0], okText = "Saved. The TV updates within a minute."): Promise<boolean> {
+  function save(patch: Parameters<typeof clientApi.patchHubSettings>[0], okText = "Saved. The TV updates within a minute."): Promise<boolean> {
+    const run = saving.current.then(() => saveNow(patch, okText));
+    saving.current = run.catch(() => undefined);
+    return run;
+  }
+
+  async function saveNow(patch: Parameters<typeof clientApi.patchHubSettings>[0], okText: string): Promise<boolean> {
     setMsg(null);
     try {
       const r = await clientApi.patchHubSettings(patch);
@@ -186,36 +249,44 @@ export default function TvHubPage() {
     if (!files?.length) return;
     setUploading(true);
     setMsg(null);
+    // Each photo's result is kept, so one that fails part way through doesn't lose the ones before it.
+    let added = 0;
+    const failed: string[] = [];
     try {
       // One photo per request, shrunk in the browser when it's large: SlipNote's request filter
       // only passes about 10 MB per request, and a phone photo can be bigger than that.
       const me = await clientApi.me();
-      let added = 0;
-      const failed: string[] = [];
       for (const original of Array.from(files)) {
-        const f = await shrinkForUpload(original);
-        const form = new FormData();
-        form.append("photo", f, original.name);
-        const res = await fetch("/api/hub/photos", { method: "POST", body: form, credentials: "include", headers: { "x-csrf-token": me.csrfToken ?? "" } });
-        const body = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          failed.push(`${original.name}: ${body.error ?? "upload failed"}`);
-          continue;
+        try {
+          const f = await shrinkForUpload(original);
+          const form = new FormData();
+          form.append("photo", f, original.name);
+          const res = await fetch("/api/hub/photos", { method: "POST", body: form, credentials: "include", headers: { "x-csrf-token": me.csrfToken ?? "" } });
+          const body = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            failed.push(`${original.name}: ${body.error ?? "upload failed"}`);
+            continue;
+          }
+          added += body.added ?? 0;
+          failed.push(...(body.failed ?? []));
+        } catch (e) {
+          failed.push(`${original.name}: ${e instanceof Error ? e.message : "upload failed"}`);
         }
-        added += body.added ?? 0;
-        failed.push(...(body.failed ?? []));
       }
-      setMsg(`Added ${added} photo${added === 1 ? "" : "s"}.${failed.length ? ` ${failed.join(". ")}.` : ""}`);
-      await load();
     } catch (e) {
-      setMsg(e instanceof Error ? e.message : "Upload failed");
+      failed.push(e instanceof Error ? e.message : "Upload failed");
     } finally {
+      setMsg(`Added ${added} photo${added === 1 ? "" : "s"}.${failed.length ? ` ${failed.join(". ")}.` : ""}`);
+      if (added > 0) {
+        await loadPhotos();
+        setPreviewKey((k) => k + 1);
+      }
       setUploading(false);
       if (fileRef.current) fileRef.current.value = "";
     }
   }
 
-  if (!data) return <div className="mx-auto max-w-md px-5 pt-10 text-[var(--muted)]">Loading…</div>;
+  if (!data) return <div className="mx-auto max-w-md px-5 pt-10 text-[var(--muted)]">{msg ?? "Loading…"}</div>;
   const s = data.settings;
   const origin = typeof window !== "undefined" ? window.location.origin : "";
   const link = created ? `${origin}/hub/${created.token}` : "";
@@ -311,6 +382,7 @@ export default function TvHubPage() {
                   value={c.color ?? ""}
                   fallback={c.tvColor ?? HUB_PALETTE[0]!}
                   onChange={(color) => {
+                    const before = c.color;
                     setCalendars((cur) => cur.map((x) => (x.id === c.id ? { ...x, color } : x)));
                     clientApi
                       .patchCalendarSource(c.id, { color })
@@ -318,7 +390,11 @@ export default function TvHubPage() {
                         setMsg("Colour saved. The TV updates within a minute.");
                         setPreviewKey((k) => k + 1);
                       })
-                      .catch((e) => setMsg(e.message));
+                      .catch((e) => {
+                        // Put it back, unless it was changed again meanwhile.
+                        setCalendars((cur) => cur.map((x) => (x.id === c.id && x.color === color ? { ...x, color: before } : x)));
+                        setMsg(e.message);
+                      });
                   }}
                 />
                 <span className="min-w-0 flex-1 truncate">{c.label}</span>
@@ -328,6 +404,7 @@ export default function TvHubPage() {
                   value={c.hubKind ?? ""}
                   onChange={(e) => {
                     const hubKind = e.target.value as "" | "lunch" | "school";
+                    const before = c.hubKind;
                     setCalendars((cur) => cur.map((x) => (x.id === c.id ? { ...x, hubKind } : x)));
                     clientApi
                       .patchCalendarSource(c.id, { hubKind })
@@ -335,7 +412,10 @@ export default function TvHubPage() {
                         setMsg("Saved. The TV updates within a minute.");
                         setPreviewKey((k) => k + 1);
                       })
-                      .catch((err) => setMsg(err.message));
+                      .catch((err) => {
+                        setCalendars((cur) => cur.map((x) => (x.id === c.id && x.hubKind === hubKind ? { ...x, hubKind: before } : x)));
+                        setMsg(err.message);
+                      });
                   }}
                 >
                   <option value="">Events</option>
@@ -358,7 +438,11 @@ export default function TvHubPage() {
                           setMsg("Saved. The TV updates within a minute.");
                           setPreviewKey((k) => k + 1);
                         })
-                        .catch((err) => setMsg(err.message));
+                        .catch((err) => {
+                          // Show what is really saved, so the next tap tries the same change again.
+                          setCalendars((cur) => cur.map((x) => (x.id === c.id && (x.showOnHub ?? true) === showOnHub ? { ...x, showOnHub: !showOnHub } : x)));
+                          setMsg(err.message);
+                        });
                     }}
                   >
                     {(c.showOnHub ?? true) ? "On TV" : "Not on TV"}
@@ -521,8 +605,20 @@ export default function TvHubPage() {
                   </div>
                   {!timesOk ? <p className="mt-1 text-xs text-rose-400">Fill in both times, like 05:30 and 00:00.</p> : null}
                   <p className="mt-1 text-xs text-[var(--muted)]">Only works if the TV supports HDMI-CEC. Leave empty to keep using your timer.</p>
-                  <textarea readOnly className={`${input} mt-2 h-24 font-mono text-xs`} value={command} onFocus={(e) => e.currentTarget.select()} />
-                  <button type="button" className="mt-1 text-xs text-amber-400" onClick={() => navigator.clipboard?.writeText(command).then(() => setMsg("Copied."))}>
+                  <textarea ref={piLine} readOnly className={`${input} mt-2 h-24 font-mono text-xs`} value={command} onFocus={(e) => e.currentTarget.select()} />
+                  <button
+                    type="button"
+                    className="mt-1 text-xs text-amber-400"
+                    onClick={() =>
+                      void copyText(command).then((ok) => {
+                        if (ok) setMsg("Copied.");
+                        else {
+                          selectText(piLine.current);
+                          setMsg("This browser won't copy here. The line is selected: copy it with Ctrl+C (or press and hold).");
+                        }
+                      })
+                    }
+                  >
                     Copy the Pi line
                   </button>
                 </div>
@@ -577,9 +673,22 @@ export default function TvHubPage() {
             disabled={locked}
             onChange={(v) => save({ showWeather: v })}
           />
-          <Toggle label="To-dos" hint="Today's and overdue tasks from shared lists" checked={s.showTodos} disabled={locked} onChange={(v) => save({ showTodos: v })} />
-          <Toggle label="Shopping list" hint="Shown as a checklist on a tall screen" checked={s.showShopping} disabled={locked} onChange={(v) => save({ showShopping: v })} />
-          <Toggle label="Kids' chores" checked={s.showChores} disabled={locked} onChange={(v) => save({ showChores: v })} />
+          {/* The Month grid look keeps the screen clean: no checklist there. Say so rather than look broken. */}
+          <Toggle
+            label="To-dos"
+            hint={s.style === "classic" ? "Today's and overdue tasks. Not shown on the Month grid look (Big print and Photo frame show them)." : "Today's and overdue tasks from shared lists"}
+            checked={s.showTodos}
+            disabled={locked}
+            onChange={(v) => save({ showTodos: v })}
+          />
+          <Toggle
+            label="Shopping list"
+            hint={s.style === "classic" ? "Not shown on the Month grid look" : "Shown as a checklist"}
+            checked={s.showShopping}
+            disabled={locked}
+            onChange={(v) => save({ showShopping: v })}
+          />
+          <Toggle label="Kids' chores" hint={s.style === "classic" ? "Not shown on the Month grid look" : undefined} checked={s.showChores} disabled={locked} onChange={(v) => save({ showChores: v })} />
           <Toggle label="Dinner" hint="Each day's dinner from the meal planner" checked={s.showDinner} disabled={locked} onChange={(v) => save({ showDinner: v })} />
           <label className="flex items-center justify-between gap-4 py-2">
             <span>
@@ -622,7 +731,7 @@ export default function TvHubPage() {
               <span className="block text-xs text-[var(--muted)]">The most it shows. A busy week makes it show fewer, so nothing gets cut off.</span>
             </span>
             <select className="rounded-lg border border-[var(--line)] bg-[var(--background)] px-2 py-1 text-sm" disabled={locked} value={s.calendarWeeks} onChange={(e) => save({ calendarWeeks: Number(e.target.value) })}>
-              {[2, 3, 4, 5, 6].map((n) => (
+              {[1, 2, 3, 4, 5, 6].map((n) => (
                 <option key={n} value={n}>
                   {n}
                 </option>
@@ -805,9 +914,17 @@ export default function TvHubPage() {
           <p className="text-sm">Or upload photos from this phone</p>
           <input ref={fileRef} type="file" accept="image/*" multiple className="mt-2 block text-sm" disabled={uploading} onChange={(e) => void upload(e.target.files)} />
           {uploading ? <p className="mt-1 text-xs text-[var(--muted)]">Uploading…</p> : null}
+          {photoError ? (
+            <p className="mt-2 text-xs text-rose-400">
+              {photoError}{" "}
+              <button type="button" className="underline" onClick={() => void loadPhotos()}>
+                Try again
+              </button>
+            </p>
+          ) : null}
           {photos.length > 0 ? (
             <ul className="mt-3 grid grid-cols-4 gap-2">
-              {photos.slice(0, 40).map((p) => (
+              {photos.slice(0, photosShown).map((p) => (
                 <li key={p.id} className="relative">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={`/api/hub/photo/${p.ref}`} alt="" className="aspect-square w-full rounded-md object-cover" loading="lazy" />
@@ -815,13 +932,26 @@ export default function TvHubPage() {
                     type="button"
                     aria-label="Remove photo"
                     className="absolute right-1 top-1 rounded-full bg-black/70 px-1.5 text-xs"
-                    onClick={() => clientApi.removeHubPhoto(p.id).then(load).catch((e) => setMsg(e.message))}
+                    onClick={() =>
+                      clientApi
+                        .removeHubPhoto(p.id)
+                        .then(() => {
+                          setPreviewKey((k) => k + 1);
+                          return loadPhotos();
+                        })
+                        .catch((e) => setMsg(e.message))
+                    }
                   >
                     ✕
                   </button>
                 </li>
               ))}
             </ul>
+          ) : null}
+          {photos.length > photosShown ? (
+            <button type="button" className="mt-2 text-xs text-amber-400" onClick={() => setPhotosShown((n) => n + 40)}>
+              Show more ({photos.length - photosShown} more)
+            </button>
           ) : null}
         </div>
 
@@ -881,8 +1011,8 @@ export default function TvHubPage() {
             <span className="block text-[15px]">Night mode</span>
             <span className="block text-xs text-[var(--muted)]">Between these times the screen goes dark. Same start and end turns it off.</span>
             <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
-              <input type="time" className={input} disabled={locked} defaultValue={s.quietStart} onBlur={(e) => e.target.value && save({ quietStart: e.target.value })} aria-label="Night mode starts" />
-              <input type="time" className={input} disabled={locked} defaultValue={s.quietEnd} onBlur={(e) => e.target.value && save({ quietEnd: e.target.value })} aria-label="Night mode ends" />
+              <NightTime label="Night mode starts" value={s.quietStart} disabled={locked} onSave={(v) => save({ quietStart: v })} />
+              <NightTime label="Night mode ends" value={s.quietEnd} disabled={locked} onSave={(v) => save({ quietEnd: v })} />
               <select className={`${input} col-span-2 sm:col-span-1`} disabled={locked} value={s.quietMode} onChange={(e) => save({ quietMode: e.target.value as "clock" | "black" })} aria-label="Night mode shows">
                 <option value="clock">Dim clock</option>
                 <option value="black">Black</option>

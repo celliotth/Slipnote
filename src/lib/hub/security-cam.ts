@@ -1,6 +1,9 @@
 import { createHash, randomBytes } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
+import { guardedFetch, isBlockedAddressError } from "@/lib/net/guarded-fetch";
+import { isLoopbackOrLinkLocal } from "@/lib/net/ip";
+import { readCapped } from "@/lib/net/read-capped";
 
 /**
  * A security camera on the home network, shown on the TV as a still picture that refreshes every
@@ -112,7 +115,9 @@ export function digestAuthorization(
   ];
   if (challenge.algorithm) parts.push(`algorithm=${challenge.algorithm}`);
   if (challenge.opaque !== undefined) parts.push(`opaque=${q(challenge.opaque)}`);
-  if (qop) parts.push(`qop=${qop}`, `nc=${nc}`, `cnonce=${q(cnonce)}`);
+  if (qop) parts.push(`qop=${qop}`, `nc=${nc}`);
+  // The -sess algorithms hash the cnonce in, so the camera needs it even without qop.
+  if (qop || sess) parts.push(`cnonce=${q(cnonce)}`);
   return `Digest ${parts.join(", ")}`;
 }
 
@@ -138,27 +143,32 @@ interface FetchOptions {
  * addresses (cloud metadata services live there) and "any address" are not: a camera is never there.
  */
 export function isBlockedCamAddress(ip: string): boolean {
-  const v = ip.replace(/^\[|\]$/g, "").toLowerCase();
-  const v4 = v.startsWith("::ffff:") ? v.slice(7) : v;
-  if (isIP(v4) === 4) {
-    const [a, b] = v4.split(".").map(Number) as [number, number];
-    return a === 127 || a === 0 || (a === 169 && b === 254);
-  }
-  if (isIP(v) === 6) return v === "::1" || v === "::" || /^fe[89ab]/.test(v);
-  return false;
+  return isLoopbackOrLinkLocal(ip);
 }
 
 async function defaultLookup(host: string): Promise<string[]> {
   return (await lookup(host, { all: true })).map((r) => r.address);
 }
 
-async function checkHost(url: URL, opts: FetchOptions): Promise<string | null> {
+async function checkHost(url: URL, opts: FetchOptions, msLeft: number): Promise<string | null> {
   if (opts.allowLoopback) return null;
   const host = url.hostname.replace(/^\[|\]$/g, "");
   if (/^localhost$/i.test(host) || /\.localhost$/i.test(host)) return "SlipNote can't use its own address as a camera.";
   let addresses: string[];
   try {
-    addresses = isIP(host) ? [host] : await (opts.lookupHost ?? defaultLookup)(host);
+    if (isIP(host)) addresses = [host];
+    else {
+      // A name lookup that hangs must not hold the screen's request past the picture's deadline.
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("lookup timed out")), Math.max(0, msLeft));
+      });
+      try {
+        addresses = await Promise.race([(opts.lookupHost ?? defaultLookup)(host), late]);
+      } finally {
+        clearTimeout(timer);
+      }
+    }
   } catch {
     return "SlipNote couldn't find that camera name on the network. Try the camera's IP address.";
   }
@@ -166,56 +176,67 @@ async function checkHost(url: URL, opts: FetchOptions): Promise<string | null> {
   return null;
 }
 
-/** Reads a body, giving up past `max` bytes (a video stream would otherwise never end). */
-async function readCapped(res: Response, max: number): Promise<Buffer | null> {
-  const declared = Number(res.headers.get("content-length"));
-  if (Number.isFinite(declared) && declared > max) {
-    await res.body?.cancel().catch(() => undefined);
-    return null;
-  }
-  if (!res.body) return Buffer.alloc(0);
-  const reader = res.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > max) {
-      await reader.cancel().catch(() => undefined);
-      return null;
+/**
+ * The schemes in a `WWW-Authenticate` value, split where a new scheme starts ("…, Basic realm=…"),
+ * never inside a quoted value (a realm may hold a comma).
+ */
+function splitChallenges(header: string): string[] {
+  const out: string[] = [];
+  let start = 0;
+  let quoted = false;
+  for (let i = 0; i < header.length; i++) {
+    const ch = header[i];
+    if (quoted) {
+      if (ch === "\\") i++;
+      else if (ch === '"') quoted = false;
+      continue;
     }
-    chunks.push(value);
+    if (ch === '"') quoted = true;
+    else if (ch === "," && /^\s*[A-Za-z][A-Za-z0-9_-]*\s+[A-Za-z0-9_-]+\s*=/.test(header.slice(i + 1))) {
+      out.push(header.slice(start, i).trim());
+      start = i + 1;
+    }
   }
-  return Buffer.concat(chunks);
+  out.push(header.slice(start).trim());
+  return out.filter(Boolean);
 }
 
 /** The Digest challenge out of a `WWW-Authenticate` value that may list several schemes (Digest and Basic, say). */
 export function digestChallengeFrom(header: string): Record<string, string> | null {
-  const at = header.search(/(^|,)\s*Digest\s/i);
-  if (at < 0) return null;
-  const rest = header.slice(at).replace(/^,\s*/, "");
-  // Stop where the next scheme starts: ", Basic realm=…" (a scheme name followed by a space, not "=").
-  const next = /,\s*[A-Za-z][A-Za-z0-9_-]*\s+[A-Za-z0-9_-]+\s*=/.exec(rest.slice(7));
-  return parseDigestChallenge(next ? rest.slice(0, 7 + next.index) : rest);
+  const digest = splitChallenges(header).find((c) => /^Digest\s/i.test(c));
+  return digest ? parseDigestChallenge(digest) : null;
+}
+
+/** True when the bytes really start like a JPEG, PNG, WebP or GIF (a camera error page with an image type is not). */
+export function looksLikePicture(body: Buffer): boolean {
+  if (body.length < 12) return false;
+  if (body[0] === 0xff && body[1] === 0xd8 && body[2] === 0xff) return true;
+  if (body.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return true;
+  if (body.subarray(0, 4).toString("latin1") === "RIFF" && body.subarray(8, 12).toString("latin1") === "WEBP") return true;
+  return /^GIF8[79]a/.test(body.subarray(0, 6).toString("latin1"));
 }
 
 /** One picture from the camera, signing in with Basic or Digest as the camera asks. */
 export async function fetchSnapshot(src: SnapshotSource, opts: FetchOptions = {}): Promise<Snapshot> {
-  const fetcher = opts.fetcher ?? fetch;
+  // The real fetch connects only to addresses that pass the camera rule, whatever the name resolves to later.
+  const fetcher: Fetcher = opts.fetcher ?? (opts.allowLoopback ? fetch : (u, init) => guardedFetch(u, init, isBlockedCamAddress));
   const deadline = Date.now() + TIMEOUT_MS;
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
-  // Each hop is checked before SlipNote goes there; the login only goes to the camera's own address.
-  const get = async (authorization?: string) => {
-    let url = new URL(src.url);
+  // The login only ever goes to the camera's own origin (same scheme, host and port), so a redirect
+  // can't send it to another machine or drop it from https to plain http.
+  const origin = new URL(src.url).origin;
+  // Each hop is checked before SlipNote goes there.
+  const get = async (from: URL, authorization?: string) => {
+    let url = from;
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-      const blocked = await checkHost(url, opts);
+      const blocked = await checkHost(url, opts, deadline - Date.now());
       if (blocked) return { blocked };
-      const sameHost = url.host === new URL(src.url).host;
+      if (ctrl.signal.aborted) throw Object.assign(new Error("timed out"), { name: "AbortError" });
+      const sameOrigin = url.origin === origin;
       const res = await fetcher(url.toString(), {
         method: "GET",
-        headers: { Accept: "image/jpeg,image/*", ...(authorization && sameHost ? { Authorization: authorization } : {}) },
+        headers: { Accept: "image/jpeg,image/*", ...(authorization && sameOrigin ? { Authorization: authorization } : {}) },
         cache: "no-store",
         redirect: "manual",
         signal: ctrl.signal,
@@ -232,23 +253,25 @@ export async function fetchSnapshot(src: SnapshotSource, opts: FetchOptions = {}
       // Read the body inside the timeout too: a camera can stall mid-picture.
       const body = res.ok ? await readCapped(res, MAX_BYTES) : null;
       if (!res.ok) await res.body?.cancel().catch(() => undefined);
-      return { res, type, body, tooBig: res.ok && body === null };
+      return { res, url, type, body, tooBig: res.ok && body === null };
     }
     return { blocked: "The camera's address redirects too many times." };
   };
   try {
-    let r = await get();
+    let r = await get(new URL(src.url));
     if (r.res?.status === 401 && (src.user || src.password) && Date.now() < deadline) {
+      const challenged = r.url!;
+      // Only answer a challenge from the camera's own origin, and sign the address that asked.
+      if (challenged.origin !== origin) return { ok: false, error: "The camera's address sends SlipNote to a different address to sign in. Use the camera's own snapshot address." };
       const challenges = r.res.headers.get("www-authenticate") ?? "";
       const digest = digestChallengeFrom(challenges);
-      const u = new URL(src.url);
       const auth = digest
-        ? digestAuthorization(digest, { user: src.user, password: src.password, method: "GET", uri: `${u.pathname}${u.search}` })
+        ? digestAuthorization(digest, { user: src.user, password: src.password, method: "GET", uri: `${challenged.pathname}${challenged.search}` })
         : /(^|,)\s*basic\b/i.test(challenges) || !challenges
           ? `Basic ${Buffer.from(`${src.user}:${src.password}`, "utf8").toString("base64")}`
           : null;
       if (!auth) return { ok: false, error: "The camera asks for a kind of sign-in SlipNote doesn't know." };
-      r = await get(auth);
+      r = await get(challenged, auth);
     }
     if ("blocked" in r && r.blocked) return { ok: false, error: r.blocked };
     const { res, type, body, tooBig } = r as { res: Response; type: string; body: Buffer | null; tooBig: boolean };
@@ -269,14 +292,16 @@ export async function fetchSnapshot(src: SnapshotSource, opts: FetchOptions = {}
     if (res.status === 404) return { ok: false, error: "The camera has no picture at that address. Check the snapshot address." };
     if (tooBig) return { ok: false, error: "That address sends too much (over 8 MB). Use the camera's snapshot (still picture) address, not its video." };
     if (!res.ok || !body) return { ok: false, error: `The camera answered with an error (${res.status}).` };
-    // Only plain picture types: anything else (an SVG, say) is never served from SlipNote's own address.
-    if (!/^image\/(jpeg|jpg|png|webp|gif)\s*(;|$)/i.test(type) || body.length < 100) {
+    // Only plain picture types, and bytes that really are one: anything else (an SVG, an error page)
+    // is never served from SlipNote's own address.
+    if (!/^image\/(jpeg|jpg|png|webp|gif)\s*(;|$)/i.test(type) || body.length < 100 || !looksLikePicture(body)) {
       return { ok: false, error: "That address didn't give a picture. Use the camera's snapshot (still picture) address." };
     }
     return { ok: true, type: type.split(";")[0]!.trim().toLowerCase().replace("image/jpg", "image/jpeg"), body };
   } catch (e) {
+    if (isBlockedAddressError(e)) return { ok: false, error: "That address can't be a camera. Use the camera's own IP address." };
     const name = e instanceof Error ? e.name : "";
-    if (name === "AbortError" || name === "TimeoutError") return { ok: false, error: "The camera didn't answer in time. Is it on, and on the same network as SlipNote?" };
+    if (name === "AbortError" || name === "TimeoutError" || ctrl.signal.aborted) return { ok: false, error: "The camera didn't answer in time. Is it on, and on the same network as SlipNote?" };
     return { ok: false, error: "SlipNote couldn't reach the camera. Check the address, and that it's on the same network as SlipNote." };
   } finally {
     clearTimeout(timer);
@@ -291,18 +316,28 @@ const SHARE_MS = 1_500;
  * Saving a new password or address tries again at once.
  */
 export const LOGIN_FAIL_MS = 5 * 60_000;
-const recent = new Map<string, { at: number; key: string; pending: Promise<Snapshot>; hold: number }>();
+interface Shared {
+  key: string;
+  pending: Promise<Snapshot>;
+  /** Set when the answer arrived; until then every screen waits on the same request. */
+  settledAt: number | null;
+  hold: number;
+}
+const recent = new Map<string, Shared>();
 
 /** The latest picture for a household, shared between screens asking at the same moment. */
 export function sharedSnapshot(householdId: string, src: SnapshotSource, now = Date.now(), opts?: FetchOptions): Promise<Snapshot> {
   const key = `${src.url}\n${src.user}\n${createHash("sha256").update(src.password).digest("hex")}`;
   const hit = recent.get(householdId);
-  if (hit && hit.key === key && now - hit.at < hit.hold) return hit.pending;
+  // Same camera and login: share a request still on its way, or a fresh answer (or a login wait).
+  if (hit && hit.key === key && (hit.settledAt === null || now - hit.settledAt < hit.hold)) return hit.pending;
   const pending = fetchSnapshot(src, opts);
-  const entry = { at: now, key, pending, hold: SHARE_MS };
+  const entry: Shared = { key, pending, settledAt: null, hold: SHARE_MS };
   recent.set(householdId, entry);
   void pending.then((r) => {
-    if (recent.get(householdId) !== entry || r.ok) return;
+    if (recent.get(householdId) !== entry) return;
+    entry.settledAt = Math.max(now, Date.now());
+    if (r.ok) return;
     // A login problem waits; anything else (the camera rebooting, say) is tried again on the next ask.
     if (r.login) entry.hold = LOGIN_FAIL_MS;
     else recent.delete(householdId);

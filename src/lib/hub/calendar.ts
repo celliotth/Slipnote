@@ -102,7 +102,9 @@ export async function hubCalendarDays(
     select: { id: true, label: true, color: true, hubKind: true },
   });
   const lunchIds = new Set(sources.filter((s) => s.hubKind === "lunch").map((s) => s.id));
-  const schoolIds = new Set(sources.filter((s) => s.hubKind === "school" || s.hubKind === "lunch").map((s) => s.id));
+  // Loose phrases ("Winter break", "Teacher workday") only count on calendars marked as the school's;
+  // a lunch menu's titles are food and only get the strict "No school" check.
+  const schoolIds = new Set(sources.filter((s) => s.hubKind === "school").map((s) => s.id));
   const colorOf = new Map(sources.map((s, i) => [s.id, calendarColor(s.color, i)]));
   const labelOf = new Map(sources.map((s) => [s.id, s.label]));
   const colorSetOf = new Map(sources.map((s) => [s.id, /^#[0-9a-fA-F]{6}$/.test(s.color)]));
@@ -110,17 +112,25 @@ export async function hubCalendarDays(
   // Month grids start on the Sunday of this week (luxon weekdays: Monday 1 ... Sunday 7).
   const first = opts.fromWeekStart ? todayStart.minus({ days: todayStart.weekday % 7 }) : todayStart;
   const last = first.plus({ days });
-  const rows = sources.length
-    ? await prisma.calendarEventCache.findMany({
+  // Read the whole window in pages, so a busy month never loses its later days to a row limit.
+  const rows: Awaited<ReturnType<typeof prisma.calendarEventCache.findMany>> = [];
+  if (sources.length) {
+    const PAGE = 2000;
+    for (let skip = 0; ; skip += PAGE) {
+      const page = await prisma.calendarEventCache.findMany({
         where: {
           sourceId: { in: sources.map((s) => s.id) },
           startAt: { lt: last.toUTC().toJSDate() },
           endAt: { gt: first.toUTC().toJSDate() },
         },
-        orderBy: [{ startAt: "asc" }],
-        take: 3000,
-      })
-    : [];
+        orderBy: [{ startAt: "asc" }, { id: "asc" }],
+        skip,
+        take: PAGE,
+      });
+      rows.push(...page);
+      if (page.length < PAGE || rows.length >= 50_000) break;
+    }
+  }
   // The same event on several calendars shows once (earliest-added calendar wins, for its colour).
   // Lunch menus and the school markers below still read every row.
   const order = new Map(sources.map((src, i) => [src.id, i]));

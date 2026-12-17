@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/db";
 import { jsonError, jsonOk } from "@/lib/api";
 import { requireApiAuth } from "@/lib/auth/guard";
-import { saveUploadedHubPhoto } from "@/lib/hub/photos";
+import { saveUploadedHubPhoto, UnreadablePhotoError } from "@/lib/hub/photos";
 
 // Requests pass through the middleware, which buffers at most 10 MB of body. The settings page
 // shrinks bigger photos before sending them, one per request.
@@ -15,8 +15,8 @@ export async function GET() {
   const photos = await prisma.hubPhoto.findMany({
     where: { householdId: auth.session!.householdId, NOT: { fileName: "pending" } },
     orderBy: { createdAt: "desc" },
+    // Every upload the slideshow can show, so each one can be removed here.
     select: { id: true, width: true, height: true, createdAt: true },
-    take: 500,
   });
   return jsonOk({ photos: photos.map((p) => ({ ...p, ref: `u_${p.id}` })) });
 }
@@ -43,8 +43,12 @@ export async function POST(req: Request) {
     try {
       await saveUploadedHubPhoto(auth.session!.householdId, Buffer.from(await f.arrayBuffer()), auth.session!.userId);
       added++;
-    } catch {
-      failed.push(`${f.name} isn't a photo SlipNote can read`);
+    } catch (e) {
+      failed.push(
+        e instanceof UnreadablePhotoError
+          ? `${f.name} isn't a photo SlipNote can read`
+          : `${f.name} couldn't be saved (the server's photo folder may be full or read-only)`,
+      );
     }
   }
   return jsonOk({ added, failed });

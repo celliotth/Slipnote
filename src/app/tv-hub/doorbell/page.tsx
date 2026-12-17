@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { DoorbellCheck } from "@/components/hub/DoorbellCheck";
 import { Copyable, Step, guideCard as card } from "@/components/hub/GuideParts";
 import { clientApi, setCsrfToken, type HubNestWire } from "@/lib/client-api";
@@ -54,6 +54,15 @@ export default function DoorbellSetupPage() {
   const [busy, setBusy] = useState(false);
   const [signInUrl, setSignInUrl] = useState("");
   const [doorbellOn, setDoorbellOn] = useState<boolean | null>(null);
+  // Bumped whenever a change starts: a status read that began before it is out of date.
+  const generation = useRef(0);
+  const changing = () => ++generation.current;
+  // The server turns the TV's doorbell off when the connection is reset; show what it really is now.
+  const refreshDoorbellOn = () =>
+    clientApi
+      .hubSettings()
+      .then((r) => setDoorbellOn(r.settings.doorbellEnabled))
+      .catch(() => undefined);
 
   const load = useCallback(async () => {
     const me = await clientApi.me();
@@ -82,21 +91,30 @@ export default function DoorbellSetupPage() {
   const waitingForEvent = Boolean(nest?.eventsReady && !nest.lastEventAt);
   useEffect(() => {
     if (!waitingForEvent) return;
+    let live = true;
     const t = setInterval(() => {
+      const gen = generation.current;
       clientApi
         .hubNest()
-        .then((r) => setNest(r.nest))
+        .then((r) => {
+          if (live && gen === generation.current) setNest(r.nest);
+        })
         .catch(() => undefined);
     }, 5_000);
-    return () => clearInterval(t);
+    return () => {
+      live = false;
+      clearInterval(t);
+    };
   }, [waitingForEvent]);
 
   async function saveDetails(body: Parameters<typeof clientApi.patchHubNest>[0]) {
     setMsg(null);
     setBusy(true);
+    changing();
     try {
       const r = await clientApi.patchHubNest(body);
       setNest(r.nest);
+      void refreshDoorbellOn();
       setMsg({ ok: true, text: "Saved." });
       return true;
     } catch (e) {
@@ -129,9 +147,11 @@ export default function DoorbellSetupPage() {
   async function finish() {
     setMsg(null);
     setBusy(true);
+    changing();
     try {
       const r = await clientApi.finishHubNest(pasted);
       setNest(r.nest);
+      void refreshDoorbellOn();
       setPasted("");
       setMsg(r.nest.hasDoorbell ? { ok: true, text: `Found ${r.nest.deviceLabel}!` } : { ok: false, text: r.nest.lastError || "No doorbell found." });
     } catch (e) {
@@ -141,6 +161,28 @@ export default function DoorbellSetupPage() {
     }
   }
 
+  if ((isAdmin === null || !nest) && msg && !msg.ok) {
+    return (
+      <div className="mx-auto max-w-md px-5 pt-10">
+        <p className="text-rose-400">{msg.text}</p>
+        <div className="mt-3 flex gap-3 text-sm">
+          <button
+            type="button"
+            className="rounded-lg border border-[var(--line)] px-3 py-1.5"
+            onClick={() => {
+              setMsg(null);
+              load().catch((e) => setMsg({ ok: false, text: e instanceof Error ? e.message : "Couldn't load the doorbell settings." }));
+            }}
+          >
+            Try again
+          </button>
+          <Link href="/tv-hub" className="rounded-lg border border-[var(--line)] px-3 py-1.5">
+            Back to TV hub
+          </Link>
+        </div>
+      </div>
+    );
+  }
   if (isAdmin === null || !nest) return <div className="mx-auto max-w-md px-5 pt-10 text-[var(--muted)]">Loading…</div>;
 
   const p = encodeURIComponent(nest.cloudProjectId);
@@ -424,6 +466,7 @@ export default function DoorbellSetupPage() {
                 onClick={() => {
                   setBusy(true);
                   setMsg(null);
+                  changing();
                   clientApi
                     .disconnectHubNest()
                     .then((r) => {

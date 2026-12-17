@@ -3,7 +3,7 @@ import { prisma } from "@/lib/db";
 import { jsonError, jsonOk } from "@/lib/api";
 import { requireApiAuth } from "@/lib/auth/guard";
 import { hubColorsFor } from "@/lib/hub/calendar";
-import { fetchIcsBody } from "@/lib/calendar/ics-fetch";
+import { fetchIcsBody, TransientFeedError } from "@/lib/calendar/ics-fetch";
 import { countUpcomingBySource } from "@/lib/calendar/today-query";
 import { encryptIcsSecret, syncCalendarSource } from "@/lib/calendar/sync";
 import { googleCalendarConfig } from "@/config/google-calendar";
@@ -50,11 +50,13 @@ export async function POST(req: Request) {
   if (!parsed.success) return jsonError("Invalid calendar subscription", 400);
 
   // Download it once before saving, so a wrong link is explained now instead of sitting on the list with an error.
+  // A server that is down or slow right now is not a wrong link: save it and let the next sync try again.
   try {
     await fetchIcsBody(parsed.data.url);
   } catch (e) {
-    const message = e instanceof Error ? e.message : "Invalid URL";
-    return jsonError(e instanceof Error && e.name === "AbortError" ? "The calendar server took too long to answer. Try again." : message, 400);
+    if (!(e instanceof TransientFeedError)) {
+      return jsonError(e instanceof Error ? e.message : "Invalid URL", 400);
+    }
   }
 
   const source = await prisma.calendarSource.create({

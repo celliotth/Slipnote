@@ -54,20 +54,25 @@ describe("security camera address", () => {
   });
 
   it("knows which addresses can't be a camera", () => {
-    for (const ip of ["127.0.0.1", "127.9.9.9", "0.0.0.0", "169.254.169.254", "::1", "[::1]", "fe80::1", "::ffff:127.0.0.1"]) {
+    for (const ip of ["127.0.0.1", "127.9.9.9", "0.0.0.0", "169.254.169.254", "::1", "[::1]", "fe80::1", "::ffff:127.0.0.1", "::ffff:7f00:1", "::ffff:a9fe:a9fe", "[::ffff:7f00:1]"]) {
       expect(isBlockedCamAddress(ip)).toBe(true);
     }
-    for (const ip of ["192.168.1.64", "10.0.0.5", "172.16.3.4", "fd00::5", "8.8.8.8"]) expect(isBlockedCamAddress(ip)).toBe(false);
+    for (const ip of ["192.168.1.64", "10.0.0.5", "172.16.3.4", "fd00::5", "8.8.8.8", "::ffff:c0a8:140"]) expect(isBlockedCamAddress(ip)).toBe(false);
   });
 
   it("won't go to this machine or a metadata address, even by name", async () => {
-    const never = () => Promise.reject(new Error("must not fetch"));
-    for (const url of ["http://127.0.0.1/snap.jpg", "http://169.254.169.254/latest/meta-data/", "http://localhost:5432/"]) {
+    let calls = 0;
+    const never = () => {
+      calls += 1;
+      return Promise.reject(new Error("must not fetch"));
+    };
+    for (const url of ["http://127.0.0.1/snap.jpg", "http://169.254.169.254/latest/meta-data/", "http://localhost:5432/", "http://[::ffff:7f00:1]/snap.jpg"]) {
       const r = await fetchSnapshot({ url, user: "", password: "" }, { fetcher: never });
       expect(r.ok).toBe(false);
     }
     const r = await fetchSnapshot({ url: "http://sneaky.lan/snap.jpg", user: "", password: "" }, { fetcher: never, lookupHost: async () => ["127.0.0.1"] });
     expect(r).toMatchObject({ ok: false, error: expect.stringMatching(/can't be a camera/) });
+    expect(calls).toBe(0);
   });
 
   it("never shows a login in the address", () => {
@@ -98,6 +103,20 @@ describe("digest sign-in", () => {
     expect(c.realm).toBe("IP Camera(X)");
     expect(digestChallengeFrom('Basic realm="Login", Digest realm="Cam", nonce="n2", qop="auth"')).toMatchObject({ realm: "Cam", nonce: "n2" });
     expect(digestChallengeFrom('Basic realm="Login"')).toBeNull();
+  });
+
+  it("doesn't split a challenge at a comma inside a quoted realm", () => {
+    expect(digestChallengeFrom('Digest realm="Front, Basic realm=x", nonce="n3", qop="auth", Basic realm="Login"')).toMatchObject({
+      realm: "Front, Basic realm=x",
+      nonce: "n3",
+    });
+  });
+
+  it("sends the cnonce for a -sess algorithm even without qop", () => {
+    const c = parseDigestChallenge('Digest realm="r", nonce="n", algorithm=MD5-sess')!;
+    expect(digestAuthorization(c, { user: "a", password: "b", method: "GET", uri: "/", cnonce: "cn" })).toContain('cnonce="cn"');
+    const plain = parseDigestChallenge('Digest realm="r", nonce="n"')!;
+    expect(digestAuthorization(plain, { user: "a", password: "b", method: "GET", uri: "/" })).not.toContain("cnonce");
   });
 
   it("ignores a Basic challenge and unknown algorithms", () => {
@@ -134,7 +153,10 @@ describe("fetching the picture", () => {
         const chunk = Buffer.alloc(1024 * 1024, 1);
         let sent = 0;
         const pump = () => {
-          while (sent < 20 && res.write(chunk)) sent += 1;
+          while (sent < 20) {
+            sent += 1;
+            if (!res.write(chunk)) break; // queued anyway; wait for room before the next one
+          }
           if (sent < 20) res.once("drain", pump);
           else res.end();
         };
@@ -145,8 +167,18 @@ describe("fetching the picture", () => {
         res.writeHead(302, { Location: "http://169.254.169.254/latest/meta-data/" }).end();
         return;
       }
-      if (req.url === "/both") {
-        res.setHeader("WWW-Authenticate", ['Digest qop="auth", realm="IP Camera(AB123)", nonce="abc123"', 'Basic realm="Login"']);
+      if (req.url === "/not-a-picture") {
+        res.writeHead(200, { "Content-Type": "image/jpeg" }).end(`<html>${"x".repeat(300)}</html>`);
+        return;
+      }
+      if (req.url === "/snapshot") {
+        // Some cameras send the picture request on to another address that then asks for the login.
+        res.writeHead(302, { Location: "/moved/picture" }).end();
+        return;
+      }
+      if (req.url === "/https-to-http") {
+        res.writeHead(302, { Location: `http://${req.headers.host}/basic.jpg` }).end();
+        return;
       }
       // Hikvision-style Digest (MD5, qop=auth).
       const c = parseDigestChallenge(auth);
@@ -158,7 +190,8 @@ describe("fetching the picture", () => {
           return;
         }
       }
-      res.writeHead(401, { "WWW-Authenticate": 'Digest qop="auth", realm="IP Camera(AB123)", nonce="abc123", stale="FALSE"' }).end();
+      const digestChallenge = 'Digest qop="auth", realm="IP Camera(AB123)", nonce="abc123", stale="FALSE"';
+      res.writeHead(401, { "WWW-Authenticate": req.url === "/both" ? [digestChallenge, 'Basic realm="Login"'] : digestChallenge }).end();
     });
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -188,8 +221,46 @@ describe("fetching the picture", () => {
   });
 
   it("checks where a redirect goes", async () => {
-    const r = await fetchSnapshot({ url: `${base}/to-metadata`, user: "", password: "" }, { allowLoopback: false, lookupHost: async () => ["192.168.1.5"], fetcher: (u, i) => fetch(u.replace("http://192.168.1.5", base), i) });
+    // "cam.lan" is a camera on the home network; the test sends its requests to the fake camera.
+    const seen: string[] = [];
+    const r = await fetchSnapshot(
+      { url: "http://cam.lan/to-metadata", user: "", password: "" },
+      {
+        lookupHost: async (h) => (h === "cam.lan" ? ["192.168.1.5"] : ["169.254.169.254"]),
+        fetcher: (u, i) => {
+          seen.push(u);
+          return fetch(u.replace("http://cam.lan", base), i);
+        },
+      },
+    );
+    expect(seen).toEqual(["http://cam.lan/to-metadata"]); // the redirect was answered, then refused
     expect(r).toMatchObject({ ok: false, error: expect.stringMatching(/can't be a camera/) });
+  });
+
+  it("signs the address that asked for the login after a redirect", async () => {
+    const r = await fetchSnapshot({ url: `${base}/snapshot`, user: "admin", password: "secret" }, local);
+    expect(r.ok).toBe(true);
+  });
+
+  it("never sends the login to plain http after starting on https", async () => {
+    const auths: (string | undefined)[] = [];
+    const r = await fetchSnapshot(
+      { url: "https://cam.lan/https-to-http", user: "admin", password: "secret" },
+      {
+        lookupHost: async () => ["192.168.1.5"],
+        fetcher: (u, i) => {
+          auths.push((i.headers as Record<string, string>).Authorization);
+          return fetch(u.replace(/^https?:\/\/cam\.lan/, base), { ...i, headers: { ...(i.headers as Record<string, string>), host: "cam.lan" } });
+        },
+      },
+    );
+    expect(r.ok).toBe(false);
+    expect(auths.every((a) => a === undefined)).toBe(true);
+  });
+
+  it("won't pass on an error page that claims to be a picture", async () => {
+    const r = await fetchSnapshot({ url: `${base}/not-a-picture`, user: "", password: "" }, local);
+    expect(r).toMatchObject({ ok: false, error: expect.stringMatching(/didn't give a picture/) });
   });
 
   it("signs in with Basic", async () => {

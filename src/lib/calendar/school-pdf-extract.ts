@@ -52,7 +52,7 @@ export async function pdfToPages(data: Uint8Array): Promise<PdfPage[]> {
         else if (fn === OPS.setStrokeRGBColor) stroke = String(args[0]).toLowerCase();
         else if (fn === OPS.constructPath) {
           const paint = args[0];
-          if (paint !== OPS.fill && paint !== OPS.eoFill && paint !== OPS.stroke && paint !== OPS.fillStroke && paint !== OPS.closeStroke) continue;
+          if (paint !== OPS.fill && paint !== OPS.eoFill && paint !== OPS.stroke && paint !== OPS.fillStroke && paint !== OPS.closeStroke && paint !== OPS.closeFillStroke && paint !== OPS.eoFillStroke && paint !== OPS.closeEOFillStroke) continue;
           // Path data: 0 moveTo x y, 1 lineTo x y, 2 curveTo 6 numbers, 3 quadraticCurveTo 4, 4 closePath.
           const raw = (args[1] as ArrayLike<number>[] | undefined)?.[0];
           if (!raw) continue;
@@ -107,7 +107,8 @@ export async function pdfToPages(data: Uint8Array): Promise<PdfPage[]> {
       page.cleanup();
     }
   } finally {
-    await pdf.cleanup().catch(() => undefined);
+    // destroy() frees the document and its data; cleanup() only clears caches.
+    await pdf.loadingTask.destroy().catch(() => undefined);
   }
   return pages;
 }

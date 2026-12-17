@@ -2,11 +2,12 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { jsonError, jsonOk } from "@/lib/api";
 import { requireAdminApi } from "@/lib/auth/admin";
-import { encryptAtRest } from "@/lib/crypto/secrets";
+import { decryptAtRest, encryptAtRest } from "@/lib/crypto/secrets";
 import { requireApiAuth } from "@/lib/auth/guard";
 import { CLOUD_PROJECT, DEVICE_ACCESS_PROJECT, forgetNestConnection, getNest, pullNestEvents } from "@/lib/hub/nest";
 import { nestStatus } from "@/lib/hub/nest-status";
 import { turnOffScreenDoorbells } from "@/lib/hub/display-overrides";
+import type { Prisma } from "@prisma/client";
 
 const patch = z
   .object({
@@ -60,40 +61,56 @@ export async function PATCH(req: Request) {
     return jsonError("The Google Cloud project ID is lowercase letters, numbers and dashes, like slipnote-home-123456.", 400);
   }
   const before = await getNest(auth.session.householdId);
+  let savedSecret = "";
+  try {
+    savedSecret = before.clientSecretCiphertext ? decryptAtRest(before.clientSecretCiphertext) : "";
+  } catch {
+    savedSecret = "";
+  }
+  // The page never gets the secret back, so an empty box means "leave it as it is".
+  const secretChanged = d.clientSecret !== undefined && d.clientSecret !== "" && d.clientSecret !== savedSecret;
   // A different client or Device Access project can't use the old sign-in: start that part again.
   const changed =
     (d.clientId !== undefined && d.clientId !== before.clientId) ||
-    (d.clientSecret !== undefined && d.clientSecret !== "") ||
+    secretChanged ||
     (d.projectId !== undefined && d.projectId !== before.projectId) ||
     (d.cloudProjectId !== undefined && d.cloudProjectId !== before.cloudProjectId);
   const reset = changed && before.tokenCiphertext !== "";
-  if (reset) await forgetNestConnection(before);
-  if (reset) await prisma.hubSettings.updateMany({ where: { householdId: auth.session.householdId }, data: { doorbellEnabled: false } });
-  if (reset) await turnOffScreenDoorbells(auth.session.householdId);
-  const row = await prisma.hubNest.update({
-    where: { householdId: auth.session.householdId },
-    data: {
-      ...(reset ? CONNECTION_RESET : {}),
-      ...(d.clientId !== undefined ? { clientId: d.clientId } : {}),
-      ...(d.clientSecret !== undefined ? { clientSecretCiphertext: d.clientSecret ? encryptAtRest(d.clientSecret) : "" } : {}),
-      ...(d.projectId !== undefined ? { projectId: d.projectId } : {}),
-      ...(d.cloudProjectId !== undefined ? { cloudProjectId: d.cloudProjectId } : {}),
-    },
+  const householdId = auth.session.householdId;
+  // The local changes land together; Google is told afterwards (best effort) using the old details.
+  const row = await prisma.$transaction(async (tx) => {
+    if (reset) await resetLocalConnection(tx, householdId);
+    return tx.hubNest.update({
+      where: { householdId },
+      data: {
+        ...(d.clientId !== undefined ? { clientId: d.clientId } : {}),
+        ...(secretChanged ? { clientSecretCiphertext: encryptAtRest(d.clientSecret!) } : {}),
+        ...(d.projectId !== undefined ? { projectId: d.projectId } : {}),
+        ...(d.cloudProjectId !== undefined ? { cloudProjectId: d.cloudProjectId } : {}),
+      },
+    });
   });
+  if (reset) await forgetNestConnection(before);
   return jsonOk({ nest: nestStatus(row) });
+}
+
+/** Clear the sign-in and turn the doorbell off on the TV and on every screen, in one go. */
+async function resetLocalConnection(tx: Prisma.TransactionClient, householdId: string) {
+  await tx.hubNest.update({ where: { householdId }, data: CONNECTION_RESET });
+  await tx.hubSettings.updateMany({ where: { householdId }, data: { doorbellEnabled: false } });
+  await turnOffScreenDoorbells(householdId, tx);
 }
 
 /** Disconnect the doorbell (keeps the project details so connecting again is quick). */
 export async function DELETE() {
   const auth = await requireAdminApi(true);
   if (auth.error) return auth.error;
-  const before = await getNest(auth.session.householdId);
-  await forgetNestConnection(before);
-  const row = await prisma.hubNest.update({
-    where: { householdId: auth.session.householdId },
-    data: CONNECTION_RESET,
+  const householdId = auth.session.householdId;
+  const before = await getNest(householdId);
+  const row = await prisma.$transaction(async (tx) => {
+    await resetLocalConnection(tx, householdId);
+    return tx.hubNest.findUniqueOrThrow({ where: { householdId } });
   });
-  await prisma.hubSettings.updateMany({ where: { householdId: auth.session.householdId }, data: { doorbellEnabled: false } });
-  await turnOffScreenDoorbells(auth.session.householdId);
+  await forgetNestConnection(before);
   return jsonOk({ nest: nestStatus(row) });
 }

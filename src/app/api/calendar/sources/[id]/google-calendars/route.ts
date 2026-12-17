@@ -83,6 +83,16 @@ export async function POST(req: Request, { params }: Params) {
     if ((await addedCalendarIds(auth.session!.userId, calendars)).has(parsed.data.calendarId)) {
       return jsonError("That calendar is already added", 409);
     }
+    const select = {
+      id: true,
+      label: true,
+      type: true,
+      visibility: true,
+      lastSyncAt: true,
+      syncError: true,
+      color: true,
+      showOnHub: true,
+    } as const;
     const source = await prisma.calendarSource.create({
       data: {
         userId: auth.session!.userId,
@@ -93,19 +103,12 @@ export async function POST(req: Request, { params }: Params) {
         color: parsed.data.color ?? "",
         secretCiphertext: encryptGoogleSecret({ ...found.secret, calendarId: parsed.data.calendarId }),
       },
-      select: {
-        id: true,
-        label: true,
-        type: true,
-        visibility: true,
-        lastSyncAt: true,
-        syncError: true,
-        color: true,
-        showOnHub: true,
-      },
+      select,
     });
     await syncCalendarSource(source.id).catch(() => undefined);
-    return jsonOk({ source });
+    // Answer with how the first sync went (its error or time), not the row as it was before it.
+    const synced = await prisma.calendarSource.findUnique({ where: { id: source.id }, select }).catch(() => null);
+    return jsonOk({ source: synced ?? source });
   } catch (e) {
     return jsonError(e instanceof Error ? e.message : "Could not add the calendar", 502);
   }

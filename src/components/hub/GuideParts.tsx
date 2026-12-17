@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { copyText, selectText } from "@/lib/copy-text";
 
 export const guideCard = "rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-5";
 const card = guideCard;
@@ -38,24 +39,37 @@ export function Step({
 }
 
 export function Copyable({ text, label }: { text: string; label: string }) {
-  const [copied, setCopied] = useState(false);
+  // Which text was copied: if the command changes afterwards, it no longer says "Copied".
+  const [copied, setCopied] = useState<string | null>(null);
+  const [manual, setManual] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
   return (
     <div>
-      <div className="break-all rounded-xl bg-black px-4 py-3 font-mono text-lg text-amber-300">
+      <div ref={box} className="break-all rounded-xl bg-black px-4 py-3 font-mono text-lg text-amber-300">
         {text}
       </div>
       <button
         type="button"
         className="mt-1 text-sm text-amber-400"
-        onClick={() =>
-          navigator.clipboard
-            ?.writeText(text)
-            .then(() => setCopied(true))
-            .catch(() => undefined)
-        }
+        onClick={() => {
+          const wanted = text;
+          void copyText(wanted).then((ok) => {
+            if (ok) {
+              setManual(false);
+              setCopied(wanted);
+            } else {
+              setCopied(null);
+              setManual(true);
+              selectText(box.current);
+            }
+          });
+        }}
       >
-        {copied ? "Copied ✓" : label}
+        {copied === text ? "Copied ✓" : label}
       </button>
+      {manual && copied !== text ? (
+        <p className="mt-1 text-xs text-[var(--muted)]">This browser won&rsquo;t copy here. The text is selected: press and hold (or Ctrl+C) to copy it.</p>
+      ) : null}
     </div>
   );
 }

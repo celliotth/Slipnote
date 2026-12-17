@@ -77,8 +77,12 @@ export function parseMealViewer(json: unknown, wanted: string[]): Map<string, Sc
       if (!items.length) continue;
       const day = out.get(date) ?? [];
       const existing = day.find((d) => d.meal.toLowerCase() === meal.toLowerCase());
-      if (existing) existing.items += `, ${items.join(", ")}`;
-      else day.push({ meal, items: items.join(", ") });
+      if (existing) {
+        // A second block for the same meal: add only foods not already listed.
+        const have = new Set(existing.items.split(", ").map((x) => x.toLowerCase()));
+        const extra = items.filter((x) => !have.has(x.toLowerCase()));
+        if (extra.length) existing.items += `, ${extra.join(", ")}`;
+      } else day.push({ meal, items: items.join(", ") });
       out.set(date, day);
     }
   }

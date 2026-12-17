@@ -12,6 +12,7 @@ import {
   getNest,
   listNestDevices,
   pickDoorbell,
+  revokeNestTokens,
   saveTokens,
   setUpNestEvents,
 } from "@/lib/hub/nest";
@@ -20,9 +21,15 @@ import { nestStatus } from "@/lib/hub/nest-status";
 const schema = z.object({ pasted: z.string().max(4000) });
 const allow = makeLimiter(20, 10 * 60_000);
 
+/** A new connection starts with no events: the alert test must hear from this one. */
+const FRESH_EVENTS = { lastEventId: "", lastEventType: "", lastEventAt: null };
+
 /**
  * Finish the Google sign-in with the address Google ended on, find the doorbell, and set up the
  * events topic. Safe to run again (with a new sign-in) if a step failed.
+ *
+ * A working connection is only replaced once the new one is ready and saved, and the save only
+ * happens if nobody disconnected or changed the project while Google was being asked.
  */
 export async function POST(req: Request) {
   const auth = await requireAdminApi(true);
@@ -33,30 +40,25 @@ export async function POST(req: Request) {
   if (!code) return jsonError("Paste the whole address from the Google page that opened after you clicked Allow (it starts with https://www.google.com/?code=).", 400);
   const householdId = auth.session.householdId;
   const row = await getNest(householdId);
+  // What this sign-in started from; the save below only goes ahead if it is still the same.
+  const unchanged = {
+    householdId,
+    clientId: row.clientId,
+    clientSecretCiphertext: row.clientSecretCiphertext,
+    projectId: row.projectId,
+    cloudProjectId: row.cloudProjectId,
+    tokenCiphertext: row.tokenCiphertext,
+  };
   try {
     const tokens = await exchangeNestCode(row, code);
-    // A new sign-in replaces the old one: end the old one at Google too.
-    if (row.tokenCiphertext) await forgetNestConnection(row);
     // Google only finishes the sign-in (and starts sending events) after this first device list.
     const devices = await listNestDevices(row.projectId, tokens.accessToken);
     const bell = pickDoorbell(devices);
-    if (!bell) {
-      const r = await prisma.hubNest.update({
-        where: { householdId },
-        data: {
-          tokenCiphertext: saveTokens(tokens),
-          deviceName: "",
-          deviceLabel: "",
-          topic: "",
-          subscription: "",
-          lastError: "Google didn't share a doorbell. Sign in again and turn on the doorbell on Google's list.",
-        },
-      });
-      return jsonOk({ nest: nestStatus(r) });
-    }
     let events: { topic: string; subscription: string } | null = null;
     let eventsError = "";
-    if (CLOUD_PROJECT.test(row.cloudProjectId)) {
+    if (!bell) {
+      eventsError = "Google didn't share a doorbell. Sign in again and turn on the doorbell on Google's list.";
+    } else if (CLOUD_PROJECT.test(row.cloudProjectId)) {
       try {
         events = await setUpNestEvents(row.cloudProjectId, tokens.accessToken);
       } catch (e) {
@@ -65,23 +67,31 @@ export async function POST(req: Request) {
     } else {
       eventsError = "Add the Google Cloud project ID to get ring and motion alerts.";
     }
-    const r = await prisma.hubNest.update({
-      where: { householdId },
-      // Everything is saved together, so a half-finished sign-in never leaves a token with no doorbell.
+    // Everything is saved together, so a half-finished sign-in never leaves a token with no doorbell.
+    const saved = await prisma.hubNest.updateMany({
+      where: unchanged,
       data: {
+        ...FRESH_EVENTS,
         tokenCiphertext: saveTokens(tokens),
-        deviceName: bell.name,
-        deviceLabel: bell.label,
-        webrtc: bell.webrtc,
+        deviceName: bell?.name ?? "",
+        deviceLabel: bell?.label ?? "",
+        webrtc: bell?.webrtc ?? true,
         topic: events?.topic ?? "",
         subscription: events?.subscription ?? "",
         lastError: eventsError,
       },
     });
-    return jsonOk({ nest: nestStatus(r) });
+    if (saved.count === 0) {
+      await revokeNestTokens(tokens);
+      return jsonError("The doorbell settings changed while Google was being asked. Start the sign-in again.", 409);
+    }
+    // The new connection is saved: now end the old one (keeping anything the new one uses).
+    if (row.tokenCiphertext) await forgetNestConnection(row, { subscription: events?.subscription ?? "" });
+    return jsonOk({ nest: nestStatus(await getNest(householdId)) });
   } catch (e) {
     const message = e instanceof NestError ? e.message : "Couldn't reach Google. Try again in a minute.";
-    await prisma.hubNest.update({ where: { householdId }, data: { lastError: message } }).catch(() => undefined);
+    // The old connection (if any) is untouched; only the error is noted, and only if nothing changed meanwhile.
+    await prisma.hubNest.updateMany({ where: unchanged, data: { lastError: message } }).catch(() => undefined);
     return jsonError(message, 400);
   }
 }

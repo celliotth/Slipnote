@@ -117,15 +117,31 @@ describe("Nest doorbell", () => {
     const calls: Array<{ url: string; method: string; body: unknown }> = [];
     vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
       calls.push({ url, method: init.method ?? "GET", body: init.body ? JSON.parse(String(init.body)) : undefined });
-      if (url.endsWith(":getIamPolicy")) return new Response(JSON.stringify({ etag: "E" }), { status: 200 });
+      if (url.includes(":getIamPolicy")) return new Response(JSON.stringify({ etag: "E" }), { status: 200 });
       if (init.method === "PUT" && url.includes("/topics/")) return new Response("{}", { status: 409 });
       return new Response("{}", { status: 200 });
     });
     const r = await setUpNestEvents("slipnote-home", "at");
     expect(r).toEqual({ topic: "projects/slipnote-home/topics/slipnote-doorbell", subscription: "projects/slipnote-home/subscriptions/slipnote-doorbell" });
     const policy = calls.find((c) => c.url.endsWith(":setIamPolicy"))?.body as { policy: { bindings: Array<{ role: string; members: string[] }>; etag: string } };
-    expect(policy.policy).toEqual({ bindings: [{ role: "roles/pubsub.publisher", members: ["group:sdm-publisher@googlegroups.com"] }], etag: "E" });
+    expect(policy.policy).toEqual({ version: 3, bindings: [{ role: "roles/pubsub.publisher", members: ["group:sdm-publisher@googlegroups.com"] }], etag: "E" });
     expect(calls.find((c) => c.method === "PUT" && c.url.includes("/subscriptions/"))?.body).toMatchObject({ topic: r.topic, expirationPolicy: {} });
+  });
+
+  it("keeps conditional publishers and refuses a taken subscription that reads another topic", async () => {
+    const calls: Array<{ url: string; method: string; body: unknown }> = [];
+    const conditional = { role: "roles/pubsub.publisher", members: ["user:a@example.com"], condition: { expression: "true" } };
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      calls.push({ url, method: init.method ?? "GET", body: init.body ? JSON.parse(String(init.body)) : undefined });
+      if (url.includes(":getIamPolicy")) return new Response(JSON.stringify({ version: 3, etag: "E", bindings: [conditional] }), { status: 200 });
+      if (init.method === "PUT") return new Response("{}", { status: 409 });
+      if (url.includes("/subscriptions/")) return new Response(JSON.stringify({ topic: "projects/slipnote-home/topics/other" }), { status: 200 });
+      return new Response("{}", { status: 200 });
+    });
+    await expect(setUpNestEvents("slipnote-home", "at")).rejects.toThrow(/different topic/);
+    expect(calls.find((c) => c.url.includes(":getIamPolicy"))?.url).toContain("requestedPolicyVersion=3");
+    const policy = calls.find((c) => c.url.endsWith(":setIamPolicy"))?.body as { policy: { bindings: unknown[] } };
+    expect(policy.policy.bindings).toEqual([conditional, { role: "roles/pubsub.publisher", members: ["group:sdm-publisher@googlegroups.com"] }]);
   });
 
   it("pulls events, keeps the newest for this doorbell, and acknowledges them", async () => {
@@ -159,7 +175,12 @@ describe("Nest doorbell", () => {
     const at = new Date();
     const ring = { id: "s1", type: "ring" as const, at };
     expect(newerDoorEvent(ring, { id: "s1", type: "person", at: new Date(at.getTime() + 2000) })).toBe(ring);
-    expect(newerDoorEvent({ id: "s1", type: "motion", at }, { id: "s1", type: "ring", at: new Date(at.getTime() + 2000) })).toMatchObject({ id: "s1", type: "ring", at });
+    // The ring keeps its own time, so a TV seeing it for the first time still finds it fresh.
+    expect(newerDoorEvent({ id: "s1", type: "motion", at }, { id: "s1", type: "ring", at: new Date(at.getTime() + 2000) })).toMatchObject({
+      id: "s1",
+      type: "ring",
+      at: new Date(at.getTime() + 2000),
+    });
     expect(newerDoorEvent(ring, { id: "s2", type: "motion", at: new Date(at.getTime() + 60_000) })).toMatchObject({ id: "s2" });
   });
 

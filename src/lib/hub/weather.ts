@@ -122,18 +122,25 @@ export function shapeHubWeather(data: OpenMeteoResponse, place: string | null, n
   };
 }
 
-const cache = new Map<string, { at: number; value: HubWeather | null }>();
+const cache = new Map<string, { at: number; day: string; value: HubWeather | null }>();
 const CACHE_MS = 15 * 60_000;
 
+/**
+ * The forecast for the TV. Times come back in the household's own time zone (the same clock as
+ * `nowLocalIso` and the calendar), so "now", the hourly strip and "today" all line up even when the
+ * weather place is somewhere else.
+ */
 export async function fetchHubWeather(
   lat: number,
   lon: number,
   place: string | null,
   nowLocalIso: string,
+  timeZone = "auto",
 ): Promise<HubWeather | null> {
-  const key = `${lat.toFixed(3)},${lon.toFixed(3)}`;
+  const key = `${lat.toFixed(3)},${lon.toFixed(3)},${timeZone}`;
   const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < CACHE_MS && hit.value) {
+  // "Today" changes at midnight: a forecast from yesterday is shaped again, not reused.
+  if (hit && hit.day === nowLocalIso.slice(0, 10) && Date.now() - hit.at < CACHE_MS && hit.value) {
     return { ...hit.value, place };
   }
   const url = new URL("https://api.open-meteo.com/v1/forecast");
@@ -147,13 +154,13 @@ export async function fetchHubWeather(
   url.searchParams.set("hourly", "temperature_2m,weather_code,precipitation_probability,is_day");
   url.searchParams.set("daily", "temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max,sunrise,sunset");
   url.searchParams.set("temperature_unit", "fahrenheit");
-  url.searchParams.set("timezone", "auto");
+  url.searchParams.set("timezone", timeZone);
   url.searchParams.set("forecast_days", "14");
   try {
     const res = await fetch(url, { signal: AbortSignal.timeout(8000), cache: "no-store" });
     if (!res.ok) return hit?.value ?? null;
     const value = shapeHubWeather((await res.json()) as OpenMeteoResponse, place, nowLocalIso);
-    cache.set(key, { at: Date.now(), value });
+    cache.set(key, { at: Date.now(), day: nowLocalIso.slice(0, 10), value });
     return value;
   } catch {
     // Keep showing the last forecast if the internet blips.

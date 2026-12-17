@@ -10,7 +10,8 @@ describe("guest Wi-Fi QR", () => {
 
   it("builds the join payload phones understand", () => {
     expect(wifiPayload("Home Guest", "pa;ss", "WPA", false)).toBe("WIFI:T:WPA;S:Home Guest;P:pa\\;ss;;");
-    expect(wifiPayload("Cafe", "ignored", "nopass", true)).toBe("WIFI:T:nopass;S:Cafe;H:true;;");
+    expect(wifiPayload("Cafe", "ignored", "nopass", true)).toBe('WIFI:T:nopass;S:"Cafe";H:true;;');
+    expect(wifiPayload("Guest", "x", "WPA", false)).toBe("WIFI:T:WPA;S:Guest;P:x;;");
   });
 
   it("makes an SVG", async () => {

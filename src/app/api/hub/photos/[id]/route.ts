@@ -17,5 +17,6 @@ export async function DELETE(_req: Request, { params }: Params) {
     id,
     me.role === "ADMIN" ? undefined : auth.session!.userId,
   );
-  return ok ? jsonOk({ ok: true }) : jsonError(me.role === "ADMIN" ? "Not found" : "You can remove only photos you added", 404);
+  // Same answer whether the photo is gone or belongs to someone else: nothing to remove for you.
+  return ok ? jsonOk({ ok: true }) : jsonError("That photo isn't there any more", 404);
 }

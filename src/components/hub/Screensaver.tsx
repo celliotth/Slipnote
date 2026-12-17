@@ -39,7 +39,12 @@ export function usePresence(enabled: boolean): {
 
   useEffect(() => {
     const t = setTimeout(() => {
-      const saved = Number(window.sessionStorage.getItem(MOTION_KEY));
+      let saved = 0;
+      try {
+        saved = Number(window.sessionStorage.getItem(MOTION_KEY));
+      } catch {
+        // Storage turned off: the idle time just starts again on a reload.
+      }
       const start = Number.isFinite(saved) && saved > 0 ? saved : Date.now();
       shown.current = start;
       setLastMotion(start);
@@ -49,13 +54,21 @@ export function usePresence(enabled: boolean): {
 
   useEffect(() => {
     if (!enabled) return;
+    // A new watch starts not knowing whether there is a camera (an older "yes" must not let the
+    // screen sleep before this one has found it).
+    const unknown = setTimeout(() => setAvailable(null), 0);
     let stopped = false;
+    let opening = false;
     let stream: MediaStream | null = null;
     let timer: ReturnType<typeof setInterval> | undefined;
 
     const seen = (force = false) => {
       const now = Date.now();
-      window.sessionStorage.setItem(MOTION_KEY, String(now));
+      try {
+        window.sessionStorage.setItem(MOTION_KEY, String(now));
+      } catch {
+        // Storage refused (full or turned off): the screen still wakes, it just won't remember on a reload.
+      }
       // Redraw at most every 20 seconds while someone moves about; the idle wait is minutes.
       if (force || now - shown.current > 20_000) {
         shown.current = now;
@@ -83,6 +96,7 @@ export function usePresence(enabled: boolean): {
       fully.bind("onMotion", "window.__slipnoteMotion && window.__slipnoteMotion();");
       return () => {
         stopped = true;
+        clearTimeout(unknown);
         unTouch();
         (window as unknown as { __slipnoteMotion?: () => void }).__slipnoteMotion = undefined;
       };
@@ -96,6 +110,7 @@ export function usePresence(enabled: boolean): {
       }, 0);
       return () => {
         clearTimeout(t);
+        clearTimeout(unknown);
         unTouch();
       };
     }
@@ -227,11 +242,18 @@ export function usePresence(enabled: boolean): {
     };
 
     const open = () => {
+      // One camera request at a time: a second one (a camera plugged in meanwhile) would leave the
+      // first camera running with nobody to stop it.
+      if (opening || stopped) return;
+      opening = true;
       navigator.mediaDevices
         // The front camera, where there is a choice (a Surface or other tablet also has a back one).
         .getUserMedia({ video: { facingMode: { ideal: "user" }, width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 5 } }, audio: false })
+        .finally(() => {
+          opening = false;
+        })
         .then((s) => {
-          if (stopped) {
+          if (stopped || stream) {
             s.getTracks().forEach((t) => t.stop());
             return;
           }
@@ -265,7 +287,7 @@ export function usePresence(enabled: boolean): {
     open();
     // A webcam plugged in (or found by the computer) after the page opened: try it straight away.
     const plugged = () => {
-      if (stream || stopped) return;
+      if (stream || stopped || opening) return;
       clearTimeout(retry);
       retry = undefined;
       open();
@@ -274,6 +296,7 @@ export function usePresence(enabled: boolean): {
 
     return () => {
       stopped = true;
+      clearTimeout(unknown);
       unTouch();
       navigator.mediaDevices.removeEventListener?.("devicechange", plugged);
       clearTimeout(retry);
@@ -333,9 +356,11 @@ function Pile({ urls, seconds, leaving }: { urls: string[]; seconds: number; lea
     };
   }, [urls, seconds, leaving]);
 
+  // A photo taken out of the list leaves the pile now; the others stay where they are.
+  const current = new Set(urls);
   return (
     <div className="absolute inset-0 overflow-hidden">
-      {cards.map((c) => (
+      {cards.filter((c) => current.has(c.url)).map((c) => (
         <div
           key={c.key}
           className="absolute"

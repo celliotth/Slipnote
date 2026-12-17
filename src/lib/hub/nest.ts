@@ -127,8 +127,12 @@ export function saveTokens(tokens: Tokens): string {
 /**
  * Best effort when disconnecting: delete the events subscription and tell Google to end the sign-in,
  * so nothing keeps queueing or stays allowed. Failures are ignored (the app forgets it either way).
+ *
+ * When a new sign-in replaces this one, pass `replacedBy`: the old subscription is removed only if
+ * the new connection doesn't use it, and the Google grant is left alone (with the same Google
+ * account and project, ending the old grant would end the new sign-in too).
  */
-export async function forgetNestConnection(row: NestRow): Promise<void> {
+export async function forgetNestConnection(row: NestRow, replacedBy?: { subscription: string }): Promise<void> {
   if (!row.tokenCiphertext) return;
   let refreshToken = "";
   try {
@@ -136,7 +140,7 @@ export async function forgetNestConnection(row: NestRow): Promise<void> {
   } catch {
     return;
   }
-  if (row.subscription) {
+  if (row.subscription && row.subscription !== replacedBy?.subscription) {
     try {
       const token = await nestAccessToken(row);
       await google(`${PUBSUB}/${row.subscription}`, token, { method: "DELETE" });
@@ -144,13 +148,24 @@ export async function forgetNestConnection(row: NestRow): Promise<void> {
       // Google removes unused subscriptions by itself after a while.
     }
   }
+  refreshPause.delete(row.householdId);
+  if (replacedBy) return;
   await fetch("https://oauth2.googleapis.com/revoke", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ token: refreshToken }),
     signal: AbortSignal.timeout(15_000),
   }).catch(() => undefined);
-  refreshPause.delete(row.householdId);
+}
+
+/** End a sign-in that was never saved (another change won the race). Best effort. */
+export async function revokeNestTokens(tokens: Tokens): Promise<void> {
+  await fetch("https://oauth2.googleapis.com/revoke", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ token: tokens.refreshToken || tokens.accessToken }),
+    signal: AbortSignal.timeout(15_000),
+  }).catch(() => undefined);
 }
 
 const refreshing = new Map<string, Promise<string>>();
@@ -267,14 +282,21 @@ export async function setUpNestEvents(cloudProjectId: string, token: string): Pr
   const subscription = `projects/${cloudProjectId}/subscriptions/${SUBSCRIPTION_ID}`;
   const t = await google(`${PUBSUB}/${topic}`, token, { method: "PUT", body: { messageRetentionDuration: "600s" } });
   if (t.status !== 200 && t.status !== 409) throw new NestError(googleMessage(t.data, "Couldn't make the events topic (is the Pub/Sub API turned on in that Google Cloud project?)"));
-  const p = await google<{ bindings?: Array<{ role: string; members: string[] }>; etag?: string }>(`${PUBSUB}/${topic}:getIamPolicy`, token);
+  // Policy version 3 keeps any conditional bindings someone added to an existing topic intact.
+  const p = await google<{ bindings?: Array<{ role: string; members: string[]; condition?: unknown }>; etag?: string }>(
+    `${PUBSUB}/${topic}:getIamPolicy?options.requestedPolicyVersion=3`,
+    token,
+  );
   if (p.status !== 200) throw new NestError(googleMessage(p.data, "Couldn't read who may publish to the events topic"));
   const bindings = p.data.bindings ?? [];
-  const pub = bindings.find((b) => b.role === "roles/pubsub.publisher");
+  const pub = bindings.find((b) => b.role === "roles/pubsub.publisher" && !b.condition);
   if (!pub?.members.includes(SDM_PUBLISHER)) {
     if (pub) pub.members.push(SDM_PUBLISHER);
     else bindings.push({ role: "roles/pubsub.publisher", members: [SDM_PUBLISHER] });
-    const s = await google(`${PUBSUB}/${topic}:setIamPolicy`, token, { method: "POST", body: { policy: { bindings, etag: p.data.etag } } });
+    const s = await google(`${PUBSUB}/${topic}:setIamPolicy`, token, {
+      method: "POST",
+      body: { policy: { version: 3, bindings, etag: p.data.etag }, updateMask: "bindings,etag,version" },
+    });
     if (s.status !== 200) throw new NestError(googleMessage(s.data, "Couldn't let Nest publish to the events topic"));
   }
   const sub = await google(`${PUBSUB}/${subscription}`, token, {
@@ -282,7 +304,16 @@ export async function setUpNestEvents(cloudProjectId: string, token: string): Pr
     // Events older than a few minutes are no use on a TV; no expiry so a long holiday doesn't break it.
     body: { topic, ackDeadlineSeconds: 10, messageRetentionDuration: "600s", expirationPolicy: {} },
   });
-  if (sub.status !== 200 && sub.status !== 409) throw new NestError(googleMessage(sub.data, "Couldn't make the events subscription"));
+  if (sub.status === 409) {
+    // The name is taken: reuse it only if it reads the same topic.
+    const existing = await google<{ topic?: string }>(`${PUBSUB}/${subscription}`, token);
+    if (existing.status !== 200) throw new NestError(googleMessage(existing.data, "Couldn't check the existing events subscription"));
+    if (existing.data.topic !== topic) {
+      throw new NestError(
+        `A subscription called ${SUBSCRIPTION_ID} already exists in that Google Cloud project but reads a different topic. Delete it in Google Cloud (Pub/Sub, Subscriptions), then sign in again.`,
+      );
+    }
+  } else if (sub.status !== 200) throw new NestError(googleMessage(sub.data, "Couldn't make the events subscription"));
   return { topic, subscription };
 }
 
@@ -338,7 +369,8 @@ export function newerDoorEvent(a: DoorEvent | null, b: DoorEvent | null): DoorEv
   if (visit(a) === visit(b)) {
     // Another press of the button in the same visit: the newer press wins.
     if (a.type === "ring" && b.type === "ring" && a.id !== b.id) return b.at > a.at ? b : a;
-    return RANK[b.type] > RANK[a.type] ? { ...b, at: a.at < b.at ? a.at : b.at } : a;
+    // The stronger kind keeps its own time: a ring 2 s ago is fresh even if motion started the visit 25 s ago.
+    return RANK[b.type] > RANK[a.type] ? b : a;
   }
   return b.at > a.at ? b : a;
 }

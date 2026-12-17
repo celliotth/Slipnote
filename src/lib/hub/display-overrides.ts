@@ -64,13 +64,13 @@ export function withOverrides<T extends object>(settings: T, overrides: DisplayO
 
 
 /** The doorbell was disconnected: no screen keeps it turned on by its own choice. */
-export async function turnOffScreenDoorbells(householdId: string) {
-  const displays = await prisma.hubDisplay.findMany({ where: { householdId }, select: { id: true, overrides: true } });
+export async function turnOffScreenDoorbells(householdId: string, db: Pick<typeof prisma, "hubDisplay"> = prisma) {
+  const displays = await db.hubDisplay.findMany({ where: { householdId }, select: { id: true, overrides: true } });
   for (const d of displays) {
     const o = readOverrides(d.overrides);
     if (!o.doorbellEnabled) continue;
     delete o.doorbellEnabled;
-    await prisma.hubDisplay.updateMany({ where: { id: d.id, householdId }, data: { overrides: JSON.stringify(o) } });
+    await db.hubDisplay.updateMany({ where: { id: d.id, householdId }, data: { overrides: JSON.stringify(o) } });
   }
 }
 
