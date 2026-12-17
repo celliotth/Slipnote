@@ -621,8 +621,9 @@ export default function TvHubPage() {
               className="rounded-lg border border-[var(--line)] bg-[var(--background)] px-2 py-1 text-sm"
               disabled={locked}
               value={s.calendarTextSize}
-              onChange={(e) => save({ calendarTextSize: e.target.value as "small" | "medium" | "large" | "xl" })}
+              onChange={(e) => save({ calendarTextSize: e.target.value as "xs" | "small" | "medium" | "large" | "xl" })}
             >
+              <option value="xs">Extra small</option>
               <option value="small">Small</option>
               <option value="medium">Medium</option>
               <option value="large">Large</option>

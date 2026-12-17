@@ -66,7 +66,7 @@ interface HubData {
     quietMode: "clock" | "black";
     /** "" = default amber. */
     todayColor?: string;
-    calendarTextSize?: "small" | "medium" | "large" | "xl";
+    calendarTextSize?: "xs" | "small" | "medium" | "large" | "xl";
     cameraSize: TileSize;
     presenceEnabled: boolean;
     presenceIdleMinutes: number;
@@ -161,7 +161,8 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 const SCHOOL_LABEL = { early: "Early release", closed: "No school" } as const;
 const MEAL_ICON = (meal: string) => (/breakfast/i.test(meal) ? "🥞" : "🍎");
 
-const TEXT_SCALE: Record<string, number> = { small: 1, medium: 1.29, large: 1.66, xl: 2.14 };
+// Extra small is two steps below Small (each step is about 29%).
+const TEXT_SCALE: Record<string, number> = { xs: 0.6, small: 1, medium: 1.29, large: 1.66, xl: 2.14 };
 
 /** Dark or light text, whichever reads better on this "#rrggbb" colour. */
 function inkOn(hex: string): string {

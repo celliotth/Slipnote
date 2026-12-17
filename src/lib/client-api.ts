@@ -823,7 +823,7 @@ export interface HubSettingsWire {
   /** Highlight colour for today on the TV ("" = default amber). */
   todayColor: string;
   /** Month grid text size; "xl" shows the Big print list instead. */
-  calendarTextSize: "small" | "medium" | "large" | "xl";
+  calendarTextSize: "xs" | "small" | "medium" | "large" | "xl";
   layout: "auto" | "portrait" | "landscape";
   style: "classic" | "agenda" | "frame";
   photoSeconds: number;
