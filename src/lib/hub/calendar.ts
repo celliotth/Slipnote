@@ -1,6 +1,7 @@
 import { DateTime } from "luxon";
 import { prisma } from "@/lib/db";
 import { formatEventTimeInZone } from "@/lib/calendar/local-day";
+import { dedupeEvents } from "@/lib/calendar/dedupe";
 import { calendarColor } from "./screen-care";
 import type { SchoolMeal } from "./school-menu";
 
@@ -120,6 +121,17 @@ export async function hubCalendarDays(
         take: 3000,
       })
     : [];
+  // The same event on several calendars shows once (earliest-added calendar wins, for its colour).
+  // Lunch menus and the school markers below still read every row.
+  const order = new Map(sources.map((src, i) => [src.id, i]));
+  const shown = new Set(
+    dedupeEvents(
+      rows
+        .filter((r) => !lunchIds.has(r.sourceId))
+        .sort((a, b) => a.startAt.getTime() - b.startAt.getTime() || (order.get(a.sourceId) ?? 0) - (order.get(b.sourceId) ?? 0)),
+      timeZone,
+    ).map((r) => r.id),
+  );
 
   const out: HubDay[] = [];
   for (let i = 0; i < days; i++) {
@@ -128,7 +140,7 @@ export async function hubCalendarDays(
     const onDay = rows.filter((r) => r.startAt < dayEnd.toUTC().toJSDate() && r.endAt > dayStart.toUTC().toJSDate());
     const lunchItems = onDay.filter((r) => lunchIds.has(r.sourceId)).map((r) => r.title.trim()).filter(Boolean);
     const events = onDay
-      .filter((r) => !lunchIds.has(r.sourceId))
+      .filter((r) => shown.has(r.id))
       .map((r) => ({
         id: `${r.id}:${i}`,
         title: r.title,
