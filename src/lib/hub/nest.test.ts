@@ -211,6 +211,35 @@ describe("Nest doorbell", () => {
     expect(db.updates).toEqual([]);
   });
 
+  it("waits for a sign-in in progress before sorting or acknowledging pulled events", async () => {
+    const data = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64");
+    const acked: string[] = [];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      if (url.endsWith(":pull")) {
+        // A ring from the doorbell the new sign-in is about to save: the old row doesn't know this device.
+        const ring = msg({ "sdm.devices.events.DoorbellChime.Chime": { eventSessionId: "s7" } }, undefined, "enterprises/p1/devices/new-bell");
+        return new Response(JSON.stringify({ receivedMessages: [{ ackId: "c1", message: { data: data(ring) } }] }), { status: 200 });
+      }
+      if (url.endsWith(":acknowledge")) acked.push(...(JSON.parse(String(init.body)) as { ackIds: string[] }).ackIds);
+      return new Response("{}", { status: 200 });
+    });
+    db.current = row({ householdId: "h3" });
+    db.updates.length = 0;
+    let finishSignIn!: () => void;
+    const signIn = withNestCleanup("h3", async () => {
+      await new Promise<void>((r) => (finishSignIn = r));
+      db.current = row({ householdId: "h3", deviceName: "enterprises/p1/devices/new-bell", generation: 1 });
+    });
+    const pull = pullNestEvents(row({ householdId: "h3" }));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(acked).toEqual([]); // Still waiting for the sign-in.
+    finishSignIn();
+    await signIn;
+    await pull;
+    expect(acked).toEqual([]);
+    expect(db.updates).toEqual([]);
+  });
+
   it("keeps one alert per visit: a person seen after the ring doesn't flash again", () => {
     const at = new Date();
     const ring = { id: "s1", type: "ring" as const, at };

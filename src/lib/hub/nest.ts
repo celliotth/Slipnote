@@ -128,7 +128,8 @@ export function saveTokens(tokens: Tokens): string {
  * Ending a connection (disconnect, or a new project) and finishing a sign-in run through here, one at
  * a time per household. Google ends the whole grant on a revoke, so a sign-in that got its tokens while
  * an old token was being revoked could lose them, and a reset between a sign-in's read and save would
- * let it save over the reset. SlipNote runs as one server process, so this in-memory queue covers every request.
+ * let it save over the reset. A doorbell pull sorts and acknowledges its messages through here too, so
+ * it never acknowledges an event in the middle of a sign-in that is moving to another doorbell. SlipNote runs as one server process, so this in-memory queue covers every request.
  */
 const cleanups = new Map<string, Promise<void>>();
 
@@ -418,40 +419,45 @@ export function pullNestEvents(row: NestRow): Promise<void> {
       return;
     }
     const received = r.data.receivedMessages ?? [];
-    let newest: DoorEvent | null = null;
-    for (const m of received) {
-      try {
-        const json = JSON.parse(Buffer.from(m.message?.data ?? "", "base64").toString("utf8"));
-        newest = newerDoorEvent(newest, parseNestEvent(json, row.deviceName));
-      } catch {
-        // Not an event we understand.
+    // Sort, save and acknowledge in the same per-household queue as sign-in and disconnect. A sign-in can
+    // move the subscription's events to another doorbell before it saves; running here, this either
+    // finishes first or sees the new generation afterwards and leaves the messages for the next pull.
+    await withNestCleanup(key, async () => {
+      let newest: DoorEvent | null = null;
+      for (const m of received) {
+        try {
+          const json = JSON.parse(Buffer.from(m.message?.data ?? "", "base64").toString("utf8"));
+          newest = newerDoorEvent(newest, parseNestEvent(json, row.deviceName));
+        } catch {
+          // Not an event we understand.
+        }
       }
-    }
-    // Compare with what's saved now (another pull may have saved something meanwhile).
-    const current = await prisma.hubNest.findUnique({ where: { householdId: key } });
-    const data: { lastError?: string; lastEventId?: string; lastEventType?: string; lastEventAt?: Date } = {};
-    if (current && TRANSIENT.some((t) => current.lastError.startsWith(t))) data.lastError = "";
-    if (newest && current) {
-      const saved: DoorEvent | null =
-        current.lastEventId && current.lastEventAt
-          ? { id: current.lastEventId, type: current.lastEventType as DoorEventType, at: current.lastEventAt }
-          : null;
-      const pick = newerDoorEvent(saved, newest);
-      if (pick && (pick.id !== saved?.id || pick.type !== saved?.type)) {
-        Object.assign(data, { lastEventId: pick.id, lastEventType: pick.type, lastEventAt: pick.at });
+      // Compare with what's saved now (another pull may have saved something meanwhile).
+      const current = await prisma.hubNest.findUnique({ where: { householdId: key } });
+      const data: { lastError?: string; lastEventId?: string; lastEventType?: string; lastEventAt?: Date } = {};
+      if (current && TRANSIENT.some((t) => current.lastError.startsWith(t))) data.lastError = "";
+      if (newest && current) {
+        const saved: DoorEvent | null =
+          current.lastEventId && current.lastEventAt
+            ? { id: current.lastEventId, type: current.lastEventType as DoorEventType, at: current.lastEventAt }
+            : null;
+        const pick = newerDoorEvent(saved, newest);
+        if (pick && (pick.id !== saved?.id || pick.type !== saved?.type)) {
+          Object.assign(data, { lastEventId: pick.id, lastEventType: pick.type, lastEventAt: pick.at });
+        }
       }
-    }
-    // If the doorbell was disconnected or signed in again while this pull ran (every connection change
-    // moves the generation), save nothing and leave the messages unacknowledged: both connections read
-    // the same subscription, so Google hands them to the new connection's next pull instead of losing them.
-    if (!current || current.generation !== row.generation) return;
-    if (Object.keys(data).length) {
-      const saved = await prisma.hubNest.updateMany({ where: { householdId: key, generation: row.generation }, data });
-      if (saved.count === 0) return; // Changed between the read and the write: same as above.
-    }
-    if (received.length) {
-      await google(`${PUBSUB}/${row.subscription}:acknowledge`, token, { method: "POST", body: { ackIds: received.map((m) => m.ackId) } });
-    }
+      // If the doorbell was disconnected or signed in again while this pull ran (every connection change
+      // moves the generation), save nothing and leave the messages unacknowledged: both connections read
+      // the same subscription, so Google hands them to the new connection's next pull instead of losing them.
+      if (!current || current.generation !== row.generation) return;
+      if (Object.keys(data).length) {
+        const saved = await prisma.hubNest.updateMany({ where: { householdId: key, generation: row.generation }, data });
+        if (saved.count === 0) return; // Changed between the read and the write: same as above.
+      }
+      if (received.length) {
+        await google(`${PUBSUB}/${row.subscription}:acknowledge`, token, { method: "POST", body: { ackIds: received.map((m) => m.ackId) } });
+      }
+    });
   })()
     .catch(() => undefined)
     .finally(() => {
