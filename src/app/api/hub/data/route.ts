@@ -29,6 +29,18 @@ export async function GET(req: Request) {
     getScreenSettings(householdId, viewer.displayId),
   ]);
   const tz = household.timeZone;
+  // The screen's size, for the settings preview (kept only when it changes).
+  const url = new URL(req.url);
+  const w = Number(url.searchParams.get("w"));
+  const h = Number(url.searchParams.get("h"));
+  if (viewer.displayId && Number.isInteger(w) && Number.isInteger(h) && w >= 200 && h >= 200 && w <= 10000 && h <= 10000) {
+    await prisma.hubDisplay
+      .updateMany({
+        where: { id: viewer.displayId, householdId, OR: [{ screenW: null }, { screenH: null }, { screenW: { not: w } }, { screenH: { not: h } }] },
+        data: { screenW: w, screenH: h },
+      })
+      .catch(() => undefined);
+  }
   const localIso = DateTime.fromJSDate(now, { zone: tz }).toFormat("yyyy-MM-dd'T'HH:mm");
 
   const [calendar, month, weather, todos, chores, photos, shopping] = await Promise.all([

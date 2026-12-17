@@ -743,6 +743,9 @@ model HubDisplay {
   overrides   String    @default("{}")
   /// The main screen: its settings are the household's TV hub settings (it never keeps its own).
   isMain      Boolean   @default(false)
+  /// The screen's size in CSS pixels, as it last reported it (the settings preview draws the main screen at this size).
+  screenW     Int?
+  screenH     Int?
   createdAt   DateTime  @default(now())
 
   @@index([householdId])

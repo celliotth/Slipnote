@@ -31,7 +31,7 @@ export async function GET() {
     prisma.hubDisplay.findMany({
       where: { householdId },
       orderBy: [{ isMain: "desc" }, { createdAt: "asc" }],
-      select: { id: true, name: true, lastSeenAt: true, createdAt: true, overrides: true, isMain: true },
+      select: { id: true, name: true, lastSeenAt: true, createdAt: true, overrides: true, isMain: true, screenW: true, screenH: true },
     }),
   ]);
   const photos = await listHubPhotos(householdId, settings.driveFolderUrl);
