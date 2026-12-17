@@ -357,8 +357,10 @@ export function HubScreen({ token }: { token: string | null }) {
   const screenIsPortrait = usePortrait();
   const photoUrl = useCallback((id: string) => `/api/hub/photo/${encodeURIComponent(id)}${q}`, [q]);
 
-  // Month grid: never cut a day's events off. If any day overflows, show one week less (down to one),
-  // so the weeks left get taller; if even one week can't hold a day, make the text a little smaller.
+  // Month grid: never cut a day's events off. Each week is as tall as its busiest day, and the spare room is
+  // shared out, so a quiet week stays short and a busy one gets the height it needs (equal rows dropped weeks
+  // when only one week was busy). If the weeks still overflow, show one week less (down to one); if even one
+  // week can't hold a day, make the text a little smaller.
   // Starts again from the full count on new data or a turned screen.
   const monthBox = useRef<HTMLDivElement>(null);
   const [fit, setFit] = useState<{ data: HubData; portrait: boolean; epoch: number; weeks: number; shrink: number } | null>(null);
@@ -434,11 +436,14 @@ export function HubScreen({ token }: { token: string | null }) {
       ].filter(Boolean);
   const rowReserve = rowParts.length ? `calc(max(${rowParts.map((x) => `calc(${x})`).join(", ")}) + 2.5vh + 1.6vmin)` : undefined;
   const tileHeight = `calc(${tileWidthVmin(s.cameraSize)}vmin * ${doorbell?.alwaysOn ? 0.75 : 0.5625})`;
+  // Someone seen by the camera, or a tap, in the last 2 minutes: the hourly photo break gives way to the
+  // calendar, so waving at the screen during the break brings the calendar back.
+  const someoneHere = Boolean(token) && s.presenceEnabled && presence.lastMotion > 0 && epoch - presence.lastMotion < 2 * 60_000;
   const content = (() => {
     const wifiCard = (place: keyof typeof WIFI_SPOTS) => (data.wifi && !qrInRow ? <WifiCard wifi={data.wifi} epoch={epoch} place={place} avoid={hasTiles ? tilesSide : undefined} /> : null);
     const quiet = isQuietTime(clock.minuteOfDay, s.quietStart, s.quietEnd);
     const hasPhotos = s.showPhotos && data.photos.length > 0;
-    const photoBreak = hasPhotos && inPhotoBreak(clock.minuteOfHour, s.photoBreakMinutes);
+    const photoBreak = hasPhotos && !someoneHere && inPhotoBreak(clock.minuteOfHour, s.photoBreakMinutes);
     const swapped = sidesSwapped(epoch, s.swapHours);
     // Burn-in care: a small nudge every 3 minutes plus a bigger move every 30, with the layout a touch
     // smaller so the moved edges stay on screen.
@@ -890,7 +895,7 @@ export function HubScreen({ token }: { token: string | null }) {
                   ))}
                 </div>
                 {weeks.map((week, wi) => (
-                  <div key={week[0]!.date} data-week className={`grid min-h-0 flex-1 grid-cols-7 px-[calc(1*var(--u))] ${wi > 0 ? "border-t border-white/10" : ""}`}>
+                  <div key={week[0]!.date} data-week className={`grid min-h-0 flex-[1_1_auto] grid-cols-7 px-[calc(1*var(--u))] ${wi > 0 ? "border-t border-white/10" : ""}`}>
                     {week.map((d, di) => {
                       const showMonth = (wi === 0 && di === 0) || d.dayOfMonth === 1;
                       const f = forecast(d.date);
@@ -934,9 +939,10 @@ export function HubScreen({ token }: { token: string | null }) {
                               </span>
                             ) : null}
                           </div>
-                          <DayExtras d={d} />
+                          {/* Days already gone show only their date, so their events don't take a week's height. */}
+                          {d.isPast ? null : <DayExtras d={d} />}
                           <ul className="space-y-[calc(0.8*var(--u))]">
-                            {d.events.map((ev) => (
+                            {(d.isPast ? [] : d.events).map((ev) => (
                               <li
                                 key={ev.id}
                                 className={`flex min-w-0 text-[length:calc(1.75*var(--u))] leading-[1.25] ${roomy ? "gap-[calc(0.6*var(--u))]" : "border-l-[calc(0.45*var(--ub))] pl-[calc(0.6*var(--ub))]"}`}
@@ -1008,7 +1014,7 @@ export function HubScreen({ token }: { token: string | null }) {
     !quietNow &&
     epoch - presence.lastMotion > s.presenceIdleMinutes * 60_000;
   const tilesHidden =
-    quietNow || idle || (s.showPhotos && data.photos.length > 0 && inPhotoBreak(clock.minuteOfHour, s.photoBreakMinutes));
+    quietNow || idle || (s.showPhotos && data.photos.length > 0 && !someoneHere && inPhotoBreak(clock.minuteOfHour, s.photoBreakMinutes));
   return (
     <>
       {content}

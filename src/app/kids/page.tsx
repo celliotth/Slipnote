@@ -28,6 +28,7 @@ export default function KidsPage() {
   const [rewards, setRewards] = useState<RewardsWire>({ rewards: [], recent: [] });
   const [rewardTitle, setRewardTitle] = useState("");
   const [rewardCost, setRewardCost] = useState("");
+  const [removingChore, setRemovingChore] = useState<string | null>(null);
   const [donePins, setDonePins] = useState<Record<string, string>>({});
   const [pinEditor, setPinEditor] = useState<string | null>(null);
   const [newPin, setNewPin] = useState("");
@@ -78,6 +79,13 @@ export default function KidsPage() {
     const next = days.includes(day) ? days.filter((d) => d !== day) : [...days, day];
     if (next.length === 0) return;
     await clientApi.updateChore(choreId, { days: next });
+    await load();
+  }
+
+  async function removeChore(choreId: string, title: string) {
+    await clientApi.deleteChore(choreId);
+    setRemovingChore(null);
+    ok(`Removed ${title}. Points already earned are kept.`);
     await load();
   }
 
@@ -269,35 +277,59 @@ export default function KidsPage() {
                     {ch.title} <span className="text-[var(--accent)]">+{ch.points}</span>
                     <span className="mt-1.5 block">{dayChips(ch.days, (d) => toggleChoreDay(ch.id, ch.days, d).catch(fail))}</span>
                   </span>
-                  <span className="flex items-center gap-2">
-                    {child.hasPin ? (
-                      <input
-                        className="w-24 rounded-lg border border-stone-700 bg-stone-900 px-2 py-1.5 text-sm"
-                        inputMode="numeric"
-                        pattern="[0-9]*"
-                        maxLength={8}
-                        placeholder="PIN"
-                        aria-label={`${child.name}'s PIN`}
-                        value={donePins[child.id] ?? ""}
-                        onChange={(e) => setDonePins({ ...donePins, [child.id]: e.target.value.replace(/\D/g, "") })}
-                      />
-                    ) : null}
-                    <button
-                      type="button"
-                      className={btn}
-                      onClick={() =>
-                        clientApi
-                          .completeChore(ch.id, child.hasPin ? donePins[child.id] : undefined)
-                          .then(() => {
-                            ok("Chore done");
-                            return load();
-                          })
-                          .catch(fail)
-                      }
-                    >
-                      Done
-                    </button>
-                  </span>
+                  {removingChore === ch.id ? (
+                    <span className="flex items-center gap-2" role="group" aria-label={`Remove ${ch.title}?`}>
+                      <span className="text-sm text-[var(--muted)]">Remove this chore?</span>
+                      <button
+                        type="button"
+                        className={`${btn} text-red-300`}
+                        onClick={() => removeChore(ch.id, ch.title).catch(fail)}
+                      >
+                        Yes, remove
+                      </button>
+                      <button type="button" className={btn} onClick={() => setRemovingChore(null)}>
+                        Cancel
+                      </button>
+                    </span>
+                  ) : (
+                    <span className="flex items-center gap-2">
+                      {child.hasPin ? (
+                        <input
+                          className="w-24 rounded-lg border border-stone-700 bg-stone-900 px-2 py-1.5 text-sm"
+                          inputMode="numeric"
+                          pattern="[0-9]*"
+                          maxLength={8}
+                          placeholder="PIN"
+                          aria-label={`${child.name}'s PIN`}
+                          value={donePins[child.id] ?? ""}
+                          onChange={(e) => setDonePins({ ...donePins, [child.id]: e.target.value.replace(/\D/g, "") })}
+                        />
+                      ) : null}
+                      <button
+                        type="button"
+                        className={btn}
+                        onClick={() =>
+                          clientApi
+                            .completeChore(ch.id, child.hasPin ? donePins[child.id] : undefined)
+                            .then(() => {
+                              ok("Chore done");
+                              return load();
+                            })
+                            .catch(fail)
+                        }
+                      >
+                        Done
+                      </button>
+                      <button
+                        type="button"
+                        className="rounded-md px-1.5 py-1 text-xs text-[var(--muted)] outline-none hover:text-red-300 focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                        aria-label={`Remove ${ch.title}`}
+                        onClick={() => setRemovingChore(ch.id)}
+                      >
+                        Remove
+                      </button>
+                    </span>
+                  )}
                 </li>
               ))}
             </ul>

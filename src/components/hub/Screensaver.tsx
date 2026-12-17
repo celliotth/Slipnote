@@ -115,57 +115,120 @@ export function usePresence(enabled: boolean): {
     let prevMean = 0;
     let streak = 0;
 
-    navigator.mediaDevices
-      // The front camera, where there is a choice (a Surface or other tablet also has a back one).
-      .getUserMedia({ video: { facingMode: { ideal: "user" }, width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 5 } }, audio: false })
-      .then((s) => {
-        if (stopped) {
-          s.getTracks().forEach((t) => t.stop());
-          return;
+    // A camera that stops sending pictures (USB hiccup, power saving, the browser pausing the hidden
+    // video) must never leave the screen asleep: after a few seconds without a new picture the
+    // screen counts as having no camera (so it stays awake) and the camera is opened again.
+    const STALL_MS = 8_000;
+    let lastFrameAt = Date.now();
+    let lastTime = -1;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let camera = "Camera";
+
+    const closeCamera = () => {
+      clearInterval(timer);
+      timer = undefined;
+      stream?.getTracks().forEach((t) => t.stop());
+      stream = null;
+      video.srcObject = null;
+    };
+    const restart = (why: string) => {
+      if (stopped || retry) return;
+      closeCamera();
+      setAvailable(false);
+      if (showCheck) setCheck({ camera: `${camera}: ${why}, opening it again…`, level: 0, wakes: WAKE_SHARE * 100 });
+      retry = setTimeout(() => {
+        retry = undefined;
+        open();
+      }, 5_000);
+    };
+
+    const sample = () => {
+      if (!g) return;
+      const now = Date.now();
+      // The hidden video can be paused by the browser; start it again.
+      if (video.paused) void video.play().catch(() => undefined);
+      if (video.readyState >= 2 && video.currentTime !== lastTime) {
+        lastTime = video.currentTime;
+        lastFrameAt = now;
+      } else {
+        if (now - lastFrameAt > STALL_MS) restart("no new pictures");
+        return;
+      }
+      g.drawImage(video, 0, 0, W, H);
+      const d = g.getImageData(0, 0, W, H).data;
+      const grey = new Float32Array(W * H);
+      let sum = 0;
+      for (let i = 0; i < W * H; i++) {
+        grey[i] = (d[i * 4]! * 3 + d[i * 4 + 1]! * 6 + d[i * 4 + 2]!) / 10;
+        sum += grey[i]!;
+      }
+      // Each frame is compared after taking out its overall brightness, so the room getting
+      // lighter or darker (the screen's own photos changing, a lamp) isn't taken for someone moving.
+      const mean = sum / (W * H);
+      let changed = 0;
+      if (prev) {
+        for (let i = 0; i < W * H; i++) {
+          if (Math.abs(grey[i]! - mean - (prev[i]! - prevMean)) > PIXEL_CHANGE) changed++;
         }
-        stream = s;
-        video.srcObject = s;
-        void video.play().catch(() => undefined);
-        setAvailable(true);
-        const camera = s.getVideoTracks()[0]?.label || "Camera";
-        timer = setInterval(() => {
-          if (!g || video.readyState < 2) return;
-          g.drawImage(video, 0, 0, W, H);
-          const d = g.getImageData(0, 0, W, H).data;
-          const grey = new Float32Array(W * H);
-          let sum = 0;
-          for (let i = 0; i < W * H; i++) {
-            grey[i] = (d[i * 4]! * 3 + d[i * 4 + 1]! * 6 + d[i * 4 + 2]!) / 10;
-            sum += grey[i]!;
+      }
+      prev = grey;
+      prevMean = mean;
+      // Two changed frames in a row, so camera noise or a flicker doesn't count.
+      streak = changed > W * H * WAKE_SHARE ? streak + 1 : 0;
+      if (streak >= 2) seen();
+      if (showCheck) setCheck({ camera, level: Math.round((changed / (W * H)) * 1000) / 10, wakes: WAKE_SHARE * 100 });
+    };
+
+    const open = () => {
+      navigator.mediaDevices
+        // The front camera, where there is a choice (a Surface or other tablet also has a back one).
+        .getUserMedia({ video: { facingMode: { ideal: "user" }, width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 5 } }, audio: false })
+        .then((s) => {
+          if (stopped) {
+            s.getTracks().forEach((t) => t.stop());
+            return;
           }
-          // Each frame is compared after taking out its overall brightness, so the room getting
-          // lighter or darker (the screen's own photos changing, a lamp) isn't taken for someone moving.
-          const mean = sum / (W * H);
-          let changed = 0;
-          if (prev) {
-            for (let i = 0; i < W * H; i++) {
-              if (Math.abs(grey[i]! - mean - (prev[i]! - prevMean)) > PIXEL_CHANGE) changed++;
-            }
-          }
-          prev = grey;
-          prevMean = mean;
-          // Two changed frames in a row, so camera noise or a flicker doesn't count.
-          streak = changed > W * H * WAKE_SHARE ? streak + 1 : 0;
-          if (streak >= 2) seen();
-          if (showCheck) setCheck({ camera, level: Math.round((changed / (W * H)) * 1000) / 10, wakes: WAKE_SHARE * 100 });
-        }, 400);
-      })
-      .catch((e: unknown) => {
-        if (stopped) return;
-        setAvailable(false);
-        if (showCheck) setCheck({ camera: `Camera blocked: ${e instanceof Error ? e.message : String(e)}`, level: 0, wakes: WAKE_SHARE * 100 });
-      });
+          stream = s;
+          video.srcObject = s;
+          void video.play().catch(() => undefined);
+          const track = s.getVideoTracks()[0];
+          camera = track?.label || "Camera";
+          // Unplugged, or taken by another program.
+          track?.addEventListener("ended", () => restart("camera stopped"));
+          prev = null;
+          streak = 0;
+          lastTime = -1;
+          lastFrameAt = Date.now();
+          setAvailable(true);
+          timer = setInterval(sample, 400);
+        })
+        .catch((e: unknown) => {
+          if (stopped) return;
+          setAvailable(false);
+          if (showCheck) setCheck({ camera: `Camera blocked: ${e instanceof Error ? e.message : String(e)}`, level: 0, wakes: WAKE_SHARE * 100 });
+          // A camera that is busy or still starting up: try again in a minute (a refusal just fails again).
+          retry = setTimeout(() => {
+            retry = undefined;
+            open();
+          }, 60_000);
+        });
+    };
+    open();
+    // A webcam plugged in (or found by the computer) after the page opened: try it straight away.
+    const plugged = () => {
+      if (stream || stopped) return;
+      clearTimeout(retry);
+      retry = undefined;
+      open();
+    };
+    navigator.mediaDevices.addEventListener?.("devicechange", plugged);
 
     return () => {
       stopped = true;
       unTouch();
-      clearInterval(timer);
-      stream?.getTracks().forEach((t) => t.stop());
+      navigator.mediaDevices.removeEventListener?.("devicechange", plugged);
+      clearTimeout(retry);
+      closeCamera();
       video.remove();
     };
   }, [enabled]);
