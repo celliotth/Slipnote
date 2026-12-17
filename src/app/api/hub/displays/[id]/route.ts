@@ -38,6 +38,10 @@ export async function PATCH(req: Request, { params }: Params) {
   if (overrides?.cameraId && overrides.cameraId !== "custom" && !camPreset(overrides.cameraId)) {
     return jsonError("Pick a cam from the list", 400);
   }
+  if (overrides && Object.keys(overrides).length) {
+    const main = await prisma.hubDisplay.findFirst({ where: { id, householdId: auth.session.householdId, isMain: true }, select: { id: true } });
+    if (main) return jsonError("This is the main screen: change it with the TV hub settings above.", 400);
+  }
   if (overrides?.doorbellEnabled) {
     const nest = await getNest(auth.session.householdId);
     if (!nest.deviceName) return jsonError("Connect the doorbell first (TV hub, Front door).", 400);

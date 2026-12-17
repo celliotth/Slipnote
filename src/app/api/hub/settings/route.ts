@@ -30,8 +30,8 @@ export async function GET() {
     prisma.household.findUniqueOrThrow({ where: { id: householdId }, select: { weatherLat: true, weatherPlace: true } }),
     prisma.hubDisplay.findMany({
       where: { householdId },
-      orderBy: { createdAt: "asc" },
-      select: { id: true, name: true, lastSeenAt: true, createdAt: true, overrides: true },
+      orderBy: [{ isMain: "desc" }, { createdAt: "asc" }],
+      select: { id: true, name: true, lastSeenAt: true, createdAt: true, overrides: true, isMain: true },
     }),
   ]);
   const photos = await listHubPhotos(householdId, settings.driveFolderUrl);

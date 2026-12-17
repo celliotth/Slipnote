@@ -414,6 +414,8 @@ export const clientApi = {
   claimHubScreen: (code: string, name: string, displayId?: string) =>
     api<{ display: { id: string; name: string } }>("/api/hub/pair/claim", { method: "POST", body: JSON.stringify({ code, name, displayId }) }),
   removeHubDisplay: (id: string) => api<{ ok: boolean }>(`/api/hub/displays/${id}`, { method: "DELETE" }),
+  makeMainHubDisplay: (id: string, matchOthers: boolean) =>
+    api<{ ok: boolean }>(`/api/hub/displays/${id}/main`, { method: "POST", body: JSON.stringify({ matchOthers }) }),
   updateHubDisplay: (id: string, body: { name?: string; overrides?: HubScreenOverrides }) =>
     api<{ display: HubDisplayWire }>(`/api/hub/displays/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   hubPhotos: () =>
@@ -884,6 +886,8 @@ export interface HubDisplayWire {
   createdAt: string;
   /** This screen's own choices on top of the main settings (missing when just made). */
   overrides?: HubScreenOverrides;
+  /** The main screen: the TV hub settings are its settings. */
+  isMain?: boolean;
 }
 
 /** What one screen may set for itself (see src/lib/hub/display-overrides.ts). */

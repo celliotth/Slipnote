@@ -741,6 +741,8 @@ model HubDisplay {
   lastSeenAt  DateTime?
   /// This screen's own choices (JSON), on top of the household's TV hub settings; "{}" = all the same.
   overrides   String    @default("{}")
+  /// The main screen: its settings are the household's TV hub settings (it never keeps its own).
+  isMain      Boolean   @default(false)
   createdAt   DateTime  @default(now())
 
   @@index([householdId])
