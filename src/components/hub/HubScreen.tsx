@@ -855,7 +855,11 @@ export function HubScreen({ token }: { token: string | null }) {
           {/* Darker shade over the photo so the clock and calendar read easily from across the room. */}
           <div className="absolute inset-0 bg-gradient-to-b from-black/60 via-black/30 to-black/55" />
           <div className="absolute inset-0 flex flex-col" style={shiftStyle}>
-            <div className={`flex shrink-0 items-start justify-between px-[calc(4*var(--u))] pb-[calc(3*var(--u))] pt-[calc(3.5*var(--u))] ${flip} ${shadow}`}>
+            <div
+              className={`flex shrink-0 items-start justify-between gap-x-[calc(3*var(--u))] px-[calc(4*var(--u))] pb-[calc(3*var(--u))] pt-[calc(3.5*var(--u))] ${flip} ${shadow}`}
+              // Clock, date and weather a touch (5%) smaller than the base size, so the calendar gets the room.
+              style={{ "--u": "calc(var(--ub) * 0.95)" } as React.CSSProperties}
+            >
               <div className={`shrink-0 ${swapped ? "text-right" : ""}`}>
                 <p className="text-[length:calc(12*var(--u))] font-extralight leading-none tracking-tight tabular-nums">
                   {clock.time}
