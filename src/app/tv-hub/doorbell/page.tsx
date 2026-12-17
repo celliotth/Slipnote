@@ -481,6 +481,7 @@ export default function DoorbellSetupPage() {
                   clientApi
                     .disconnectHubNest()
                     .then((r) => {
+                      changing(); // before setNest: a poll answering in between is then dropped
                       setNest(r.nest);
                       doorbellReset.current++;
                       setDoorbellOn(false);
