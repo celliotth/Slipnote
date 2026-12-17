@@ -436,11 +436,14 @@ export function HubScreen({ token }: { token: string | null }) {
       ].filter(Boolean);
   const rowReserve = rowParts.length ? `calc(max(${rowParts.map((x) => `calc(${x})`).join(", ")}) + 2.5vh + 1.6vmin)` : undefined;
   const tileHeight = `calc(${tileWidthVmin(s.cameraSize)}vmin * ${doorbell?.alwaysOn ? 0.75 : 0.5625})`;
+  // Someone seen by the camera, or a tap, in the last 2 minutes: the hourly photo break gives way to the
+  // calendar, so waving at the screen during the break brings the calendar back.
+  const someoneHere = Boolean(token) && s.presenceEnabled && presence.lastMotion > 0 && epoch - presence.lastMotion < 2 * 60_000;
   const content = (() => {
     const wifiCard = (place: keyof typeof WIFI_SPOTS) => (data.wifi && !qrInRow ? <WifiCard wifi={data.wifi} epoch={epoch} place={place} avoid={hasTiles ? tilesSide : undefined} /> : null);
     const quiet = isQuietTime(clock.minuteOfDay, s.quietStart, s.quietEnd);
     const hasPhotos = s.showPhotos && data.photos.length > 0;
-    const photoBreak = hasPhotos && inPhotoBreak(clock.minuteOfHour, s.photoBreakMinutes);
+    const photoBreak = hasPhotos && !someoneHere && inPhotoBreak(clock.minuteOfHour, s.photoBreakMinutes);
     const swapped = sidesSwapped(epoch, s.swapHours);
     // Burn-in care: a small nudge every 3 minutes plus a bigger move every 30, with the layout a touch
     // smaller so the moved edges stay on screen.
@@ -1011,7 +1014,7 @@ export function HubScreen({ token }: { token: string | null }) {
     !quietNow &&
     epoch - presence.lastMotion > s.presenceIdleMinutes * 60_000;
   const tilesHidden =
-    quietNow || idle || (s.showPhotos && data.photos.length > 0 && inPhotoBreak(clock.minuteOfHour, s.photoBreakMinutes));
+    quietNow || idle || (s.showPhotos && data.photos.length > 0 && !someoneHere && inPhotoBreak(clock.minuteOfHour, s.photoBreakMinutes));
   return (
     <>
       {content}
