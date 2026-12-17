@@ -125,6 +125,40 @@ export function saveTokens(tokens: Tokens): string {
 }
 
 /**
+ * Ending a connection (disconnect, or a new project) runs through here, one at a time per household,
+ * and a sign-in waits for any that is running before it starts (waitForNestCleanup). Google ends the
+ * whole grant on a revoke, so a sign-in that got its tokens while an old token was being revoked
+ * could lose them. SlipNote runs as one server process, so this in-memory queue covers every request.
+ */
+const cleanups = new Map<string, Promise<void>>();
+
+export async function withNestCleanup<T>(householdId: string, work: () => Promise<T>): Promise<T> {
+  const prev = cleanups.get(householdId);
+  const run = (async () => {
+    await prev;
+    return work();
+  })();
+  const marker = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  cleanups.set(householdId, marker);
+  try {
+    return await run;
+  } finally {
+    if (cleanups.get(householdId) === marker) cleanups.delete(householdId);
+  }
+}
+
+/** Wait until no connection is being ended for this household (including ones queued meanwhile). */
+export async function waitForNestCleanup(householdId: string): Promise<void> {
+  for (let p = cleanups.get(householdId); p; p = cleanups.get(householdId)) {
+    await p;
+    if (cleanups.get(householdId) === p) return;
+  }
+}
+
+/**
  * Best effort when disconnecting: delete the events subscription and tell Google to end the sign-in,
  * so nothing keeps queueing or stays allowed. Failures are ignored (the app forgets it either way).
  *

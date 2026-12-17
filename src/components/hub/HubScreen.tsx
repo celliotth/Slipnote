@@ -282,6 +282,7 @@ function looksLikeHubData(d: unknown): d is HubData {
       typeof x.settings === "object" &&
       Array.isArray(x.todos) &&
       Array.isArray(x.shopping) &&
+      x.shopping.every((t) => Boolean(t) && typeof t === "object" && typeof t.id === "string" && typeof t.title === "string") &&
       Array.isArray(x.chores) &&
       Array.isArray(x.photos),
   );

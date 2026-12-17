@@ -83,4 +83,29 @@ describe("listDriveFolderImages (Drive API key)", () => {
     expect((await list(folder, { resourceKey: "0-key" })).files).toHaveLength(2);
     expect(calls[1]).toContain(`${folder}/0-key`);
   });
+
+  it("lets a slow good list replace a quick failure that finished first", async () => {
+    vi.resetModules();
+    vi.stubEnv("SLIPNOTE_GOOGLE_API_KEY", "test-key");
+    let release!: () => void;
+    const slow = new Promise<void>((r) => (release = r));
+    let n = 0;
+    vi.stubGlobal("fetch", async () => {
+      if (n++ === 0) {
+        await slow;
+        return ok(["1photoAAAAAAAAAAAAAAAA"]);
+      }
+      return fail(500);
+    });
+    const { listDriveFolderImages: list } = await import("./drive-folder");
+    const first = list(folder);
+    const second = await list(folder, { force: true });
+    expect(second.files).toEqual([]);
+    release();
+    expect((await first).files).toHaveLength(1);
+    // The good list is the one kept for the next 15 minutes.
+    const next = await list(folder);
+    expect(next.files).toHaveLength(1);
+    expect(next.failed).toBe(false);
+  });
 });

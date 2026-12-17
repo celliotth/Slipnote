@@ -118,6 +118,19 @@ describe("readSchoolCalendar", () => {
     expect(r.events.some((e) => e.title === "Staff Development")).toBe(false);
   });
 
+  it("gives a day one label when another page's swatch is only nearly the same colour", () => {
+    // This page's grey is #999999 and Sep 14 is #9e9e9e; the other page's #a2a2a2 is close to the day
+    // but not to this page's swatch, so only this page's meaning counts.
+    const between: PdfPage = { ...page, fills: page.fills.map((f, i) => (i === 1 ? { ...f, color: "#9e9e9e" } : f)) };
+    const other: PdfPage = {
+      texts: [t("Staff Development", 300, 400)],
+      fills: [{ color: "#a2a2a2", x0: 280, x1: 296, y0: 398, y1: 408 }],
+      lines: [],
+    };
+    const r = readSchoolCalendar([between, other], new Date("2026-12-15"));
+    expect(r.events.filter((e) => e.start === "2026-09-14").map((e) => e.title)).toEqual(["No School"]);
+  });
+
   it("uses a legend on one page for the month grids on another", () => {
     const legendOnly: PdfPage = {
       texts: [t("No School", 300, 400)],

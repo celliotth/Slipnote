@@ -115,26 +115,28 @@ export async function hubCalendarDays(
   // Read the whole window in pages, so a busy month never loses its later days to a row limit.
   const rows: Awaited<ReturnType<typeof prisma.calendarEventCache.findMany>> = [];
   if (sources.length) {
-    // Each page carries on after the last row read (not by count), so a sync running meanwhile
-    // can't make a page repeat or skip rows.
+    // Each page carries on after the last row's id. Ids never change (sync updates rows in place),
+    // so a sync running meanwhile can't make a page repeat a row or skip one, even when it moves an
+    // event's time. A row a sync adds part way through may wait for the next read.
     const PAGE = 2000;
-    let after: { startAt: Date; id: string } | null = null;
+    let after: string | null = null;
     for (;;) {
       const page: typeof rows = await prisma.calendarEventCache.findMany({
         where: {
           sourceId: { in: sources.map((s) => s.id) },
           startAt: { lt: last.toUTC().toJSDate() },
           endAt: { gt: first.toUTC().toJSDate() },
-          ...(after ? { OR: [{ startAt: { gt: after.startAt } }, { startAt: after.startAt, id: { gt: after.id } }] } : {}),
+          ...(after ? { id: { gt: after } } : {}),
         },
-        orderBy: [{ startAt: "asc" }, { id: "asc" }],
+        orderBy: { id: "asc" },
         take: PAGE,
       });
       rows.push(...page);
       const end = page[page.length - 1];
       if (!end || page.length < PAGE || rows.length >= 50_000) break;
-      after = { startAt: end.startAt, id: end.id };
+      after = end.id;
     }
+    rows.sort((a, b) => a.startAt.getTime() - b.startAt.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   }
   // The same event on several calendars shows once (earliest-added calendar wins, for its colour).
   // Lunch menus and the school markers below still read every row.

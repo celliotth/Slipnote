@@ -338,8 +338,9 @@ if [ "${1:-}" = "--if-night" ]; then
   fi
 fi
 # The next wake time: today's if it is still ahead, else tomorrow's.
-T=$(date -d "today $WAKE_AT" +%s)
-[ "$T" -gt "$SNAP" ] || T=$(date -d "tomorrow $WAKE_AT" +%s)
+DAY=$(date -d "@$SNAP" +%F)
+T=$(date -d "$DAY $WAKE_AT" +%s)
+[ "$T" -gt "$SNAP" ] || T=$(date -d "$DAY $WAKE_AT tomorrow" +%s)
 # Started up just before wake time: stay awake rather than sleep for a minute or two.
 if [ "${1:-}" = "--if-night" ] && [ "$T" -le $(( SNAP + 120 )) ]; then exit 0; fi
 logger -t slipnote-tv "sleeping until $WAKE_AT"

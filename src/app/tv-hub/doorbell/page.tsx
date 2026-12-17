@@ -58,15 +58,19 @@ export default function DoorbellSetupPage() {
   const generation = useRef(0);
   const changing = () => ++generation.current;
   // The server turns the TV's doorbell off when the connection is reset; show what it really is now.
-  // Every read or write of the TV setting takes a number; only the newest one's answer is shown.
+  // Reads and writes of the TV setting go one at a time, in the order they were asked for, so a read
+  // always sees the writes before it; and only the newest one's answer is shown.
   const doorbellReq = useRef(0);
-  const applyDoorbellOn = (p: Promise<{ settings: { doorbellEnabled: boolean } }>) => {
+  const doorbellQueue = useRef<Promise<unknown>>(Promise.resolve());
+  const applyDoorbellOn = (op: () => Promise<{ settings: { doorbellEnabled: boolean } }>) => {
     const mine = ++doorbellReq.current;
-    return p.then((r) => {
+    const run = doorbellQueue.current.then(op, op);
+    doorbellQueue.current = run.catch(() => undefined);
+    return run.then((r) => {
       if (mine === doorbellReq.current) setDoorbellOn(r.settings.doorbellEnabled);
     });
   };
-  const refreshDoorbellOn = () => applyDoorbellOn(clientApi.hubSettings()).catch(() => undefined);
+  const refreshDoorbellOn = () => applyDoorbellOn(() => clientApi.hubSettings()).catch(() => undefined);
 
   const load = useCallback(async () => {
     const me = await clientApi.me();
@@ -77,7 +81,7 @@ export default function DoorbellSetupPage() {
     setCloud(r.nest.cloudProjectId);
     setClientId(r.nest.clientId);
     setProjectId(r.nest.projectId);
-    setDoorbellOn((await clientApi.hubSettings()).settings.doorbellEnabled);
+    await applyDoorbellOn(() => clientApi.hubSettings());
   }, []);
 
   useEffect(() => {
@@ -431,7 +435,7 @@ export default function DoorbellSetupPage() {
                   checked={Boolean(doorbellOn)}
                   onChange={(e) => {
                     const v = e.target.checked;
-                    applyDoorbellOn(clientApi.patchHubSettings({ doorbellEnabled: v })).catch((err) => setMsg({ ok: false, text: err instanceof Error ? err.message : "Couldn't save" }));
+                    applyDoorbellOn(() => clientApi.patchHubSettings({ doorbellEnabled: v })).catch((err) => setMsg({ ok: false, text: err instanceof Error ? err.message : "Couldn't save" }));
                   }}
                 />
                 <span>Show the doorbell on the TV</span>

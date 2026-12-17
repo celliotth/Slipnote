@@ -68,11 +68,14 @@ function Get-AcValue([string]$scheme, $s) {
 function Read-Record {
   if (-not (Test-Path $recordFile)) { return $null }
   $raw = Get-Content -Raw $recordFile | ConvertFrom-Json
-  $r = [pscustomobject]@{ firstScheme = $null; plans = @(); cameraEntries = @() }
+  # cameraChecked: whether setup has looked for a camera entry an older setup left without a record.
+  # Records from before it existed were made by a finished setup, so they count as checked.
+  $r = [pscustomobject]@{ firstScheme = $null; plans = @(); cameraEntries = @(); cameraChecked = $true }
   if ($raw.plans) {
     $r.firstScheme = $raw.firstScheme
     $r.plans = @($raw.plans)
     $r.cameraEntries = @($raw.cameraEntries | Where-Object { $_ })
+    if ($null -ne $raw.cameraChecked) { $r.cameraChecked = [bool]$raw.cameraChecked }
   } else {
     $r.firstScheme = $raw.scheme
     $r.plans = @([pscustomobject]@{ scheme = $raw.scheme; power = $raw.power })
@@ -80,10 +83,24 @@ function Read-Record {
   }
   return $r
 }
+# Written to a new file first and then swapped in, so a run stopped part way (or a power cut) leaves
+# the last complete record, never half of one: it holds the only copy of the original settings.
 function Save-Record($r) {
   New-Item -ItemType Directory -Force -Path $recordDir | Out-Null
-  [pscustomobject]@{ version = 2; firstScheme = $r.firstScheme; plans = @($r.plans); cameraEntries = @($r.cameraEntries) } |
-    ConvertTo-Json -Depth 6 | Set-Content -Path $recordFile -Encoding UTF8
+  $json = [pscustomobject]@{
+    version = 2; firstScheme = $r.firstScheme; plans = @($r.plans); cameraEntries = @($r.cameraEntries)
+    cameraChecked = [bool]$r.cameraChecked
+  } | ConvertTo-Json -Depth 6
+  $tmp = "$recordFile.new"
+  [IO.File]::WriteAllText($tmp, $json, (New-Object System.Text.UTF8Encoding($false)))
+  if (Test-Path $recordFile) { [IO.File]::Replace($tmp, $recordFile, $null) } else { [IO.File]::Move($tmp, $recordFile) }
+}
+
+# Whether a power plan is still on this PC (one can be deleted after setup recorded it).
+function Test-Scheme([string]$scheme) {
+  if (-not $scheme) { return $false }
+  & powercfg /query $scheme SUB_VIDEO VIDEOIDLE | Out-Null
+  return $LASTEXITCODE -eq 0
 }
 
 # One setup or undo at a time, so two at once can't both take "before" snapshots.
@@ -114,9 +131,11 @@ if ($Undo) {
   }
 
   if ($record) {
-    # Put back each power setting as it was before setup, on every power plan setup changed.
+    # Put back each power setting as it was before setup, on every power plan setup changed. A plan
+    # deleted since then has nothing to put back, so it is skipped rather than stopping the rest.
     $done = @()
-    foreach ($plan in $record.plans) {
+    $kept = @($record.plans | Where-Object { Test-Scheme $_.scheme })
+    foreach ($plan in $kept) {
       foreach ($s in $powerSettings) {
         $before = $plan.power.($s.Setting)
         if ($null -eq $before) { continue }
@@ -125,7 +144,11 @@ if ($Undo) {
         $done += $s.Name
       }
     }
-    Invoke-Powercfg 'the power plan' @('/setactive', $record.firstScheme) 'The settings are saved and apply from the next restart.' | Out-Null
+    # Switch back to the plan that was in use before setup, or, if it's gone, to one setup restored.
+    $back = if (Test-Scheme $record.firstScheme) { $record.firstScheme } else { $kept | ForEach-Object { $_.scheme } | Select-Object -First 1 }
+    if ($back) {
+      Invoke-Powercfg 'the power plan' @('/setactive', $back) 'The settings are saved and apply from the next restart.' | Out-Null
+    }
     Remove-Item $recordFile
     Say "SlipNote no longer opens by itself, and the PC's power settings are back to how they were. Press Alt+F4 to close SlipNote."
   } else {
@@ -153,9 +176,8 @@ try {
 $active = (& powercfg /getactivescheme) -join ' '
 if ($LASTEXITCODE -ne 0 -or $active -notmatch '([0-9a-fA-F]{8}-[0-9a-fA-F-]{27})') { throw "Couldn't read the PC's power plan. Nothing was changed." }
 $scheme = $Matches[1]
-$firstRun = -not (Test-Path $recordFile)
 $record = Read-Record
-if (-not $record) { $record = [pscustomobject]@{ firstScheme = $scheme; plans = @(); cameraEntries = @() } }
+if (-not $record) { $record = [pscustomobject]@{ firstScheme = $scheme; plans = @(); cameraEntries = @(); cameraChecked = $false } }
 $plan = $record.plans | Where-Object { $_.scheme -eq $scheme } | Select-Object -First 1
 if (-not $plan) {
   $power = [ordered]@{}
@@ -175,11 +197,13 @@ if ($Server -match '^https://') {
   $existing = $numbers | Where-Object { $_.Value -eq $Server } | Select-Object -First 1
   if (-not $existing) {
     $next = 1 + (($numbers | ForEach-Object { [int]$_.Name }) + 0 | Measure-Object -Maximum).Maximum
-    Set-ItemProperty $list -Name "$next" -Value $Server
-    # Every entry setup adds is noted, so undo takes each one out again.
+    # Every entry setup adds is noted first, so undo takes it out even if setup stops right after.
+    # (Undo only removes an entry that still holds SlipNote's address, so a note made just before a
+    # stop is harmless.)
     $record.cameraEntries = @($record.cameraEntries) + [pscustomobject]@{ name = "$next"; value = $Server }
     Save-Record $record
-  } elseif ($firstRun -and -not ($record.cameraEntries | Where-Object { $_.name -eq $existing.Name })) {
+    Set-ItemProperty $list -Name "$next" -Value $Server
+  } elseif (-not $record.cameraChecked -and -not ($record.cameraEntries | Where-Object { $_.name -eq $existing.Name })) {
     # Already there before any record: an older SlipNote setup added it (they kept no record), so
     # undo takes it out too.
     $record.cameraEntries = @($record.cameraEntries) + [pscustomobject]@{ name = $existing.Name; value = $Server }
@@ -187,6 +211,12 @@ if ($Server -match '^https://') {
   }
 } else {
   Say "Wake on motion needs SlipNote on an https address, so this screen won't use the camera. Everything else works."
+}
+# Only the first setup looks for a leftover entry: later ones would mistake one someone added by
+# hand. This is saved once the look is done, so a setup stopped before then looks again next time.
+if (-not $record.cameraChecked) {
+  $record.cameraChecked = $true
+  Save-Record $record
 }
 
 # Keep the screen and PC awake while plugged in, and keep going with the lid shut.

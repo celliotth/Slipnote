@@ -494,7 +494,11 @@ export function readSchoolCalendar(pages: PdfPage[], today = new Date()): School
     // a colour or outline this page already gives a meaning.
     const clashes = (d: LegendEntry) =>
       own.some((o) => norm(o.label) === norm(d.label) || sameColor(o.fill, d.fill) || sameColor(o.outline, d.outline));
-    const legend = [...own, ...docLegend.filter((d) => !clashes(d))];
+    const fromDoc = docLegend.filter((d) => !clashes(d));
+    const legend = [...own, ...fromDoc];
+    // One meaning for a box's fill and one for its outline (they can differ): this page's legend
+    // first, so a near-identical colour from another page's legend never adds a second label.
+    const meaning = (match: (e: LegendEntry) => boolean) => own.find(match) ?? fromDoc.find(match);
     if (!legend.length || !grid.days.length || !grid.colPitch || !grid.rowPitch) return;
     const halfW = grid.colPitch / 2;
     const halfH = grid.rowPitch / 2;
@@ -508,10 +512,10 @@ export function readSchoolCalendar(pages: PdfPage[], today = new Date()): School
       const cell = cellAround(page.lines, day.t, grid.colPitch, grid.rowPitch);
       const outline =
         (cell && outlineOf(page.lines, cell)) || outlineOf(page.lines, { x0: x - halfW, x1: x + halfW, y0: y - halfH, y1: y + halfH });
-      for (const e of legend) {
-        if (sameColor(e.fill, fill) || sameColor(e.outline, outline)) {
-          marked.push({ start: day.date, end: day.date, title: e.label, group: e.label });
-        }
+      const byFill = meaning((e) => sameColor(e.fill, fill));
+      const byOutline = meaning((e) => sameColor(e.outline, outline));
+      for (const e of new Set([byFill, byOutline])) {
+        if (e) marked.push({ start: day.date, end: day.date, title: e.label, group: e.label });
       }
     }
     // Days in a row with the same mark become one event ("No School" Dec 21-23).

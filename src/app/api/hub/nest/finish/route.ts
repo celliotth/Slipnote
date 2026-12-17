@@ -14,6 +14,7 @@ import {
   pickDoorbell,
   saveTokens,
   setUpNestEvents,
+  waitForNestCleanup,
 } from "@/lib/hub/nest";
 import { nestStatus } from "@/lib/hub/nest-status";
 
@@ -38,6 +39,8 @@ export async function POST(req: Request) {
   const code = parsed.success ? codeFromPasted(parsed.data.pasted) : null;
   if (!code) return jsonError("Paste the whole address from the Google page that opened after you clicked Allow (it starts with https://www.google.com/?code=).", 400);
   const householdId = auth.session.householdId;
+  // A disconnect still telling Google goes first: its revoke could otherwise end this sign-in's grant.
+  await waitForNestCleanup(householdId);
   const row = await getNest(householdId);
   // What this sign-in started from; the save below only goes ahead if it is still the same.
   const unchanged = {

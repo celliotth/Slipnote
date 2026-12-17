@@ -45,15 +45,26 @@ export default function KidsPage() {
   const load = useCallback(async () => {
     const mine = ++loadRun;
     const current = () => mine === loadRun;
-    const me = await clientApi.me();
-    if (!current()) return;
+    // A failure of a load that a newer one replaced is ignored, so it can't send a page that
+    // loaded fine to the sign-in page.
+    const settled = async <T,>(p: Promise<T>): Promise<T | null> => {
+      try {
+        return await p;
+      } catch (e) {
+        if (current()) throw e;
+        return null;
+      }
+    };
+    const me = await settled(clientApi.me());
+    if (!me || !current()) return;
     if (me.csrfToken) setCsrfToken(me.csrfToken);
     if (me.user.role === "CHILD") {
       setIsChild(true);
       return;
     }
-    const [data, rewardList] = await Promise.all([clientApi.kidsChildren(), clientApi.rewards()]);
-    if (!current()) return;
+    const both = await settled(Promise.all([clientApi.kidsChildren(), clientApi.rewards()]));
+    if (!both || !current()) return;
+    const [data, rewardList] = both;
     setChildren(data.children);
     setRewards(rewardList);
     setSelectedChild((cur) => cur || data.children[0]?.id || "");

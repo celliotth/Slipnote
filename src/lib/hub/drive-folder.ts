@@ -144,6 +144,8 @@ interface Listing {
   error: string | null;
   /** When Google last really listed these files. A list kept through errors is only trusted this long. */
   listedAt: number;
+  /** Google said the folder is gone or not shared (not a passing problem). */
+  denied?: boolean;
 }
 const cache = new Map<string, Listing>();
 const LIST_CACHE_MS = 15 * 60_000;
@@ -168,8 +170,10 @@ export async function listDriveFolderImages(
     const files = key ? await listWithApiKey(folderId, key, opts.resourceKey) : await listFromEmbedPage(folderId, opts.resourceKey);
     const now = Date.now();
     const value: Listing = { at: now, files, error: files.length ? null : "No photos found in that folder yet.", listedAt: now };
-    // Two refreshes can finish out of order: only the one that started from the current entry writes.
-    if (cache.get(cacheKey) === hit) cache.set(cacheKey, value);
+    // Two refreshes can finish out of order. This list is written if nothing landed since it started,
+    // or if what landed was only a passing failure; a newer list or a "not shared" answer stays.
+    const current = cache.get(cacheKey);
+    if (current === hit || (current && current.listedAt < current.at && !current.denied)) cache.set(cacheKey, value);
     return { files: value.files, error: value.error };
   } catch (e) {
     const error = e instanceof Error ? e.message : "Could not read the Google Drive folder";
@@ -177,7 +181,7 @@ export async function listDriveFolderImages(
     // Google said the folder is gone or no longer shared: stop showing (and serving) its photos.
     // Anything else is a blip: keep the last good list for a while so the slideshow doesn't empty.
     const keep = !(e instanceof DriveAccessError) && hit && now - hit.listedAt < STALE_LIST_MS;
-    const value: Listing = { at: now, files: keep ? hit.files : [], error, listedAt: keep ? hit.listedAt : 0 };
+    const value: Listing = { at: now, files: keep ? hit.files : [], error, listedAt: keep ? hit.listedAt : 0, denied: e instanceof DriveAccessError };
     // A newer list may have landed while this one failed; never write an older one over it.
     if (cache.get(cacheKey) === hit) cache.set(cacheKey, value);
     const current = cache.get(cacheKey)!;

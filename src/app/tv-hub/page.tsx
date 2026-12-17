@@ -28,13 +28,14 @@ function NightTime({ label, value, disabled, onSave }: { label: string; value: s
   const [draft, setDraft] = useState(value);
   const [failed, setFailed] = useState(false);
   const [saved, setSaved] = useState(value);
-  // The time sent and not answered yet: typing after it is kept when its answer comes back.
+  // The newest time sent and not answered yet. Saves go one after another (the page queues them),
+  // so while one is out the box keeps what was typed: an older save's answer can't replace it.
   const [pending, setPending] = useState<string | null>(null);
+  const sent = useRef(0);
   if (saved !== value) {
-    // The setting changed (this save, another one, a reload): follow it, unless a newer time was
-    // typed in the meantime.
+    // The setting changed (a save, another one, a reload): follow it if nothing typed is waiting.
     setSaved(value);
-    if (draft === saved || draft === pending) setDraft(value);
+    if (pending === null && draft === saved) setDraft(value);
     setFailed(false);
   }
   return (
@@ -48,9 +49,13 @@ function NightTime({ label, value, disabled, onSave }: { label: string; value: s
         aria-invalid={failed || undefined}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={() => {
-          if (!draft || draft === value) return;
+          // Compared with the newest time sent, so going back to the saved time while a save is out
+          // is sent too.
+          if (!draft || draft === (pending ?? value)) return;
+          const mine = ++sent.current;
           setPending(draft);
           void onSave(draft).then((ok) => {
+            if (mine !== sent.current) return;
             setFailed(!ok);
             setPending(null);
           });
@@ -176,23 +181,30 @@ export default function TvHubPage() {
 
   // For each calendar setting being changed: the value last saved, and which change is the newest.
   // A failed change goes back to what is really saved, and only if no newer change came after it.
+  // Changes to one setting are sent one after another, so "last saved" follows the server's order.
+  // A reload starts a new list (calList): answers to changes made on the old list leave it alone.
   const calSaved = useRef(new Map<string, unknown>());
   const calLatest = useRef(new Map<string, number>());
+  const calQueue = useRef(new Map<string, Promise<unknown>>());
+  const calList = useRef(0);
   const patchCalendar = <K extends "color" | "hubKind" | "showOnHub">(c: CalendarSourceWire, field: K, value: CalendarSourceWire[K], ok: string) => {
     const key = `${c.id}:${field}`;
+    const list = calList.current;
     if (!calSaved.current.has(key)) calSaved.current.set(key, field === "showOnHub" ? (c.showOnHub ?? true) : c[field]);
     const mine = (calLatest.current.get(key) ?? 0) + 1;
     calLatest.current.set(key, mine);
     setCalendars((cur) => cur.map((x) => (x.id === c.id ? { ...x, [field]: value } : x)));
-    clientApi
-      .patchCalendarSource(c.id, { [field]: value })
+    const send = () => clientApi.patchCalendarSource(c.id, { [field]: value });
+    const run = (calQueue.current.get(key) ?? Promise.resolve()).then(send, send);
+    calQueue.current.set(key, run.catch(() => undefined));
+    run
       .then(() => {
-        calSaved.current.set(key, value);
+        if (list === calList.current) calSaved.current.set(key, value);
         setMsg(ok);
         setPreviewKey((k) => k + 1);
       })
       .catch((err: unknown) => {
-        if (calLatest.current.get(key) === mine) {
+        if (list === calList.current && calLatest.current.get(key) === mine) {
           const back = calSaved.current.get(key);
           setCalendars((cur) => cur.map((x) => (x.id === c.id ? { ...x, [field]: back } : x)));
         }
@@ -201,6 +213,7 @@ export default function TvHubPage() {
   };
   const reloadCalendars = useCallback(async () => {
     const cal = await clientApi.calendarSources().catch(() => ({ sources: [], googleCalendarEnabled: false }));
+    calList.current++;
     calSaved.current.clear();
     setCalendars(cal.sources);
     setGoogleSignIn(Boolean(cal.googleCalendarEnabled));
@@ -234,6 +247,7 @@ export default function TvHubPage() {
       .calendarSources()
       .catch(() => ({ sources: [], googleCalendarEnabled: false }))
       .then((cal) => {
+        calList.current++;
         calSaved.current.clear();
         setCalendars(cal.sources);
         setGoogleSignIn(Boolean(cal.googleCalendarEnabled));

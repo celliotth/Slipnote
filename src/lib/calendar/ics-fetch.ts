@@ -77,7 +77,8 @@ export async function assertSafeIcsUrl(raw: string): Promise<URL> {
     }
   } catch (err) {
     if (err instanceof Error && err.message.includes("private")) throw err;
-    throw new Error("Could not resolve ICS URL host");
+    // The resolver's error stays attached, so a name that doesn't exist and a DNS hiccup are told apart.
+    throw new Error("Could not resolve ICS URL host", { cause: err });
   }
   return url;
 }

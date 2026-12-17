@@ -83,13 +83,13 @@ export async function pdfToPages(data: Uint8Array): Promise<PdfPage[]> {
           const both = paint === OPS.fillStroke || paint === OPS.closeFillStroke || paint === OPS.eoFillStroke || paint === OPS.closeEOFillStroke;
           const isFill = paint === OPS.fill || paint === OPS.eoFill || both;
           const isStroke = paint === OPS.stroke || paint === OPS.closeStroke || both;
-          // The "close" painters draw the last side back to the start as well.
+          // The "close" painters close the current (last) subpath, like "h" then the painter; earlier
+          // open subpaths stay open.
           if (paint === OPS.closeStroke || paint === OPS.closeFillStroke || paint === OPS.closeEOFillStroke) {
-            for (const sp of subpaths) {
-              const a = sp[0];
-              const b = sp[sp.length - 1];
-              if (a && b && sp.length > 1 && (a[0] !== b[0] || a[1] !== b[1])) sp.push(a);
-            }
+            const sp = subpaths[subpaths.length - 1];
+            const a = sp?.[0];
+            const b = sp?.[sp.length - 1];
+            if (sp && a && b && sp.length > 1 && (a[0] !== b[0] || a[1] !== b[1])) sp.push(a);
           }
           for (const sp of subpaths) {
             if (isFill && sp.length >= 3) {

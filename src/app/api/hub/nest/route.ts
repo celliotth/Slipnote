@@ -4,7 +4,7 @@ import { jsonError, jsonOk } from "@/lib/api";
 import { requireAdminApi } from "@/lib/auth/admin";
 import { decryptAtRest, encryptAtRest } from "@/lib/crypto/secrets";
 import { requireApiAuth } from "@/lib/auth/guard";
-import { CLOUD_PROJECT, DEVICE_ACCESS_PROJECT, forgetNestConnection, getNest, pullNestEvents } from "@/lib/hub/nest";
+import { CLOUD_PROJECT, DEVICE_ACCESS_PROJECT, forgetNestConnection, getNest, pullNestEvents, withNestCleanup } from "@/lib/hub/nest";
 import { nestStatus } from "@/lib/hub/nest-status";
 import { turnOffScreenDoorbells } from "@/lib/hub/display-overrides";
 import type { Prisma } from "@prisma/client";
@@ -75,22 +75,29 @@ export async function PATCH(req: Request) {
     secretChanged ||
     (d.projectId !== undefined && d.projectId !== before.projectId) ||
     (d.cloudProjectId !== undefined && d.cloudProjectId !== before.cloudProjectId);
-  const reset = changed && before.tokenCiphertext !== "";
   const householdId = auth.session.householdId;
-  // The local changes land together; Google is told afterwards (best effort) using the old details.
-  const row = await prisma.$transaction(async (tx) => {
-    if (reset) await resetLocalConnection(tx, householdId);
-    return tx.hubNest.update({
-      where: { householdId },
-      data: {
-        ...(d.clientId !== undefined ? { clientId: d.clientId } : {}),
-        ...(secretChanged ? { clientSecretCiphertext: encryptAtRest(d.clientSecret!) } : {}),
-        ...(d.projectId !== undefined ? { projectId: d.projectId } : {}),
-        ...(d.cloudProjectId !== undefined ? { cloudProjectId: d.cloudProjectId } : {}),
-      },
+  const row = await withNestCleanup(householdId, async () => {
+    // The local changes land together; Google is told afterwards (best effort) using the old details.
+    const { row, cleared } = await prisma.$transaction(async (tx) => {
+      // A changed project first moves the generation: that locks the row, so a sign-in can't save
+      // between this read and the writes below, and one already under way can no longer save.
+      const cur = changed ? await tx.hubNest.update({ where: { householdId }, data: { generation: { increment: 1 } } }) : null;
+      const reset = cur !== null && cur.tokenCiphertext !== "";
+      if (reset) await resetLocalConnection(tx, householdId);
+      const row = await tx.hubNest.update({
+        where: { householdId },
+        data: {
+          ...(d.clientId !== undefined ? { clientId: d.clientId } : {}),
+          ...(secretChanged ? { clientSecretCiphertext: encryptAtRest(d.clientSecret!) } : {}),
+          ...(d.projectId !== undefined ? { projectId: d.projectId } : {}),
+          ...(d.cloudProjectId !== undefined ? { cloudProjectId: d.cloudProjectId } : {}),
+        },
+      });
+      return { row, cleared: reset ? cur : null };
     });
+    if (cleared) await forgetNestConnection(cleared);
+    return row;
   });
-  if (reset) await endOldConnection(before);
   return jsonOk({ nest: nestStatus(row) });
 }
 
@@ -108,20 +115,17 @@ export async function DELETE() {
   const auth = await requireAdminApi(true);
   if (auth.error) return auth.error;
   const householdId = auth.session.householdId;
-  const before = await getNest(householdId);
-  const row = await prisma.$transaction(async (tx) => {
-    await resetLocalConnection(tx, householdId);
-    return tx.hubNest.findUniqueOrThrow({ where: { householdId } });
+  await getNest(householdId);
+  const row = await withNestCleanup(householdId, async () => {
+    const { row, cleared } = await prisma.$transaction(async (tx) => {
+      // Read under the row lock that the generation move takes, so the connection ended below is
+      // exactly the one cleared here, even if a sign-in saved a moment ago.
+      const cleared = await tx.hubNest.update({ where: { householdId }, data: { generation: { increment: 1 } } });
+      await resetLocalConnection(tx, householdId);
+      return { row: await tx.hubNest.findUniqueOrThrow({ where: { householdId } }), cleared };
+    });
+    await forgetNestConnection(cleared);
+    return row;
   });
-  await endOldConnection(before);
   return jsonOk({ nest: nestStatus(row) });
-}
-
-/**
- * Tell Google the old connection is over. If a new sign-in was saved meanwhile, it may use the same
- * subscription and the same grant: those are left alone.
- */
-async function endOldConnection(before: Awaited<ReturnType<typeof getNest>>) {
-  const now = await getNest(before.householdId).catch(() => null);
-  await forgetNestConnection(before, now?.tokenCiphertext ? { subscription: now.subscription } : undefined);
 }
