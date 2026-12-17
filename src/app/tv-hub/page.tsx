@@ -193,8 +193,15 @@ export default function TvHubPage() {
   const calQueue = useRef(new Map<string, Promise<unknown>>());
   const calPending = useRef(new Map<string, number>());
   const calList = useRef(0);
-  /** Show a freshly read calendar list. `readFrom` is calRev when its request went out. */
-  const newCalList = (sources: CalendarSourceWire[], readFrom: number) => {
+  // Only the newest calendar-list request is shown: an older one that answers late read the list
+  // before a change the newer one already saw.
+  const calRequest = useRef(0);
+  /** Start reading the calendar list: what newCalList needs to know about this request. */
+  const calRead = () => ({ request: ++calRequest.current, readFrom: calRev.current });
+  /** Show a freshly read calendar list, unless a newer read was started since. */
+  const newCalList = (sources: CalendarSourceWire[], read: { request: number; readFrom: number }) => {
+    if (read.request !== calRequest.current) return false;
+    const { readFrom } = read;
     calList.current++;
     const newer = new Map<string, unknown>();
     for (const key of [...calSaved.current.keys()]) {
@@ -214,6 +221,7 @@ export default function TvHubPage() {
         return row;
       }),
     );
+    return true;
   };
   const patchCalendar = <K extends "color" | "hubKind" | "showOnHub">(c: CalendarSourceWire, field: K, value: CalendarSourceWire[K], ok: string) => {
     const key = `${c.id}:${field}`;
@@ -246,9 +254,9 @@ export default function TvHubPage() {
       });
   };
   const reloadCalendars = useCallback(async () => {
-    const readFrom = calRev.current;
+    const read = calRead();
     const cal = await clientApi.calendarSources().catch(() => ({ sources: [], googleCalendarEnabled: false }));
-    newCalList(cal.sources, readFrom);
+    if (!newCalList(cal.sources, read)) return;
     setGoogleSignIn(Boolean(cal.googleCalendarEnabled));
     setPreviewKey((k) => k + 1);
   }, []);
@@ -282,13 +290,12 @@ export default function TvHubPage() {
     confirmed.current = { drive: d.settings.driveFolderUrl, school: d.settings.schoolMenuUrl, wifi: d.settings.wifiSsid };
     // Photos and calendars load on their own: one failing doesn't stop the rest of the page.
     void loadPhotos();
-    const readFrom = calRev.current;
+    const read = calRead();
     void clientApi
       .calendarSources()
       .catch(() => ({ sources: [], googleCalendarEnabled: false }))
       .then((cal) => {
-        newCalList(cal.sources, readFrom);
-        setGoogleSignIn(Boolean(cal.googleCalendarEnabled));
+        if (newCalList(cal.sources, read)) setGoogleSignIn(Boolean(cal.googleCalendarEnabled));
       });
   }, [loadPhotos]);
 
