@@ -29,6 +29,7 @@ import {
   pullNestEvents,
   saveTokens,
   setUpNestEvents,
+  withNestCleanup,
   type NestRow,
 } from "./nest";
 
@@ -197,5 +198,53 @@ describe("Nest doorbell", () => {
     // The same press reported twice stays one ring; a later person update in the visit doesn't replace it.
     expect(newerDoorEvent(again, { ...again!, at: new Date(at.getTime() + 41_000) })).toBe(again);
     expect(newerDoorEvent(again, { id: "s1", type: "person", at: new Date(at.getTime() + 50_000) })).toBe(again);
+  });
+});
+
+describe("withNestCleanup", () => {
+  function gate() {
+    let open!: () => void;
+    const p = new Promise<void>((r) => (open = r));
+    return { p, open };
+  }
+
+  it("runs a sign-in and a disconnect for one household strictly one after the other", async () => {
+    const log: string[] = [];
+    const exchange = gate();
+    const signIn = withNestCleanup("h1", async () => {
+      log.push("sign-in read");
+      await exchange.p; // Google is being asked
+      log.push("sign-in save");
+    });
+    const disconnect = withNestCleanup("h1", async () => {
+      log.push("disconnect reset");
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(log).toEqual(["sign-in read"]); // the reset can't land between read and save
+    exchange.open();
+    await Promise.all([signIn, disconnect]);
+    expect(log).toEqual(["sign-in read", "sign-in save", "disconnect reset"]);
+  });
+
+  it("makes a sign-in wait for a revoke already running, and keeps going after a failure", async () => {
+    const log: string[] = [];
+    const revoke = gate();
+    const cleanup = withNestCleanup("h1", async () => {
+      await revoke.p;
+      log.push("revoked");
+      throw new Error("Google down");
+    });
+    const signIn = withNestCleanup("h1", async () => {
+      log.push("sign-in");
+      return 7;
+    });
+    const other = await withNestCleanup("h2", async () => "other household runs at once");
+    expect(other).toBe("other household runs at once");
+    expect(log).toEqual([]);
+    revoke.open();
+    await expect(cleanup).rejects.toThrow("Google down");
+    await expect(signIn).resolves.toBe(7);
+    expect(log).toEqual(["revoked", "sign-in"]);
   });
 });
