@@ -8,6 +8,11 @@ export interface HubCamera {
   embedUrl: string;
 }
 
+/** A security camera on the home network, shown as a picture that refreshes every 2 seconds. */
+export interface HubSecurityCam {
+  name: string;
+}
+
 export interface HubDoorbell {
   label: string;
   alwaysOn: boolean;
@@ -33,9 +38,79 @@ const WIDTH = { small: 26, medium: 34, large: 44 } as const;
 /** How wide the corner window is, in vmin. */
 export const tileWidthVmin = (size: TileSize): number => WIDTH[size] ?? WIDTH.medium;
 export type TileSize = keyof typeof WIDTH;
-/** A window's width in the bottom row. Two videos and the QR must fit across a tall screen. */
-export const rowTileWidth = (size: TileSize, both: boolean): string =>
-  `min(${WIDTH[size] ?? WIDTH.medium}vmin, ${both ? 36 : 60}vw)`;
+/** A window's width in the bottom row, given how many windows share it. Three windows and the QR must fit across a tall screen. */
+export const rowTileWidth = (size: TileSize, windows: number): string =>
+  `min(${WIDTH[size] ?? WIDTH.medium}vmin, ${windows >= 3 ? 26 : windows === 2 ? 36 : 60}vw)`;
+
+const SNAPSHOT_MS = 2_000;
+
+/**
+ * The security camera: a fresh still picture every 2 seconds, from SlipNote's server (which signs in to
+ * the camera). The next picture loads before it replaces the last, so the window never flashes; if the
+ * camera stops answering, the last picture stays up with a note.
+ */
+export function SnapshotView({ q, className }: { q: string; className?: string }) {
+  const [src, setSrc] = useState<string | null>(null);
+  const [failing, setFailing] = useState(false);
+  useEffect(() => {
+    let stop = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let last: string | null = null;
+    let fails = 0;
+    const sep = q ? "&" : "?";
+    async function tick() {
+      const started = Date.now();
+      try {
+        const res = await fetch(`/api/hub/security-cam${q}${sep}t=${started}`, { cache: "no-store", credentials: "include" });
+        if (!res.ok) throw new Error(String(res.status));
+        const blob = await res.blob();
+        if (stop) return;
+        const url = URL.createObjectURL(blob);
+        // Swap once the new picture is decoded, then let the old one go.
+        const img = new Image();
+        img.src = url;
+        await img.decode().catch(() => undefined);
+        if (stop) {
+          URL.revokeObjectURL(url);
+          return;
+        }
+        setSrc(url);
+        if (last) URL.revokeObjectURL(last);
+        last = url;
+        fails = 0;
+        setFailing(false);
+      } catch {
+        fails += 1;
+        if (fails >= 3) setFailing(true);
+      }
+      if (stop) return;
+      // Every 2 seconds from the start of the last ask; slower while the camera is away.
+      const wait = fails >= 3 ? 10_000 : Math.max(250, SNAPSHOT_MS - (Date.now() - started));
+      timer = setTimeout(() => void tick(), wait);
+    }
+    void tick();
+    return () => {
+      stop = true;
+      if (timer) clearTimeout(timer);
+      if (last) URL.revokeObjectURL(last);
+    };
+  }, [q]);
+  return (
+    <div className={`relative bg-stone-900 ${className ?? ""}`}>
+      {src ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={src} alt="" className="absolute inset-0 h-full w-full object-cover" />
+      ) : (
+        <div className="absolute inset-0 flex items-center justify-center text-[1.6vmin] text-stone-400">{failing ? "Camera not answering" : "Connecting…"}</div>
+      )}
+      {src && failing ? (
+        <span className="absolute right-[1vmin] top-[1vmin] rounded-full bg-black/60 px-[1vmin] py-[0.3vmin] text-[1.2vmin] text-amber-300">
+          Reconnecting…
+        </span>
+      ) : null}
+    </div>
+  );
+}
 
 async function post(q: string, body: object): Promise<{ ok: boolean; data: Record<string, string> }> {
   const res = await fetch(`/api/hub/doorbell/stream${q}`, {
@@ -326,6 +401,7 @@ const ROW_SPOTS = ["justify-start px-[2.5%]", "justify-center", "justify-end px-
 export function CameraLayer({
   q,
   camera,
+  securityCam = null,
   doorbell,
   size,
   spot,
@@ -336,6 +412,8 @@ export function CameraLayer({
 }: {
   q: string;
   camera: HubCamera | null;
+  /** The security camera's still picture, refreshed every 2 seconds. */
+  securityCam?: HubSecurityCam | null;
   doorbell: HubDoorbell | null;
   size: TileSize;
   /** Left, middle or right (see rowSpot). */
@@ -346,16 +424,17 @@ export function CameraLayer({
   bottom?: string;
   /** More to show in the row, such as the Wi-Fi QR. */
   extra?: ReactNode;
-  /** Room for one window only (the wide panel's slot): the door wins over the cam. */
+  /** Room for one window only (the wide panel's slot): the door wins, then the security camera, then the cam. */
   single?: boolean;
 }) {
   const alert = useDoorAlert(q, doorbell ? doorbell.alerts : null);
   const doorInRow = Boolean(doorbell?.alwaysOn);
   const showDoor = Boolean(doorbell && (alert || (doorInRow && !tilesHidden)));
   // While the door is big after a ring, the cam steps aside so the door has the screen.
-  const showCam = Boolean(camera && !tilesHidden && !alert && !(single && doorInRow));
-  const both = showCam && doorInRow;
-  const width = rowTileWidth(size, both);
+  const showSecurity = Boolean(securityCam && !tilesHidden && !alert && !(single && doorInRow));
+  const showCam = Boolean(camera && !tilesHidden && !alert && !(single && (doorInRow || showSecurity)));
+  const windows = Number(showCam) + Number(showSecurity) + Number(doorInRow);
+  const width = rowTileWidth(size, windows);
   const showExtra = Boolean(extra) && !tilesHidden && !alert;
 
   return (
@@ -363,7 +442,7 @@ export function CameraLayer({
       {alert ? (
         <div data-door-alert className="pointer-events-none fixed inset-0 z-[1100] animate-pulse border-[1.4vmin] border-amber-400" />
       ) : null}
-      {showCam || showDoor || showExtra ? (
+      {showCam || showSecurity || showDoor || showExtra ? (
         // No transform on the row: the door view inside it switches to position:fixed when it grows.
         <div
           data-bottom-row
@@ -381,6 +460,12 @@ export function CameraLayer({
             referrerPolicy="strict-origin-when-cross-origin"
           />
           <LiveLabel name={camera.name} />
+        </div>
+      ) : null}
+      {showSecurity && securityCam ? (
+        <div data-security-cam className={`relative shrink-0 rounded-[1.6vmin] ${WINDOW}`} style={{ width }}>
+          <SnapshotView q={q} className="aspect-video w-full" />
+          <LiveLabel name={securityCam.name} />
         </div>
       ) : null}
       {showDoor && doorbell ? (

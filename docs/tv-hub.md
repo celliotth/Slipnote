@@ -144,11 +144,11 @@ can't be read. Code: `src/lib/calendar/school-pdf.ts` (reading) and `school-pdf-
 
 ## Live cam and front door
 
-Both are under TV hub, **Live cam and front door**. The cam, the front door and the guest Wi-Fi QR
+All are under TV hub, **Live cam and front door**. The cam, the security camera, the front door and the guest Wi-Fi QR
 sit side by side in one row along the bottom, whichever are turned on, and the row moves between
 left, middle and right every 5 minutes so it doesn't burn in. The month grid keeps clear of the row
-(it shows fewer weeks instead of hiding under it). Each screen can turn any of the three on or off
-under **Screens > Customize** (for example all three on the kitchen TV, just the QR on another).
+(it shows fewer weeks instead of hiding under it). Each screen can turn any of them on or off
+under **Screens > Customize** (for example all of them on the kitchen TV, just the QR on another).
 The wide "panel" looks keep a single window in the panel's slot, where the door wins over the cam.
 
 - **Live cam.** Pick a bird feeder, wildlife, zoo, ocean or pet cam from the list, or choose
@@ -157,6 +157,18 @@ The wide "panel" looks keep a single window in the panel's slot, where the door 
   server looks up the cam's current live video (live streams get new IDs when they restart) and
   checks again every few hours. Pick a size (small, medium, large). On a Pi 2 or 3, small is
   smoothest.
+- **Security camera.** Any camera on your home network with a snapshot (still picture) address
+  shows as a picture that refreshes every 2 seconds, next to the cam and the door. Fill in a name
+  (say "Driveway"), the camera's address, and its username and password, then **Save camera** and
+  **Test**. For Hikvision cameras (and brands built on them) paste the same `rtsp://` link you use
+  in VLC, or just the camera's IP address: SlipNote turns it into
+  `http://<camera>/ISAPI/Streaming/channels/<channel>/picture`. Other brands paste their own snapshot
+  link (Dahua/Amcrest `/cgi-bin/snapshot.cgi`, Reolink `/cgi-bin/api.cgi?cmd=Snap&channel=0`, …).
+  The SlipNote server fetches the picture, signing in with Basic or Digest as the camera asks, so the
+  camera's login never reaches a TV; the password is stored encrypted. Screens asking at the same
+  moment share one picture (the camera is asked at most every 1.5 seconds). Browsers can't play the
+  RTSP video stream itself, which is why it's a fast-refreshing picture rather than video. In the
+  one-window panel slot the door wins, then the security camera, then the live cam.
 - **Front door (Google Nest doorbell).** Click **Set up the doorbell** for a 9-step guide. It needs a
   free Google Cloud project, Google's one-time $5 Device Access fee, and about 20 minutes. When it's
   done, choose whether the front door (the "peephole", wired doorbells only) is always on next to

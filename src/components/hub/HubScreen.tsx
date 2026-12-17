@@ -13,7 +13,7 @@ import {
   wifiSpot,
 } from "@/lib/hub/screen-care";
 import { forgetSavedScreen } from "@/lib/hub/saved-screen";
-import { CameraLayer, rowTileWidth, tileWidthVmin, type HubCamera, type HubDoorbell, type TileSize } from "./CameraLayer";
+import { CameraLayer, rowTileWidth, tileWidthVmin, type HubCamera, type HubDoorbell, type HubSecurityCam, type TileSize } from "./CameraLayer";
 import { Slideshow } from "./Slideshow";
 import { Screensaver, usePresence, type ScreensaverEffect, type ScreensaverStyle } from "./Screensaver";
 
@@ -74,6 +74,8 @@ interface HubData {
     screensaverEffect: ScreensaverEffect;
   };
   camera: HubCamera | null;
+  /** Missing from screens still running an older server. */
+  securityCam?: HubSecurityCam | null;
   doorbell: HubDoorbell | null;
   weather: {
     place: string | null;
@@ -425,7 +427,9 @@ export function HubScreen({ token }: { token: string | null }) {
   const tilesSide: "left" | "right" = sidesSwapped(epoch, s.swapHours) ? "left" : "right";
   // The settings preview (no screen token) never opens the doorbell: each view is a Google session.
   const doorbell = token ? data.doorbell : null;
-  const hasTiles = Boolean(data.camera || (doorbell?.alwaysOn ?? false));
+  const securityCam = data.securityCam ?? null;
+  const hasTiles = Boolean(data.camera || securityCam || (doorbell?.alwaysOn ?? false));
+  const windows = Number(Boolean(data.camera)) + Number(Boolean(securityCam)) + Number(doorbell?.alwaysOn ?? false);
   // Wide screens: the week strip runs along the bottom, and the corner window sits just above it, in
   // space the info panel keeps free for it, so it never covers a day.
   const wideNow = !(s.layout === "portrait" || (s.layout === "auto" && screenIsPortrait));
@@ -438,8 +442,8 @@ export function HubScreen({ token }: { token: string | null }) {
   const rowParts = tileDocked
     ? []
     : [
-        data.camera ? `${rowTileWidth(s.cameraSize, Boolean(data.camera && doorbell?.alwaysOn))} * 0.5625` : null,
-        doorbell?.alwaysOn ? `${rowTileWidth(s.cameraSize, Boolean(data.camera))} * 0.75` : null,
+        data.camera || securityCam ? `${rowTileWidth(s.cameraSize, windows)} * 0.5625` : null,
+        doorbell?.alwaysOn ? `${rowTileWidth(s.cameraSize, windows)} * 0.75` : null,
         qrInRow ? "min(13vw, 13vh) + 5vmin" : null,
       ].filter(Boolean);
   const rowReserve = rowParts.length ? `calc(max(${rowParts.map((x) => `calc(${x})`).join(", ")}) + 2.5vh + 1.6vmin)` : undefined;
@@ -1063,6 +1067,7 @@ export function HubScreen({ token }: { token: string | null }) {
       <CameraLayer
         q={q}
         camera={data.camera}
+        securityCam={securityCam}
         doorbell={doorbell}
         size={s.cameraSize}
         spot={tileDocked ? (tilesSide === "left" ? 0 : 2) : rowSpot(epoch)}

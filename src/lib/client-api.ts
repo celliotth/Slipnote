@@ -399,7 +399,9 @@ export const clientApi = {
   hubNestSignInUrl: () => api<{ url: string }>("/api/hub/nest/connect", { method: "POST", body: "{}" }),
   finishHubNest: (pasted: string) => api<{ nest: HubNestWire }>("/api/hub/nest/finish", { method: "POST", body: JSON.stringify({ pasted }) }),
   disconnectHubNest: () => api<{ nest: HubNestWire }>("/api/hub/nest", { method: "DELETE" }),
-  patchHubSettings: (body: Partial<Omit<HubSettingsWire, "wifiPasswordSet">> & { wifiPassword?: string }) =>
+  patchHubSettings: (
+    body: Partial<Omit<HubSettingsWire, "wifiPasswordSet" | "securityCamPasswordSet">> & { wifiPassword?: string; securityCamPassword?: string },
+  ) =>
     api<{
       settings: HubSettingsWire;
       driveCheck: { count: number; error: string | null } | null;
@@ -851,6 +853,12 @@ export interface HubSettingsWire {
   doorbellEnabled: boolean;
   doorbellAlwaysOn: boolean;
   doorbellAlerts: string;
+  securityCamEnabled: boolean;
+  securityCamName: string;
+  securityCamUrl: string;
+  securityCamUser: string;
+  /** Read-only: whether a camera password is saved (the password itself is never sent). */
+  securityCamPasswordSet: boolean;
   presenceEnabled: boolean;
   presenceIdleMinutes: number;
   screensaverStyle: "pile" | "photos" | "scenery";
@@ -918,6 +926,7 @@ export type HubScreenOverrides = Partial<
     | "cameraSize"
     | "doorbellEnabled"
     | "doorbellAlwaysOn"
+    | "securityCamEnabled"
     | "presenceEnabled"
     | "presenceIdleMinutes"
     | "screensaverStyle"

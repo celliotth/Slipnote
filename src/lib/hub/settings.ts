@@ -44,6 +44,13 @@ export const hubSettingsPatch = z
     doorbellEnabled: z.boolean(),
     doorbellAlwaysOn: z.boolean(),
     doorbellAlerts: z.string().regex(/^((ring|person|motion)(,(ring|person|motion)){0,2})?$/),
+    securityCamEnabled: z.boolean(),
+    securityCamName: z.string().trim().min(1).max(40),
+    /** Checked and cleaned in the route (a login written into it is moved to user/password). */
+    securityCamUrl: z.string().trim().max(500),
+    securityCamUser: z.string().max(100),
+    /** Write-only: stored encrypted, never returned. "" clears it. */
+    securityCamPassword: z.string().max(200),
     presenceEnabled: z.boolean(),
     presenceIdleMinutes: z.number().int().min(1).max(240),
     screensaverStyle: z.enum(["pile", "photos", "scenery"]),
