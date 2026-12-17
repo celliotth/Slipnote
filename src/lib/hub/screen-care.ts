@@ -31,6 +31,17 @@ export function isQuietTime(minuteOfDay: number, quietStart: string, quietEnd: s
     : minuteOfDay >= start || minuteOfDay < end;
 }
 
+/**
+ * Minutes since night mode last ended, or null with no night mode. The screen starts the day awake
+ * (the calendar, not the screensaver), as if someone had just walked past when night mode ended.
+ */
+export function minutesSinceQuietEnd(minuteOfDay: number, quietStart: string, quietEnd: string): number | null {
+  const start = parseHm(quietStart);
+  const end = parseHm(quietEnd);
+  if (start === null || end === null || start === end || isQuietTime(minuteOfDay, quietStart, quietEnd)) return null;
+  return (minuteOfDay - end + 1440) % 1440;
+}
+
 /** How far to nudge the whole layout, in pixels. Changes every 3 minutes and stays within ±maxPx. */
 export function pixelShiftOffset(epochMs: number, maxPx = 6): { x: number; y: number } {
   const step = Math.floor(epochMs / (3 * 60_000));
@@ -113,4 +124,17 @@ export function wifiSpot(epochMs: number, spots = 4): number {
 export const ROW_MOVE_MS = 5 * 60_000;
 export function rowSpot(epochMs: number): 0 | 1 | 2 {
   return (((Math.floor(epochMs / ROW_MOVE_MS) % 3) + 3) % 3) as 0 | 1 | 2;
+}
+
+/** How much one small grey webcam pixel must change (0-255, after taking out overall brightness). */
+export const PIXEL_CHANGE = 22;
+/**
+ * In a dark room the whole picture is dim and a person moving changes pixels much less, so the bar
+ * drops with the picture's brightness (down to this), instead of missing someone at 6 in the morning.
+ */
+export const PIXEL_CHANGE_DARK = 9;
+
+/** The webcam change bar for a picture of this average brightness (0-255). */
+export function pixelChangeFor(mean: number): number {
+  return Math.max(PIXEL_CHANGE_DARK, Math.min(PIXEL_CHANGE, Math.round(mean * 0.3)));
 }

@@ -5,6 +5,8 @@ import {
   calendarColor,
   inPhotoBreak,
   isQuietTime,
+  minutesSinceQuietEnd,
+  pixelChangeFor,
   nightClockPosition,
   parseHm,
   pixelShiftOffset,
@@ -97,5 +99,22 @@ describe("rowSpot", () => {
   it("walks left, middle, right every few minutes", () => {
     expect([0, 1, 2, 3].map((n) => rowSpot(n * ROW_MOVE_MS))).toEqual([0, 1, 2, 0]);
     expect(rowSpot(ROW_MOVE_MS - 1)).toBe(0);
+  });
+});
+
+describe("waking up in the morning", () => {
+  it("counts minutes since night mode ended", () => {
+    expect(minutesSinceQuietEnd(parseHm("05:30")!, "00:00", "05:30")).toBe(0);
+    expect(minutesSinceQuietEnd(parseHm("05:44")!, "00:00", "05:30")).toBe(14);
+    expect(minutesSinceQuietEnd(parseHm("23:59")!, "00:00", "05:30")).toBe(1109);
+    expect(minutesSinceQuietEnd(parseHm("03:00")!, "00:00", "05:30")).toBeNull();
+    expect(minutesSinceQuietEnd(parseHm("06:10")!, "23:00", "06:00")).toBe(10);
+    expect(minutesSinceQuietEnd(parseHm("06:10")!, "06:00", "06:00")).toBeNull();
+  });
+
+  it("lowers the webcam's bar in a dark room", () => {
+    expect(pixelChangeFor(200)).toBe(22);
+    expect(pixelChangeFor(50)).toBe(15);
+    expect(pixelChangeFor(10)).toBe(9);
   });
 });
