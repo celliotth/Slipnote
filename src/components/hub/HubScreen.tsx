@@ -272,10 +272,12 @@ export function HubScreen({ token }: { token: string | null }) {
   const [error, setError] = useState<string | null>(null);
   const first = useRef<{ build: string; reloadVersion: number } | null>(null);
   const q = token ? `?display=${encodeURIComponent(token)}` : "";
+  // A real screen says how big it is, so the settings preview can draw the main screen at its own size.
+  const sizeQ = useCallback(() => (token ? `&w=${window.innerWidth}&h=${window.innerHeight}` : ""), [token]);
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch(`/api/hub/data${q}`, { cache: "no-store", credentials: "include" });
+      const res = await fetch(`/api/hub/data${q}${sizeQ()}`, { cache: "no-store", credentials: "include" });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
         // 401/403: this screen was removed or its link is wrong. Stop showing the household's
@@ -311,7 +313,7 @@ export function HubScreen({ token }: { token: string | null }) {
       // Keep showing what we have; the next poll tries again.
       setError((e) => e ?? null);
     }
-  }, [q, token]);
+  }, [q, sizeQ, token]);
 
   // A real screen starts fresh every 15 minutes, so a stuck page or browser can't stay stuck. It only
   // reloads when SlipNote answers (never into an error page), and not while the doorbell is showing
@@ -321,7 +323,7 @@ export function HubScreen({ token }: { token: string | null }) {
     const busy = () => Boolean(document.querySelector("[data-door-alert], [data-hold-reload]"));
     const t = setInterval(() => {
       if (busy()) return;
-      fetch(`/api/hub/data${q}`, { cache: "no-store", credentials: "include" })
+      fetch(`/api/hub/data${q}${sizeQ()}`, { cache: "no-store", credentials: "include" })
         .then((r) => {
           // Look again: the doorbell may have rung while SlipNote answered.
           if (r.ok && !busy()) window.location.reload();
@@ -329,7 +331,7 @@ export function HubScreen({ token }: { token: string | null }) {
         .catch(() => undefined);
     }, RELOAD_MS);
     return () => clearInterval(t);
-  }, [q, token]);
+  }, [q, sizeQ, token]);
 
   useEffect(() => {
     const first = setTimeout(() => void load(), 0);

@@ -888,6 +888,9 @@ export interface HubDisplayWire {
   overrides?: HubScreenOverrides;
   /** The main screen: the TV hub settings are its settings. */
   isMain?: boolean;
+  /** The screen's size in CSS pixels, as it last reported it. */
+  screenW?: number | null;
+  screenH?: number | null;
 }
 
 /** What one screen may set for itself (see src/lib/hub/display-overrides.ts). */

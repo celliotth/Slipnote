@@ -39,7 +39,7 @@ function Toggle({ label, hint, checked, onChange, disabled }: { label: string; h
  * wide-screen layout where a tall preview stays put beside the settings. With `full`, it
  * takes the whole width of its column (a wide TV on a wide screen).
  */
-function HubPreview({ portrait, fill, full }: { portrait: boolean; fill?: boolean; full?: boolean }) {
+function HubPreview({ portrait, fill, full, size: tv }: { portrait: boolean; fill?: boolean; full?: boolean; size?: { w: number; h: number } | null }) {
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   useEffect(() => {
@@ -49,8 +49,9 @@ function HubPreview({ portrait, fill, full }: { portrait: boolean; fill?: boolea
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const tvW = portrait ? 1080 : 1920;
-  const tvH = portrait ? 1920 : 1080;
+  // The main screen's own size when it has reported one; otherwise a usual 1080p TV.
+  const tvW = tv ? tv.w : portrait ? 1080 : 1920;
+  const tvH = tv ? tv.h : portrait ? 1920 : 1080;
   // A tall TV preview is kept narrower so it doesn't take the whole phone screen.
   // A wide preview on a wide screen also stays short enough to fit the window under its title.
   const maxW = full ? ((window.innerHeight - 160) * tvW) / tvH : portrait ? 300 : 640;
@@ -217,7 +218,10 @@ export default function TvHubPage() {
     ? `curl -fsSL ${origin}/pi/slipnote-tv-setup.sh | sudo bash -s -- '${link}'${tvOn && tvOff && timesOk ? ` --tv-on ${tvOn} --tv-off ${tvOff}` : ""}`
     : "";
   const locked = !isAdmin;
-  const portrait = s.layout !== "landscape";
+  // The preview is the main screen: its own size and shape once it has reported them.
+  const mainScreen = data.displays.find((d) => d.isMain) ?? null;
+  const mainSize = mainScreen?.screenW && mainScreen.screenH ? { w: mainScreen.screenW, h: mainScreen.screenH } : null;
+  const portrait = mainSize ? mainSize.h > mainSize.w : s.layout !== "landscape";
 
   return (
     <div className="mx-auto min-h-dvh max-w-md px-5 pb-28 pt-10 md:max-w-2xl md:px-10 md:pt-14 xl:max-w-none xl:pb-14 xl:pt-6">
@@ -258,8 +262,13 @@ export default function TvHubPage() {
             Open full size ↗
           </a>
         </div>
-        <p className="mt-1 text-xs text-[var(--muted)]">What the TV shows right now. It updates when you change something here.</p>
-        <HubPreview key={`${previewKey}-${wide ? "w" : "n"}`} portrait={portrait} fill={wide && portrait} full={wide && !portrait} />
+        <p className="mt-1 text-xs text-[var(--muted)]">
+          {mainScreen
+            ? `${mainScreen.name}, the main screen${mainSize ? ` (${mainSize.w}×${mainSize.h})` : ""}, as it shows right now.`
+            : "What the TV shows right now."}{" "}
+          It updates when you change something here.
+        </p>
+        <HubPreview key={`${previewKey}-${wide ? "w" : "n"}`} portrait={portrait} fill={wide && portrait} full={wide && !portrait} size={mainSize} />
       </section>
       </aside>
 
