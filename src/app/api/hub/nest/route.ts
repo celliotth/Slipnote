@@ -60,23 +60,24 @@ export async function PATCH(req: Request) {
   if (d.cloudProjectId && !CLOUD_PROJECT.test(d.cloudProjectId)) {
     return jsonError("The Google Cloud project ID is lowercase letters, numbers and dashes, like slipnote-home-123456.", 400);
   }
-  const before = await getNest(auth.session.householdId);
-  let savedSecret = "";
-  try {
-    savedSecret = before.clientSecretCiphertext ? decryptAtRest(before.clientSecretCiphertext) : "";
-  } catch {
-    savedSecret = "";
-  }
-  // The page never gets the secret back, so an empty box means "leave it as it is".
-  const secretChanged = d.clientSecret !== undefined && d.clientSecret !== "" && d.clientSecret !== savedSecret;
-  // A different client or Device Access project can't use the old sign-in: start that part again.
-  const changed =
-    (d.clientId !== undefined && d.clientId !== before.clientId) ||
-    secretChanged ||
-    (d.projectId !== undefined && d.projectId !== before.projectId) ||
-    (d.cloudProjectId !== undefined && d.cloudProjectId !== before.cloudProjectId);
   const householdId = auth.session.householdId;
   const row = await withNestCleanup(householdId, async () => {
+    // Read inside the queue: work queued ahead of this (a sign-in, another change) may have changed the row.
+    const before = await getNest(householdId);
+    let savedSecret = "";
+    try {
+      savedSecret = before.clientSecretCiphertext ? decryptAtRest(before.clientSecretCiphertext) : "";
+    } catch {
+      savedSecret = "";
+    }
+    // The page never gets the secret back, so an empty box means "leave it as it is".
+    const secretChanged = d.clientSecret !== undefined && d.clientSecret !== "" && d.clientSecret !== savedSecret;
+    // A different client or Device Access project can't use the old sign-in: start that part again.
+    const changed =
+      (d.clientId !== undefined && d.clientId !== before.clientId) ||
+      secretChanged ||
+      (d.projectId !== undefined && d.projectId !== before.projectId) ||
+      (d.cloudProjectId !== undefined && d.cloudProjectId !== before.cloudProjectId);
     // The local changes land together; Google is told afterwards (best effort) using the old details.
     const { row, cleared } = await prisma.$transaction(async (tx) => {
       // A changed project first moves the generation: that locks the row, so a sign-in can't save

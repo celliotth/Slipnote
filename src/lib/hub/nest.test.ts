@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const db = vi.hoisted(() => ({ updates: [] as Array<Record<string, unknown>>, current: null as Record<string, unknown> | null }));
+const db = vi.hoisted(() => ({
+  updates: [] as Array<Record<string, unknown>>,
+  wheres: [] as Array<Record<string, unknown>>,
+  current: null as Record<string, unknown> | null,
+}));
 vi.mock("@/lib/db", () => ({
   prisma: {
     hubNest: {
@@ -9,8 +13,9 @@ vi.mock("@/lib/db", () => ({
         return data;
       },
       findUnique: async () => db.current,
-      updateMany: async ({ data }: { data: Record<string, unknown> }) => {
+      updateMany: async ({ where, data }: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
         db.updates.push(data);
+        db.wheres.push(where);
         return { count: 1 };
       },
     },
@@ -171,6 +176,8 @@ describe("Nest doorbell", () => {
     await pullNestEvents(row());
     expect(acked).toEqual(["a1", "a2", "a3"]);
     expect(db.updates.at(-1)).toMatchObject({ lastEventId: "new", lastEventType: "ring" });
+    // Saved only to the connection that pulled: a sign-in or disconnect meanwhile moves the generation.
+    expect(db.wheres.at(-1)).toEqual({ householdId: "h1", generation: 0 });
   });
 
   it("keeps one alert per visit: a person seen after the ring doesn't flash again", () => {

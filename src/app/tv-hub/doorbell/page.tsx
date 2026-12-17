@@ -59,15 +59,17 @@ export default function DoorbellSetupPage() {
   const changing = () => ++generation.current;
   // The server turns the TV's doorbell off when the connection is reset; show what it really is now.
   // Reads and writes of the TV setting go one at a time, in the order they were asked for, so a read
-  // always sees the writes before it; and only the newest one's answer is shown.
-  const doorbellReq = useRef(0);
+  // always sees the writes before it. Each answer is shown as it comes (so in that same order, and a
+  // later failed read can't hide a write that worked). A disconnect bumps doorbellReset: answers to
+  // requests that started before it are dropped.
+  const doorbellReset = useRef(0);
   const doorbellQueue = useRef<Promise<unknown>>(Promise.resolve());
   const applyDoorbellOn = (op: () => Promise<{ settings: { doorbellEnabled: boolean } }>) => {
-    const mine = ++doorbellReq.current;
+    const epoch = doorbellReset.current;
     const run = doorbellQueue.current.then(op, op);
     doorbellQueue.current = run.catch(() => undefined);
     return run.then((r) => {
-      if (mine === doorbellReq.current) setDoorbellOn(r.settings.doorbellEnabled);
+      if (epoch === doorbellReset.current) setDoorbellOn(r.settings.doorbellEnabled);
     });
   };
   const refreshDoorbellOn = () => applyDoorbellOn(() => clientApi.hubSettings()).catch(() => undefined);
@@ -472,12 +474,12 @@ export default function DoorbellSetupPage() {
                   setBusy(true);
                   setMsg(null);
                   changing();
-                  doorbellReq.current++; // a settings read still on its way is now out of date
+                  doorbellReset.current++; // a settings read still on its way is now out of date
                   clientApi
                     .disconnectHubNest()
                     .then((r) => {
                       setNest(r.nest);
-                      doorbellReq.current++;
+                      doorbellReset.current++;
                       setDoorbellOn(false);
                       setMsg({ ok: true, text: "The doorbell is disconnected." });
                     })

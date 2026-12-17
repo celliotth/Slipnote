@@ -413,7 +413,7 @@ export function pullNestEvents(row: NestRow): Promise<void> {
     if (r.status !== 200) {
       const message = googleMessage(r.data, PULL_ERROR);
       if (row.lastError !== message) {
-        await prisma.hubNest.updateMany({ where: { householdId: key, subscription: row.subscription }, data: { lastError: message } });
+        await prisma.hubNest.updateMany({ where: { householdId: key, generation: row.generation }, data: { lastError: message } });
       }
       return;
     }
@@ -441,8 +441,10 @@ export function pullNestEvents(row: NestRow): Promise<void> {
         Object.assign(data, { lastEventId: pick.id, lastEventType: pick.type, lastEventAt: pick.at });
       }
     }
-    // Skipped if the doorbell was disconnected (or set up again) while this pull ran.
-    if (Object.keys(data).length) await prisma.hubNest.updateMany({ where: { householdId: key, subscription: row.subscription }, data });
+    // Skipped if the doorbell was disconnected or signed in again while this pull ran (every connection
+    // change moves the generation). The messages are still acknowledged below: they belong to the old
+    // connection, so the new one shouldn't see them.
+    if (Object.keys(data).length) await prisma.hubNest.updateMany({ where: { householdId: key, generation: row.generation }, data });
     if (received.length) {
       await google(`${PUBSUB}/${row.subscription}:acknowledge`, token, { method: "POST", body: { ackIds: received.map((m) => m.ackId) } });
     }

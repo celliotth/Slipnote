@@ -187,6 +187,23 @@ if (-not $plan) {
   Save-Record $record
 }
 
+# Only the first setup with a record looks for a leftover camera entry from an older SlipNote setup
+# (they kept no record, and always added the address, http or https), so undo takes it out too.
+# Later setups don't look: they would mistake one someone added by hand. cameraChecked is saved once
+# the look is done, so a setup stopped before then looks again next time.
+if (-not $record.cameraChecked) {
+  if (Test-Path $list) {
+    $old = @((Get-ItemProperty $list).PSObject.Properties | Where-Object { $_.Name -match '^\d+$' -and $_.Value -eq $Server })
+    foreach ($e in $old) {
+      if (-not ($record.cameraEntries | Where-Object { $_.name -eq $e.Name })) {
+        $record.cameraEntries = @($record.cameraEntries) + [pscustomobject]@{ name = $e.Name; value = $Server }
+      }
+    }
+  }
+  $record.cameraChecked = $true
+  Save-Record $record
+}
+
 # Let SlipNote use the camera (for wake on motion) without asking. Edge only offers the camera to a
 # secure (https) address, so on a plain http address wake on motion can't work and nothing is added.
 if ($Server -match '^https://') {
@@ -203,20 +220,9 @@ if ($Server -match '^https://') {
     $record.cameraEntries = @($record.cameraEntries) + [pscustomobject]@{ name = "$next"; value = $Server }
     Save-Record $record
     Set-ItemProperty $list -Name "$next" -Value $Server
-  } elseif (-not $record.cameraChecked -and -not ($record.cameraEntries | Where-Object { $_.name -eq $existing.Name })) {
-    # Already there before any record: an older SlipNote setup added it (they kept no record), so
-    # undo takes it out too.
-    $record.cameraEntries = @($record.cameraEntries) + [pscustomobject]@{ name = $existing.Name; value = $Server }
-    Save-Record $record
   }
 } else {
   Say "Wake on motion needs SlipNote on an https address, so this screen won't use the camera. Everything else works."
-}
-# Only the first setup looks for a leftover entry: later ones would mistake one someone added by
-# hand. This is saved once the look is done, so a setup stopped before then looks again next time.
-if (-not $record.cameraChecked) {
-  $record.cameraChecked = $true
-  Save-Record $record
 }
 
 # Keep the screen and PC awake while plugged in, and keep going with the lid shut.

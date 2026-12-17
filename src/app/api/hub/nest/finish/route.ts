@@ -50,7 +50,7 @@ export async function POST(req: Request) {
       clientSecretCiphertext: row.clientSecretCiphertext,
       projectId: row.projectId,
       cloudProjectId: row.cloudProjectId,
-      tokenCiphertext: row.tokenCiphertext,
+      // Not the token itself: a routine refresh rewrites it. Every connection change moves the generation.
       generation: row.generation,
     };
     try {
