@@ -381,12 +381,40 @@ export default function TvHubPage() {
                 <div className="flex items-center justify-between gap-3">
                 <span>
                   {d.name}
+                  {d.isMain ? (
+                    <span className="ml-2 rounded-full bg-amber-400/90 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-stone-950">Main</span>
+                  ) : null}
                   <span className="block text-xs text-[var(--muted)]">
                     {ago(d.lastSeenAt)}
-                    {Object.keys(d.overrides ?? {}).length ? " · own settings" : ""}
+                    {d.isMain
+                      ? " · uses the settings on this page"
+                      : Object.keys(d.overrides ?? {}).length
+                        ? " · own settings"
+                        : " · matches the main settings"}
                   </span>
                 </span>
                 <span className="flex items-center gap-3">
+                {!d.isMain ? (
+                  <button
+                    type="button"
+                    className="text-xs text-amber-400"
+                    onClick={() => {
+                      const own = Object.keys(d.overrides ?? {}).length > 0;
+                      if (!window.confirm(`Make ${d.name} the main screen?${own ? " Its own settings become the TV hub settings on this page." : ""}`)) return;
+                      const others = data.displays.some((x) => x.id !== d.id && Object.keys(x.overrides ?? {}).length > 0);
+                      const matchOthers = others && window.confirm("Make every other screen match it too? (Cancel keeps their own settings.)");
+                      clientApi
+                        .makeMainHubDisplay(d.id, matchOthers)
+                        .then(() => {
+                          setMsg(`${d.name} is the main screen.`);
+                          return load();
+                        })
+                        .catch((e) => setMsg(e.message));
+                    }}
+                  >
+                    Make main
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   className="text-xs text-amber-400"
@@ -394,13 +422,15 @@ export default function TvHubPage() {
                 >
                   {reconnecting === d.id ? "Cancel" : "Reconnect"}
                 </button>
-                <button
-                  type="button"
-                  className="text-xs text-amber-400"
-                  onClick={() => setOpenScreen(openScreen === d.id ? null : d.id)}
-                >
-                  {openScreen === d.id ? "Close" : "Customize"}
-                </button>
+                {!d.isMain ? (
+                  <button
+                    type="button"
+                    className="text-xs text-amber-400"
+                    onClick={() => setOpenScreen(openScreen === d.id ? null : d.id)}
+                  >
+                    {openScreen === d.id ? "Close" : "Customize"}
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   className="text-xs text-[var(--muted)]"
@@ -428,7 +458,7 @@ export default function TvHubPage() {
                     />
                   </div>
                 ) : null}
-                {openScreen === d.id ? (
+                {openScreen === d.id && !d.isMain ? (
                   <ScreenSettings
                     display={d}
                     onSaved={(nd) => setData((cur) => (cur ? { ...cur, displays: cur.displays.map((x) => (x.id === nd.id ? nd : x)) } : cur))}
@@ -591,8 +621,9 @@ export default function TvHubPage() {
               className="rounded-lg border border-[var(--line)] bg-[var(--background)] px-2 py-1 text-sm"
               disabled={locked}
               value={s.calendarTextSize}
-              onChange={(e) => save({ calendarTextSize: e.target.value as "small" | "medium" | "large" | "xl" })}
+              onChange={(e) => save({ calendarTextSize: e.target.value as "xs" | "small" | "medium" | "large" | "xl" })}
             >
+              <option value="xs">Extra small</option>
               <option value="small">Small</option>
               <option value="medium">Medium</option>
               <option value="large">Large</option>

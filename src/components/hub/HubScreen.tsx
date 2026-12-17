@@ -66,7 +66,7 @@ interface HubData {
     quietMode: "clock" | "black";
     /** "" = default amber. */
     todayColor?: string;
-    calendarTextSize?: "small" | "medium" | "large" | "xl";
+    calendarTextSize?: "xs" | "small" | "medium" | "large" | "xl";
     cameraSize: TileSize;
     presenceEnabled: boolean;
     presenceIdleMinutes: number;
@@ -161,7 +161,8 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 const SCHOOL_LABEL = { early: "Early release", closed: "No school" } as const;
 const MEAL_ICON = (meal: string) => (/breakfast/i.test(meal) ? "🥞" : "🍎");
 
-const TEXT_SCALE: Record<string, number> = { small: 1, medium: 1.29, large: 1.66, xl: 2.14 };
+// Extra small is two steps below Small (each step is about 29%).
+const TEXT_SCALE: Record<string, number> = { xs: 0.6, small: 1, medium: 1.29, large: 1.66, xl: 2.14 };
 
 /** Dark or light text, whichever reads better on this "#rrggbb" colour. */
 function inkOn(hex: string): string {
@@ -172,7 +173,9 @@ function inkOn(hex: string): string {
 
 /** School day note, school meals and dinner for one day, small for the month grid or big for the list. */
 function DayExtras({ d, big, wide }: { d: HubDay; big?: boolean; wide?: boolean }) {
-  if (!d.school && !d.schoolMeals.length && !d.dinner) return null;
+  // On a closed day the school menu just says "No school today": the badge already says so.
+  const meals = d.school === "closed" ? d.schoolMeals.filter((m) => !/no\s*school/i.test(m.items)) : d.schoolMeals;
+  if (!d.school && !meals.length && !d.dinner) return null;
   // wide: the week strip of a landscape TV, where 1vw is much larger.
   const text = big ? "text-[2.6vw]" : wide ? "text-[0.8vw] leading-[1.25]" : "text-[length:calc(1.55*var(--u,1vw))] leading-[1.25]";
   return (
@@ -186,7 +189,7 @@ function DayExtras({ d, big, wide }: { d: HubDay; big?: boolean; wide?: boolean 
           {SCHOOL_LABEL[d.school]}
         </span>
       ) : null}
-      {d.schoolMeals.map((m) => (
+      {meals.map((m) => (
         <p key={m.meal} className={`${text} text-stone-300 ${big ? "truncate" : "line-clamp-2"}`}>
           {MEAL_ICON(m.meal)} {big ? `${m.meal}: ` : ""}
           {m.items}
@@ -359,8 +362,8 @@ export function HubScreen({ token }: { token: string | null }) {
 
   // Month grid: never cut a day's events off. Each week is as tall as its busiest day, and the spare room is
   // shared out, so a quiet week stays short and a busy one gets the height it needs (equal rows dropped weeks
-  // when only one week was busy). If the weeks still overflow, show one week less (down to one); if even one
-  // week can't hold a day, make the text a little smaller.
+  // when only one week was busy). If the weeks still overflow, the text gets a little smaller (to 85%), then
+  // one week less shows (down to one); if even one week can't hold a day, the text gets smaller again.
   // Starts again from the full count on new data or a turned screen.
   const monthBox = useRef<HTMLDivElement>(null);
   const [fit, setFit] = useState<{ data: HubData; portrait: boolean; epoch: number; weeks: number; shrink: number } | null>(null);
@@ -387,8 +390,11 @@ export function HubScreen({ token }: { token: string | null }) {
     const cut = rows.some((r) => [...r.children].some((day) => (day as HTMLElement).scrollHeight > r.clientHeight + 1));
     if (!cut) return;
     const base = { data, portrait: screenIsPortrait, epoch: fitEpoch };
-    if (rows.length > 1) setFit({ ...base, weeks: rows.length - 1, shrink: 1 });
-    else if (fitShrink > 0.6) setFit({ ...base, weeks: 1, shrink: Math.round(fitShrink * 0.9 * 1000) / 1000 });
+    const step = (x: number) => Math.round(x * 1000) / 1000;
+    // First a little smaller text (down to 85%), so more weeks fit; then one week less; then smaller again.
+    if (fitShrink > 0.86) setFit({ ...base, weeks: rows.length, shrink: step(Math.max(0.85, fitShrink * 0.95)) });
+    else if (rows.length > 1) setFit({ ...base, weeks: rows.length - 1, shrink: fitShrink });
+    else if (fitShrink > 0.6) setFit({ ...base, weeks: 1, shrink: step(fitShrink * 0.9) });
   });
 
   if (!data || !clock) {
@@ -848,15 +854,15 @@ export function HubScreen({ token }: { token: string | null }) {
           <div className="absolute inset-0 bg-gradient-to-b from-black/60 via-black/30 to-black/55" />
           <div className="absolute inset-0 flex flex-col" style={shiftStyle}>
             <div className={`flex shrink-0 items-start justify-between px-[calc(4*var(--u))] pb-[calc(3*var(--u))] pt-[calc(3.5*var(--u))] ${flip} ${shadow}`}>
-              <div className={swapped ? "text-right" : ""}>
+              <div className={`shrink-0 ${swapped ? "text-right" : ""}`}>
                 <p className="text-[length:calc(12*var(--u))] font-extralight leading-none tracking-tight tabular-nums">
                   {clock.time}
                   <span className="ml-[calc(1*var(--u))] text-[length:calc(3.4*var(--u))] font-light text-stone-200">{clock.ampm}</span>
                 </p>
-                <p className="mt-[calc(0.8*var(--u))] text-[length:calc(3.6*var(--u))] font-light">{clock.date}</p>
+                <p className="mt-[calc(0.8*var(--u))] whitespace-nowrap text-[length:calc(3.6*var(--u))] font-light">{clock.date}</p>
               </div>
               {w ? (
-                <div className={swapped ? "text-left" : "text-right"}>
+                <div className={`min-w-0 ${swapped ? "text-left" : "text-right"}`}>
                   <p className="text-[length:calc(10*var(--u))] font-extralight leading-none">
                     <span className="mr-[calc(1.2*var(--u))] align-top text-[length:calc(7*var(--u))]">{w.now.icon}</span>
                     {w.now.tempF}°
@@ -908,21 +914,21 @@ export function HubScreen({ token }: { token: string | null }) {
                           style={d.isToday ? { boxShadow: `inset 0 0 0 calc(0.35 * var(--u)) ${today}`, background: `${today}26` } : undefined}
                         >
                           <div
-                            className="mb-[calc(0.8*var(--u))] flex flex-wrap items-center justify-between gap-[calc(0.4*var(--u))]"
+                            className="mb-[calc(0.8*var(--u))] flex flex-wrap items-start justify-between gap-x-[calc(0.3*var(--u))]"
                             // The date number matches the weather icon beside it, so it grows with it (up to Medium).
                             style={textScale > 1.29 ? ({ "--u": `calc(var(--ub) * ${1.29 * fitShrink})` } as React.CSSProperties) : undefined}
                           >
                             {d.isToday ? (
                               <span
-                                className="inline-flex h-[calc(4.8*var(--u))] min-w-[calc(4.8*var(--u))] items-center justify-center rounded-full px-[calc(0.6*var(--u))] text-[length:calc(3.4*var(--u))] font-semibold leading-none"
+                                className="inline-flex h-[calc(4*var(--u))] min-w-[calc(4*var(--u))] items-center justify-center rounded-full px-[calc(0.5*var(--u))] text-[length:calc(2.8*var(--u))] font-semibold leading-none"
                                 style={{ background: today, color: todayInk }}
                               >
                                 {d.dayOfMonth}
                               </span>
                             ) : (
-                              <span className="whitespace-nowrap text-[length:calc(3.6*var(--u))] font-semibold leading-none">
+                              <span className="whitespace-nowrap text-[length:calc(3*var(--u))] font-semibold leading-none">
                                 {showMonth ? (
-                                  <span className="mr-[calc(0.4*var(--u))] text-[length:calc(1.9*var(--u))] font-medium uppercase tracking-wide text-stone-300">
+                                  <span className="mr-[calc(0.3*var(--u))] text-[length:calc(1.6*var(--u))] font-medium uppercase tracking-wide text-stone-300">
                                     {MONTHS[Number(d.date.slice(5, 7)) - 1]}
                                   </span>
                                 ) : null}
@@ -932,8 +938,8 @@ export function HubScreen({ token }: { token: string | null }) {
                             {f && !d.isPast ? (
                               // The weather (and the date) grow only up to the Medium size, so they still fit the narrow day.
                               <span className="ml-auto shrink-0 text-right leading-none">
-                                <span className="block text-[length:calc(3.6*var(--u))]">{f.icon}</span>
-                                <span className="block whitespace-nowrap text-[length:calc(2.3*var(--u))] text-stone-200">
+                                <span className="block text-[length:calc(2.8*var(--u))]">{f.icon}</span>
+                                <span className="block whitespace-nowrap text-[length:calc(1.8*var(--u))] text-stone-200">
                                   {f.highF}°<span className="text-stone-400">/{f.lowF}°</span>
                                 </span>
                               </span>
@@ -1017,6 +1023,8 @@ export function HubScreen({ token }: { token: string | null }) {
     quietNow || idle || (s.showPhotos && data.photos.length > 0 && !someoneHere && inPhotoBreak(clock.minuteOfHour, s.photoBreakMinutes));
   return (
     <>
+      {/* A screen on the wall has no mouse: never show a pointer, even over the camera tiles or the screensaver. */}
+      {token ? <style>{"html,body,body *{cursor:none!important}"}</style> : null}
       {content}
       {token && s.presenceEnabled ? (
         <Screensaver

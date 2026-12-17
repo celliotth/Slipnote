@@ -120,6 +120,7 @@ export function ScreenSettings({ display, onSaved }: { display: HubDisplayWire; 
           label="Calendar text size"
           k="calendarTextSize"
           choices={[
+            { label: "Extra small", value: "xs" },
             { label: "Small", value: "small" },
             { label: "Medium", value: "medium" },
             { label: "Large", value: "large" },
