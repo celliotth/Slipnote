@@ -22,7 +22,9 @@ export async function applyRecurringResets(householdId?: string): Promise<number
   const byZone = new Map<string, typeof items>();
   for (const item of items) {
     const zone = item.list.household?.timeZone || DEFAULT_TIME_ZONE;
-    byZone.set(zone, [...(byZone.get(zone) ?? []), item]);
+    const group = byZone.get(zone);
+    if (group) group.push(item);
+    else byZone.set(zone, [item]);
   }
   const now = new Date();
   let count = 0;

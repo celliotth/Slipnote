@@ -30,6 +30,7 @@ vi.mock("./ics-fetch", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./ics-fetch")>()),
   assertSafeIcsUrl: async (u: string) => new URL(u),
   fetchIcsBody: async () => FEED,
+  fetchPublicLink: async (u: string) => ({ res: await fetch(u), url: new URL(u) }),
 }));
 
 const NOW = new Date("2026-12-02T15:00:00Z"); // 9am Wednesday in Chicago

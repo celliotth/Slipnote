@@ -1,6 +1,6 @@
 import { jsonError } from "@/lib/api";
 import { hubViewer } from "@/lib/hub/auth";
-import { hubPhotoJpeg } from "@/lib/hub/photos";
+import { DriveUnavailableError, hubPhotoJpeg } from "@/lib/hub/photos";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -16,10 +16,13 @@ export async function GET(req: Request, { params }: Params) {
     return new Response(new Uint8Array(jpeg), {
       headers: {
         "Content-Type": "image/jpeg",
-        "Cache-Control": "private, max-age=604800, immutable",
+        // The browser may keep the picture, but must ask again before reusing it, so a screen that
+        // was removed (or a photo taken out of the folder) stops showing it.
+        "Cache-Control": "private, no-cache",
       },
     });
-  } catch {
+  } catch (e) {
+    if (e instanceof DriveUnavailableError) return jsonError("Google Drive isn't answering right now", 502);
     return jsonError("Could not load that photo", 502);
   }
 }

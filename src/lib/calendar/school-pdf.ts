@@ -129,6 +129,22 @@ export function repairWords(text: string, vocabulary: Set<string>): string {
 const MONTH_WORD = `(?:${MONTH_SHORT.join("|")})[a-z]*\\.?`;
 const ONE_DATE = `(?:\\d{1,2}/\\d{1,2}(?:/\\d{2,4})?|${MONTH_WORD}\\s+\\d{1,2})`;
 const DATE_TOKEN = new RegExp(`^(${ONE_DATE})(?:\\s*[-–]\\s*(${ONE_DATE}|\\d{1,2}))?$`, "i");
+/** A date (or range) and its title drawn as one piece of text: "8/17 First day of school". */
+const DATE_LEAD = new RegExp(`^(${ONE_DATE}(?:\\s*[-–]\\s*(?:${ONE_DATE}|\\d{1,2}))?)\\s+(\\S.*)$`, "i");
+
+/** Split "8/17 First day of school" into a date piece and a title piece, placed where each was drawn. */
+function splitDateLead(t: PdfText): [PdfText, PdfText] | null {
+  const s = t.s.trim();
+  if (DATE_TOKEN.test(s)) return null;
+  const m = s.match(DATE_LEAD);
+  if (!m || !/[A-Za-z]/.test(m[2]!)) return null;
+  const charW = t.w / Math.max(1, s.length);
+  const titleAt = s.length - m[2]!.length;
+  return [
+    { ...t, s: m[1]!, w: charW * m[1]!.length },
+    { ...t, s: m[2]!, x: t.x + charW * titleAt, w: charW * m[2]!.length },
+  ];
+}
 
 function readOne(token: string, fallbackMonth?: number): { m: number; d: number; y?: number } | null {
   const slash = token.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?$/);
@@ -205,6 +221,34 @@ function outlineOf(lines: PdfLine[], box: { x0: number; y0: number; x1: number; 
   }
   for (const [color, s] of sides) if (s.size >= 3) return color;
   return null;
+}
+
+/**
+ * The box framing a piece of text: the nearest vertical lines to its left and right and horizontal
+ * lines above and below, when they are about one cell apart. Null when the text isn't framed.
+ */
+function cellAround(lines: PdfLine[], t: PdfText, colPitch: number, rowPitch: number) {
+  const fits = (size: number, pitch: number) => size >= pitch * 0.7 && size <= pitch * 1.3;
+  let left = -Infinity;
+  let right = Infinity;
+  let bottom = -Infinity;
+  let top = Infinity;
+  const midX = cx(t);
+  const midY = cy(t);
+  for (const l of lines) {
+    if (Math.abs(l.x1 - l.x0) < 0.8) {
+      // A vertical line beside the text, running past its middle.
+      if (Math.min(l.y0, l.y1) > midY || Math.max(l.y0, l.y1) < midY) continue;
+      if (l.x0 <= t.x + 0.5 && l.x0 > left) left = l.x0;
+      if (l.x0 >= t.x + t.w - 0.5 && l.x0 < right) right = l.x0;
+    } else if (Math.abs(l.y1 - l.y0) < 0.8) {
+      if (Math.min(l.x0, l.x1) > midX || Math.max(l.x0, l.x1) < midX) continue;
+      if (l.y0 <= t.y + 0.5 && l.y0 > bottom) bottom = l.y0;
+      if (l.y0 >= t.y + t.h - 0.5 && l.y0 < top) top = l.y0;
+    }
+  }
+  if (!fits(right - left, colPitch) || !fits(top - bottom, rowPitch)) return null;
+  return { x0: left, x1: right, y0: bottom, y1: top };
 }
 
 // ---------------------------------------------------------------- The legend
@@ -352,33 +396,73 @@ export function readSchoolCalendar(pages: PdfPage[], today = new Date()): School
   const vocabulary = new Set<string>();
   for (const p of pages) for (const t of p.texts) for (const w of t.s.match(/[A-Za-z]+/g) ?? []) vocabulary.add(w.toLowerCase());
 
-  for (const page of pages) {
-    const grid = findGridDays(page);
-    // Which year each month falls in, from the month headings; else the school year around today.
-    const monthYear = new Map<number, number>();
-    for (const h of grid.headers) {
+  // Which year each month falls in: the month headings on the page itself first, then any month
+  // heading in the document, then the school year the document names ("2027-28") or its headings
+  // imply ("September 2027"), and only then the school year around today.
+  const grids = pages.map((page) => findGridDays(page));
+  const headingYears = (headers: PdfText[]) => {
+    const out = new Map<number, number>();
+    for (const h of headers) {
       const m = h.s.trim().match(/^(\w+)\s+(\d{4})$/);
-      if (m) monthYear.set(MONTHS.indexOf(m[1]!.toLowerCase()) + 1, Number(m[2]));
+      const month = m ? MONTHS.indexOf(m[1]!.toLowerCase()) + 1 : 0;
+      if (month) out.set(month, Number(m![2]));
     }
-    const schoolYear = (() => {
-      const all = page.texts.map((t) => t.s).join(" ");
-      const sy = all.match(/\b(20\d\d)\s*[-–/]\s*(?:20)?(\d\d)\b/);
-      if (sy) return Number(sy[1]);
-      return today.getUTCMonth() + 1 >= 6 ? today.getUTCFullYear() : today.getUTCFullYear() - 1;
-    })();
-    const yearOf = (month: number) => monthYear.get(month) ?? (month >= 7 ? schoolYear : schoolYear + 1);
+    return out;
+  };
+  const docMonthYear = new Map<number, number>();
+  for (const g of grids) for (const [m, y] of headingYears(g.headers)) if (!docMonthYear.has(m)) docMonthYear.set(m, y);
+  const schoolYear = (() => {
+    const all = pages.flatMap((p) => p.texts.map((t) => t.s)).join(" ");
+    // "2027-28" or "2027-2028": the second year must be the next one ("2026-12-01" is a date).
+    for (const sy of all.matchAll(/\b(20\d\d)\s*[-–/]\s*(?:20)?(\d\d)\b/g)) {
+      if (Number(sy[2]) === (Number(sy[1]) + 1) % 100) return Number(sy[1]);
+    }
+    const fromHeadings = [...docMonthYear].map(([m, y]) => (m >= 7 ? y : y - 1));
+    if (fromHeadings.length) return median(fromHeadings);
+    return today.getUTCMonth() + 1 >= 6 ? today.getUTCFullYear() : today.getUTCFullYear() - 1;
+  })();
+
+  // First the lists and legends of every page, so a legend on one page can mark the grids of another.
+  const pageLegends: LegendEntry[][] = [];
+  pages.forEach((page, pageIndex) => {
+    const grid = grids[pageIndex]!;
+    const monthYear = headingYears(grid.headers);
+    const yearOf = (month: number) => monthYear.get(month) ?? docMonthYear.get(month) ?? (month >= 7 ? schoolYear : schoolYear + 1);
 
     // The list: a date (or range) with words to its right on the same line.
     const inGrid = (t: PdfText) => grid.areas.some((a) => cx(t) >= a.x0 && cx(t) <= a.x1 && cy(t) >= a.y0 && cy(t) <= a.y1);
     const used = new Set<PdfText>([...grid.days.map((d) => d.t), ...grid.headers, ...page.texts.filter(inGrid)]);
-    const dateItems = page.texts.filter((t) => !used.has(t) && DATE_TOKEN.test(t.s.trim()));
+    // A date and its title drawn as one piece of text is read as the two pieces it holds.
+    const pool: PdfText[] = [];
+    const splitFrom = new Map<PdfText, PdfText>();
+    for (const t of page.texts) {
+      const parts = used.has(t) ? null : splitDateLead(t);
+      if (!parts) {
+        pool.push(t);
+        continue;
+      }
+      for (const part of parts) {
+        splitFrom.set(part, t);
+        pool.push(part);
+      }
+    }
+    const take = (t: PdfText) => {
+      used.add(t);
+      const whole = splitFrom.get(t);
+      if (whole) used.add(whole);
+    };
+    const isDate = (t: PdfText) => DATE_TOKEN.test(t.s.trim());
+    const dateItems = pool.filter((t) => !used.has(t) && isDate(t));
     for (const d of dateItems) {
       const range = parseDateToken(d.s, yearOf);
       if (!range) continue;
       const midY = cy(d);
-      const words = page.texts
-        .filter((t) => t !== d && !used.has(t) && t.x > d.x + d.w - 1 && Math.abs(cy(t) - midY) <= Math.max(3, d.h * 0.6) && t.x - (d.x + d.w) < 260)
-        .filter((t) => !DATE_TOKEN.test(t.s.trim()))
+      const sameRow = (t: PdfText) => Math.abs(cy(t) - midY) <= Math.max(3, d.h * 0.6);
+      // The next date on the same line starts the next entry: the title stops before it.
+      const nextDate = Math.min(...dateItems.filter((o) => o !== d && o.x > d.x && sameRow(o)).map((o) => o.x));
+      const words = pool
+        .filter((t) => t !== d && !used.has(t) && t.x > d.x + d.w - 1 && t.x < nextDate && sameRow(t) && t.x - (d.x + d.w) < 260)
+        .filter((t) => !isDate(t))
         .sort((a, b) => a.x - b.x);
       // Stop at a big gap (the next column of the page).
       const line: PdfText[] = [];
@@ -390,39 +474,61 @@ export function readSchoolCalendar(pages: PdfPage[], today = new Date()): School
       }
       const title = repairWords(line.map((t) => t.s.trim()).filter(Boolean).join(" ").replace(/\s+/g, " "), vocabulary);
       if (!title) continue;
-      used.add(d);
-      line.forEach((t) => used.add(t));
+      take(d);
+      line.forEach(take);
       events.push({ ...range, title, group: LIST_GROUP });
     }
 
-    // The legend, then each day box's colour or outline matched to it.
     const legend = findLegend(page, used).map((e) => ({ ...e, label: repairWords(e.label, vocabulary) }));
     legendAll.push(...legend);
-    if (legend.length && grid.days.length && grid.colPitch && grid.rowPitch) {
-      const halfW = grid.colPitch / 2;
-      const halfH = grid.rowPitch / 2;
-      const marked: SchoolEvent[] = [];
-      for (const day of grid.days) {
-        const x = cx(day.t);
-        const y = cy(day.t);
-        const box = { x0: x - halfW, x1: x + halfW, y0: y - halfH, y1: y + halfH };
-        const fill = fillAt(page.fills, x, y, grid.colPitch * grid.rowPitch * 6);
-        const outline = outlineOf(page.lines, box);
-        for (const e of legend) {
-          if (sameColor(e.fill, fill) || sameColor(e.outline, outline)) {
-            marked.push({ start: day.date, end: day.date, title: e.label, group: e.label });
-          }
-        }
-      }
-      // Days in a row with the same mark become one event ("No School" Dec 21-23).
-      marked.sort((a, b) => a.group.localeCompare(b.group) || a.start.localeCompare(b.start));
-      for (const m of marked) {
-        const prev = events[events.length - 1];
-        if (prev && prev.group === m.group && addDays(prev.end, 1) === m.start) prev.end = m.start;
-        else events.push({ ...m });
+    pageLegends.push(legend);
+  });
+
+  // Then each day box's colour or outline, matched to its page's legend and then the document's.
+  const docLegend: LegendEntry[] = [];
+  for (const e of legendAll) if (!docLegend.some((d) => norm(d.label) === norm(e.label))) docLegend.push(e);
+  pages.forEach((page, pageIndex) => {
+    const grid = grids[pageIndex]!;
+    const own = pageLegends[pageIndex]!;
+    // The page's own legend wins: another page's entry is left out if it has the same label or uses
+    // a colour or outline this page already gives a meaning.
+    const clashes = (d: LegendEntry) =>
+      own.some((o) => norm(o.label) === norm(d.label) || sameColor(o.fill, d.fill) || sameColor(o.outline, d.outline));
+    const fromDoc = docLegend.filter((d) => !clashes(d));
+    const legend = [...own, ...fromDoc];
+    // One meaning for a box's fill and one for its outline (they can differ): this page's legend
+    // first, so a near-identical colour from another page's legend never adds a second label.
+    const meaning = (match: (e: LegendEntry) => boolean) => own.find(match) ?? fromDoc.find(match);
+    if (!legend.length || !grid.days.length || !grid.colPitch || !grid.rowPitch) return;
+    const halfW = grid.colPitch / 2;
+    const halfH = grid.rowPitch / 2;
+    const marked: SchoolEvent[] = [];
+    for (const day of grid.days) {
+      const x = cx(day.t);
+      const y = cy(day.t);
+      const fill = fillAt(page.fills, x, y, grid.colPitch * grid.rowPitch * 6);
+      // The cell around the number, from the lines drawn closest around it (numbers often sit in a
+      // corner of their cell), or a cell centred on the number where no lines frame it.
+      const cell = cellAround(page.lines, day.t, grid.colPitch, grid.rowPitch);
+      const outline =
+        (cell && outlineOf(page.lines, cell)) || outlineOf(page.lines, { x0: x - halfW, x1: x + halfW, y0: y - halfH, y1: y + halfH });
+      const byFill = meaning((e) => sameColor(e.fill, fill));
+      const byOutline = meaning((e) => sameColor(e.outline, outline));
+      for (const e of new Set([byFill, byOutline])) {
+        if (e) marked.push({ start: day.date, end: day.date, title: e.label, group: e.label });
       }
     }
-  }
+    // Days in a row with the same mark become one event ("No School" Dec 21-23).
+    marked.sort((a, b) => a.group.localeCompare(b.group) || a.start.localeCompare(b.start));
+    let prev: SchoolEvent | null = null;
+    for (const m of marked) {
+      if (prev && prev.group === m.group && addDays(prev.end, 1) === m.start) prev.end = m.start;
+      else {
+        prev = { ...m };
+        events.push(prev);
+      }
+    }
+  });
 
   // A coloured day that the list already explains ("Fall Break - No School" on a grey day) needs no
   // second "No School" event on the same days.

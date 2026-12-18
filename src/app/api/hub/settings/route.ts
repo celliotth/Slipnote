@@ -10,7 +10,7 @@ import { getHubSettings, hubSettingsPatch } from "@/lib/hub/settings";
 import { listHubPhotos } from "@/lib/hub/photos";
 import { driveFolderId, driveResourceKey, listDriveFolderImages } from "@/lib/hub/drive-folder";
 import { camPreset, parseYouTubeLink } from "@/lib/hub/cams";
-import { getNest } from "@/lib/hub/nest";
+import { getNest, withNestCleanup } from "@/lib/hub/nest";
 import { isBlockedCamAddress, parseSnapshotInput } from "@/lib/hub/security-cam";
 
 /** Settings for the page. The Wi-Fi and camera passwords never leave the server; the page only learns they're set. */
@@ -80,10 +80,6 @@ export async function PATCH(req: Request) {
     const current = await getHubSettings(auth.session.householdId);
     if (!(data.securityCamUrl ?? current.securityCamUrl)) return jsonError("Add the camera's address first.", 400);
   }
-  if (data.doorbellEnabled) {
-    const nest = await getNest(auth.session.householdId);
-    if (!nest.deviceName) return jsonError("Connect the doorbell first (TV hub, Front door).", 400);
-  }
   if (data.driveFolderUrl !== undefined && data.driveFolderUrl.trim()) {
     if (!driveFolderId(data.driveFolderUrl)) return jsonError("That doesn't look like a Google Drive folder link.", 400);
   }
@@ -91,20 +87,28 @@ export async function PATCH(req: Request) {
   const { wifiPassword, securityCamPassword: camPasswordSent, ...rest } = data;
   const securityCamUser = camLogin?.user || rest.securityCamUser;
   const securityCamPassword = camLogin?.password || camPasswordSent;
-  const settings = await prisma.hubSettings.update({
-    where: { householdId: auth.session.householdId },
-    data: {
-      ...rest,
-      ...(data.driveFolderUrl !== undefined ? { driveFolderUrl: data.driveFolderUrl.trim() } : {}),
-      ...(wifiPassword !== undefined ? { wifiSecretCiphertext: wifiPassword ? encryptAtRest(wifiPassword) : "" } : {}),
-      ...(securityCamUser !== undefined ? { securityCamUser: securityCamUser.trim() } : {}),
-      ...(securityCamPassword !== undefined
-        ? { securityCamSecretCiphertext: securityCamPassword ? encryptAtRest(securityCamPassword) : "" }
-        : {}),
-      // Clearing the address turns the tile off.
-      ...(data.securityCamUrl === "" ? { securityCamEnabled: false } : {}),
-    },
-  });
+  const householdId = auth.session.householdId;
+  const save = () =>
+    prisma.hubSettings.update({
+      where: { householdId: auth.session.householdId },
+      data: {
+        ...rest,
+        ...(data.driveFolderUrl !== undefined ? { driveFolderUrl: data.driveFolderUrl.trim() } : {}),
+        ...(wifiPassword !== undefined ? { wifiSecretCiphertext: wifiPassword ? encryptAtRest(wifiPassword) : "" } : {}),
+        ...(securityCamUser !== undefined ? { securityCamUser: securityCamUser.trim() } : {}),
+        ...(securityCamPassword !== undefined
+          ? { securityCamSecretCiphertext: securityCamPassword ? encryptAtRest(securityCamPassword) : "" }
+          : {}),
+        // Clearing the address turns the tile off.
+        ...(data.securityCamUrl === "" ? { securityCamEnabled: false } : {}),
+      },
+    });
+  // Turning the doorbell on checks the connection and saves in the same per-household queue as
+  // disconnect, so a disconnect can't land between the check and the save and leave it on.
+  const settings = data.doorbellEnabled
+    ? await withNestCleanup(householdId, async () => ((await getNest(householdId)).deviceName ? save() : null))
+    : await save();
+  if (!settings) return jsonError("Connect the doorbell first (TV hub, Front door).", 400);
   let driveCheck: { count: number; error: string | null } | null = null;
   const folderId = driveFolderId(settings.driveFolderUrl);
   if (data.driveFolderUrl !== undefined && folderId) {

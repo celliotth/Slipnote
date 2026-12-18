@@ -4,6 +4,11 @@ vi.mock("node:dns/promises", () => ({
   lookup: vi.fn(async (host: string) => [{ address: host === "inside.example" ? "192.168.1.5" : "93.184.216.34", family: 4 }]),
 }));
 
+vi.mock("@/lib/net/guarded-fetch", () => ({
+  guardedFetch: (url: string, init: RequestInit) => fetch(url, init),
+  isBlockedAddressError: () => false,
+}));
+
 const { fetchPublicPdf } = await import("./ics-fetch");
 
 describe("fetchPublicPdf", () => {

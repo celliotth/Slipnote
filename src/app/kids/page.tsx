@@ -16,6 +16,9 @@ type ChildWire = {
 
 type RewardsWire = Awaited<ReturnType<typeof clientApi.rewards>>;
 
+/** Which load of the page is newest (only one Kids page is open at a time). */
+let loadRun = 0;
+
 export default function KidsPage() {
   const [isChild, setIsChild] = useState(false);
   const [children, setChildren] = useState<ChildWire[]>([]);
@@ -37,16 +40,33 @@ export default function KidsPage() {
   const ok = (text: string) => setMsg({ ok: true, text });
   const fail = (e: unknown) => setMsg({ ok: false, text: e instanceof Error ? e.message : String(e) });
 
+  // Each load takes a number: a slow background refresh can't put back older chores or points
+  // after a newer load (say, right after a chore was marked done).
   const load = useCallback(async () => {
-    const me = await clientApi.me();
+    const mine = ++loadRun;
+    const current = () => mine === loadRun;
+    // A failure of a load that a newer one replaced is ignored, so it can't send a page that
+    // loaded fine to the sign-in page.
+    const settled = async <T,>(p: Promise<T>): Promise<T | null> => {
+      try {
+        return await p;
+      } catch (e) {
+        if (current()) throw e;
+        return null;
+      }
+    };
+    const me = await settled(clientApi.me());
+    if (!me || !current()) return;
     if (me.csrfToken) setCsrfToken(me.csrfToken);
     if (me.user.role === "CHILD") {
       setIsChild(true);
       return;
     }
-    const data = await clientApi.kidsChildren();
+    const both = await settled(Promise.all([clientApi.kidsChildren(), clientApi.rewards()]));
+    if (!both || !current()) return;
+    const [data, rewardList] = both;
     setChildren(data.children);
-    setRewards(await clientApi.rewards());
+    setRewards(rewardList);
     setSelectedChild((cur) => cur || data.children[0]?.id || "");
   }, []);
 
@@ -54,6 +74,20 @@ export default function KidsPage() {
     load().catch(() => {
       window.location.href = "/login";
     });
+  }, [load]);
+
+  // "Done today" ends at the household's midnight: check again every few minutes and whenever the
+  // page comes back into view, so a page left open overnight offers today's chores again.
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState === "visible") load().catch(() => undefined);
+    };
+    const timer = window.setInterval(refresh, 5 * 60_000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
   }, [load]);
 
   async function addChild() {

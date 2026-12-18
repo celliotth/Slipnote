@@ -35,8 +35,12 @@ export async function POST(req: Request) {
   if (!viewer) return jsonError("This screen isn't connected", 401);
   const parsed = schema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return jsonError("Bad request", 400);
-  const settings = await getScreenSettings(viewer.householdId, viewer.displayId);
-  if (!settings.doorbellEnabled) return jsonError("The doorbell is turned off in TV hub settings", 409);
+  // Reports and "stop" still work after the doorbell is turned off: a screen may be telling us why a
+  // view failed, or closing a view that was already playing (so Google ends the session now).
+  if (parsed.data.action === "start" || parsed.data.action === "extend") {
+    const settings = await getScreenSettings(viewer.householdId, viewer.displayId);
+    if (!settings.doorbellEnabled) return jsonError("The doorbell is turned off in TV hub settings", 409);
+  }
   if (parsed.data.action === "report") {
     if (!allowReport(viewer.displayId ?? `user:${viewer.householdId}`)) return jsonError("Too many reports", 429);
     const name = viewer.displayId

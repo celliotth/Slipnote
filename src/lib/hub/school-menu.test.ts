@@ -47,6 +47,21 @@ describe("MealViewer menu", () => {
     expect(menu.has("2026-12-16")).toBe(false);
   });
 
+  it("keeps whole food names when a second block repeats some of them", () => {
+    const two = {
+      menuSchedules: [
+        {
+          dateInformation: { dateFull: "2026-12-14T00:00:00" },
+          menuBlocks: [
+            { blockName: "Lunch", cafeteriaLineList: { data: [{ foodItemList: { data: [{ item_Name: "Chicken, Rice" }] } }] } },
+            { blockName: "Lunch", cafeteriaLineList: { data: [{ foodItemList: { data: [{ item_Name: "Rice" }, { item_Name: "chicken, rice" }] } }] } },
+          ],
+        },
+      ],
+    };
+    expect(parseMealViewer(two, ["lunch"]).get("2026-12-14")).toEqual([{ meal: "Lunch", items: "Chicken, Rice, Rice" }]);
+  });
+
   it("can show breakfast too", () => {
     const menu = parseMealViewer(sample, ["breakfast", "lunch"]);
     expect(menu.get("2026-12-14")?.map((m) => m.meal)).toEqual(["Breakfast", "Lunch"]);

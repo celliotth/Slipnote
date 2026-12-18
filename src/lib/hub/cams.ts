@@ -65,11 +65,12 @@ export function parseYouTubeLink(input: string): CamSource | null {
   if (host !== "youtube.com" && host !== "youtube-nocookie.com") return null;
   const v = url.searchParams.get("v");
   if (parts[0] === "watch" && v && VIDEO_ID.test(v)) return { video: v };
-  if (["live", "embed", "shorts", "v"].includes(parts[0]) && parts[1] && VIDEO_ID.test(parts[1])) return { video: parts[1] };
+  // "live_stream" is 11 characters, so it would pass for a video id: read the channel form first.
   if (parts[0] === "embed" && parts[1] === "live_stream") {
     const c = url.searchParams.get("channel");
     return c && CHANNEL_ID.test(c) ? { channel: c } : null;
   }
+  if (["live", "embed", "shorts", "v"].includes(parts[0]) && parts[1] && VIDEO_ID.test(parts[1])) return { video: parts[1] };
   if (parts[0] === "channel" && parts[1] && CHANNEL_ID.test(parts[1])) return { channel: parts[1] };
   if (parts[0]?.startsWith("@")) {
     const h = parts[0].slice(1);

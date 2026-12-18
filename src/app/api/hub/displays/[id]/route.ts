@@ -46,14 +46,21 @@ export async function PATCH(req: Request, { params }: Params) {
     const nest = await getNest(auth.session.householdId);
     if (!nest.deviceName) return jsonError("Connect the doorbell first (TV hub, Front door).", 400);
   }
+  const changingOverrides = Boolean(overrides && Object.keys(overrides).length);
   const { count } = await prisma.hubDisplay.updateMany({
-    where: { id, householdId: auth.session.householdId },
+    // Checked again as it is written: a screen made main meanwhile never gets its own choices.
+    where: { id, householdId: auth.session.householdId, ...(changingOverrides ? { isMain: false } : {}) },
     data: {
       ...(name !== undefined ? { name } : {}),
       ...(overrides !== undefined ? { overrides: JSON.stringify(overrides) } : {}),
     },
   });
-  if (!count) return jsonError("Not found", 404);
+  if (!count) {
+    if (changingOverrides && (await prisma.hubDisplay.count({ where: { id, householdId: auth.session.householdId } }))) {
+      return jsonError("This is the main screen: change it with the TV hub settings above.", 400);
+    }
+    return jsonError("Not found", 404);
+  }
   const display = await prisma.hubDisplay.findFirst({
     where: { id, householdId: auth.session.householdId },
     select: { id: true, name: true, lastSeenAt: true, createdAt: true, overrides: true },

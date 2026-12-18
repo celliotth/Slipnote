@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { DoorbellCheck } from "@/components/hub/DoorbellCheck";
 import { Copyable, Step, guideCard as card } from "@/components/hub/GuideParts";
 import { clientApi, setCsrfToken, type HubNestWire } from "@/lib/client-api";
@@ -54,6 +54,26 @@ export default function DoorbellSetupPage() {
   const [busy, setBusy] = useState(false);
   const [signInUrl, setSignInUrl] = useState("");
   const [doorbellOn, setDoorbellOn] = useState<boolean | null>(null);
+  // Bumped when a change starts and again when its answer arrives: a status read that began before
+  // either (and so may have read the row before the change was saved) is out of date.
+  const generation = useRef(0);
+  const changing = () => ++generation.current;
+  // The server turns the TV's doorbell off when the connection is reset; show what it really is now.
+  // Reads and writes of the TV setting go one at a time, in the order they were asked for, so a read
+  // always sees the writes before it. Each answer is shown as it comes (so in that same order, and a
+  // later failed read can't hide a write that worked). A disconnect bumps doorbellReset: answers to
+  // requests that started before it are dropped.
+  const doorbellReset = useRef(0);
+  const doorbellQueue = useRef<Promise<unknown>>(Promise.resolve());
+  const applyDoorbellOn = (op: () => Promise<{ settings: { doorbellEnabled: boolean } }>) => {
+    const epoch = doorbellReset.current;
+    const run = doorbellQueue.current.then(op, op);
+    doorbellQueue.current = run.catch(() => undefined);
+    return run.then((r) => {
+      if (epoch === doorbellReset.current) setDoorbellOn(r.settings.doorbellEnabled);
+    });
+  };
+  const refreshDoorbellOn = () => applyDoorbellOn(() => clientApi.hubSettings()).catch(() => undefined);
 
   const load = useCallback(async () => {
     const me = await clientApi.me();
@@ -64,7 +84,7 @@ export default function DoorbellSetupPage() {
     setCloud(r.nest.cloudProjectId);
     setClientId(r.nest.clientId);
     setProjectId(r.nest.projectId);
-    setDoorbellOn((await clientApi.hubSettings()).settings.doorbellEnabled);
+    await applyDoorbellOn(() => clientApi.hubSettings());
   }, []);
 
   useEffect(() => {
@@ -82,27 +102,37 @@ export default function DoorbellSetupPage() {
   const waitingForEvent = Boolean(nest?.eventsReady && !nest.lastEventAt);
   useEffect(() => {
     if (!waitingForEvent) return;
+    let live = true;
     const t = setInterval(() => {
+      const gen = generation.current;
       clientApi
         .hubNest()
-        .then((r) => setNest(r.nest))
+        .then((r) => {
+          if (live && gen === generation.current) setNest(r.nest);
+        })
         .catch(() => undefined);
     }, 5_000);
-    return () => clearInterval(t);
+    return () => {
+      live = false;
+      clearInterval(t);
+    };
   }, [waitingForEvent]);
 
   async function saveDetails(body: Parameters<typeof clientApi.patchHubNest>[0]) {
     setMsg(null);
     setBusy(true);
+    changing();
     try {
       const r = await clientApi.patchHubNest(body);
       setNest(r.nest);
+      void refreshDoorbellOn();
       setMsg({ ok: true, text: "Saved." });
       return true;
     } catch (e) {
       setMsg({ ok: false, text: e instanceof Error ? e.message : "Couldn't save" });
       return false;
     } finally {
+      changing();
       setBusy(false);
     }
   }
@@ -129,18 +159,43 @@ export default function DoorbellSetupPage() {
   async function finish() {
     setMsg(null);
     setBusy(true);
+    changing();
     try {
       const r = await clientApi.finishHubNest(pasted);
       setNest(r.nest);
+      void refreshDoorbellOn();
       setPasted("");
       setMsg(r.nest.hasDoorbell ? { ok: true, text: `Found ${r.nest.deviceLabel}!` } : { ok: false, text: r.nest.lastError || "No doorbell found." });
     } catch (e) {
       setMsg({ ok: false, text: e instanceof Error ? e.message : "Couldn't finish the sign-in" });
     } finally {
+      changing();
       setBusy(false);
     }
   }
 
+  if ((isAdmin === null || !nest) && msg && !msg.ok) {
+    return (
+      <div className="mx-auto max-w-md px-5 pt-10">
+        <p className="text-rose-400">{msg.text}</p>
+        <div className="mt-3 flex gap-3 text-sm">
+          <button
+            type="button"
+            className="rounded-lg border border-[var(--line)] px-3 py-1.5"
+            onClick={() => {
+              setMsg(null);
+              load().catch((e) => setMsg({ ok: false, text: e instanceof Error ? e.message : "Couldn't load the doorbell settings." }));
+            }}
+          >
+            Try again
+          </button>
+          <Link href="/tv-hub" className="rounded-lg border border-[var(--line)] px-3 py-1.5">
+            Back to TV hub
+          </Link>
+        </div>
+      </div>
+    );
+  }
   if (isAdmin === null || !nest) return <div className="mx-auto max-w-md px-5 pt-10 text-[var(--muted)]">Loading…</div>;
 
   const p = encodeURIComponent(nest.cloudProjectId);
@@ -385,10 +440,7 @@ export default function DoorbellSetupPage() {
                   checked={Boolean(doorbellOn)}
                   onChange={(e) => {
                     const v = e.target.checked;
-                    clientApi
-                      .patchHubSettings({ doorbellEnabled: v })
-                      .then((r) => setDoorbellOn(r.settings.doorbellEnabled))
-                      .catch((err) => setMsg({ ok: false, text: err instanceof Error ? err.message : "Couldn't save" }));
+                    applyDoorbellOn(() => clientApi.patchHubSettings({ doorbellEnabled: v })).catch((err) => setMsg({ ok: false, text: err instanceof Error ? err.message : "Couldn't save" }));
                   }}
                 />
                 <span>Show the doorbell on the TV</span>
@@ -424,15 +476,22 @@ export default function DoorbellSetupPage() {
                 onClick={() => {
                   setBusy(true);
                   setMsg(null);
+                  changing();
+                  doorbellReset.current++; // a settings read still on its way is now out of date
                   clientApi
                     .disconnectHubNest()
                     .then((r) => {
+                      changing(); // before setNest: a poll answering in between is then dropped
                       setNest(r.nest);
+                      doorbellReset.current++;
                       setDoorbellOn(false);
                       setMsg({ ok: true, text: "The doorbell is disconnected." });
                     })
                     .catch((e) => setMsg({ ok: false, text: e instanceof Error ? e.message : "Couldn't disconnect. Try again." }))
-                    .finally(() => setBusy(false));
+                    .finally(() => {
+                      changing();
+                      setBusy(false);
+                    });
                 }}
               >
                 Disconnect the doorbell

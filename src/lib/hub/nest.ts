@@ -125,10 +125,41 @@ export function saveTokens(tokens: Tokens): string {
 }
 
 /**
+ * Ending a connection (disconnect, or a new project) and finishing a sign-in run through here, one at
+ * a time per household. Google ends the whole grant on a revoke, so a sign-in that got its tokens while
+ * an old token was being revoked could lose them, and a reset between a sign-in's read and save would
+ * let it save over the reset. A doorbell pull sorts and acknowledges its messages through here too, so
+ * it never acknowledges an event in the middle of a sign-in that is moving to another doorbell. SlipNote runs as one server process, so this in-memory queue covers every request.
+ */
+const cleanups = new Map<string, Promise<void>>();
+
+export async function withNestCleanup<T>(householdId: string, work: () => Promise<T>): Promise<T> {
+  const prev = cleanups.get(householdId);
+  const run = (async () => {
+    await prev;
+    return work();
+  })();
+  const marker = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  cleanups.set(householdId, marker);
+  try {
+    return await run;
+  } finally {
+    if (cleanups.get(householdId) === marker) cleanups.delete(householdId);
+  }
+}
+
+/**
  * Best effort when disconnecting: delete the events subscription and tell Google to end the sign-in,
  * so nothing keeps queueing or stays allowed. Failures are ignored (the app forgets it either way).
+ *
+ * When a new sign-in replaces this one, pass `replacedBy`: the old subscription is removed only if
+ * the new connection doesn't use it, and the Google grant is left alone (with the same Google
+ * account and project, ending the old grant would end the new sign-in too).
  */
-export async function forgetNestConnection(row: NestRow): Promise<void> {
+export async function forgetNestConnection(row: NestRow, replacedBy?: { subscription: string }): Promise<void> {
   if (!row.tokenCiphertext) return;
   let refreshToken = "";
   try {
@@ -136,7 +167,7 @@ export async function forgetNestConnection(row: NestRow): Promise<void> {
   } catch {
     return;
   }
-  if (row.subscription) {
+  if (row.subscription && row.subscription !== replacedBy?.subscription) {
     try {
       const token = await nestAccessToken(row);
       await google(`${PUBSUB}/${row.subscription}`, token, { method: "DELETE" });
@@ -144,13 +175,14 @@ export async function forgetNestConnection(row: NestRow): Promise<void> {
       // Google removes unused subscriptions by itself after a while.
     }
   }
+  refreshPause.delete(row.householdId);
+  if (replacedBy) return;
   await fetch("https://oauth2.googleapis.com/revoke", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ token: refreshToken }),
     signal: AbortSignal.timeout(15_000),
   }).catch(() => undefined);
-  refreshPause.delete(row.householdId);
 }
 
 const refreshing = new Map<string, Promise<string>>();
@@ -267,14 +299,21 @@ export async function setUpNestEvents(cloudProjectId: string, token: string): Pr
   const subscription = `projects/${cloudProjectId}/subscriptions/${SUBSCRIPTION_ID}`;
   const t = await google(`${PUBSUB}/${topic}`, token, { method: "PUT", body: { messageRetentionDuration: "600s" } });
   if (t.status !== 200 && t.status !== 409) throw new NestError(googleMessage(t.data, "Couldn't make the events topic (is the Pub/Sub API turned on in that Google Cloud project?)"));
-  const p = await google<{ bindings?: Array<{ role: string; members: string[] }>; etag?: string }>(`${PUBSUB}/${topic}:getIamPolicy`, token);
+  // Policy version 3 keeps any conditional bindings someone added to an existing topic intact.
+  const p = await google<{ bindings?: Array<{ role: string; members: string[]; condition?: unknown }>; etag?: string }>(
+    `${PUBSUB}/${topic}:getIamPolicy?options.requestedPolicyVersion=3`,
+    token,
+  );
   if (p.status !== 200) throw new NestError(googleMessage(p.data, "Couldn't read who may publish to the events topic"));
   const bindings = p.data.bindings ?? [];
-  const pub = bindings.find((b) => b.role === "roles/pubsub.publisher");
+  const pub = bindings.find((b) => b.role === "roles/pubsub.publisher" && !b.condition);
   if (!pub?.members.includes(SDM_PUBLISHER)) {
     if (pub) pub.members.push(SDM_PUBLISHER);
     else bindings.push({ role: "roles/pubsub.publisher", members: [SDM_PUBLISHER] });
-    const s = await google(`${PUBSUB}/${topic}:setIamPolicy`, token, { method: "POST", body: { policy: { bindings, etag: p.data.etag } } });
+    const s = await google(`${PUBSUB}/${topic}:setIamPolicy`, token, {
+      method: "POST",
+      body: { policy: { version: 3, bindings, etag: p.data.etag }, updateMask: "bindings,etag,version" },
+    });
     if (s.status !== 200) throw new NestError(googleMessage(s.data, "Couldn't let Nest publish to the events topic"));
   }
   const sub = await google(`${PUBSUB}/${subscription}`, token, {
@@ -282,7 +321,16 @@ export async function setUpNestEvents(cloudProjectId: string, token: string): Pr
     // Events older than a few minutes are no use on a TV; no expiry so a long holiday doesn't break it.
     body: { topic, ackDeadlineSeconds: 10, messageRetentionDuration: "600s", expirationPolicy: {} },
   });
-  if (sub.status !== 200 && sub.status !== 409) throw new NestError(googleMessage(sub.data, "Couldn't make the events subscription"));
+  if (sub.status === 409) {
+    // The name is taken: reuse it only if it reads the same topic.
+    const existing = await google<{ topic?: string }>(`${PUBSUB}/${subscription}`, token);
+    if (existing.status !== 200) throw new NestError(googleMessage(existing.data, "Couldn't check the existing events subscription"));
+    if (existing.data.topic !== topic) {
+      throw new NestError(
+        `A subscription called ${SUBSCRIPTION_ID} already exists in that Google Cloud project but reads a different topic. Delete it in Google Cloud (Pub/Sub, Subscriptions), then sign in again.`,
+      );
+    }
+  } else if (sub.status !== 200) throw new NestError(googleMessage(sub.data, "Couldn't make the events subscription"));
   return { topic, subscription };
 }
 
@@ -338,7 +386,8 @@ export function newerDoorEvent(a: DoorEvent | null, b: DoorEvent | null): DoorEv
   if (visit(a) === visit(b)) {
     // Another press of the button in the same visit: the newer press wins.
     if (a.type === "ring" && b.type === "ring" && a.id !== b.id) return b.at > a.at ? b : a;
-    return RANK[b.type] > RANK[a.type] ? { ...b, at: a.at < b.at ? a.at : b.at } : a;
+    // The stronger kind keeps its own time: a ring 2 s ago is fresh even if motion started the visit 25 s ago.
+    return RANK[b.type] > RANK[a.type] ? b : a;
   }
   return b.at > a.at ? b : a;
 }
@@ -365,39 +414,50 @@ export function pullNestEvents(row: NestRow): Promise<void> {
     if (r.status !== 200) {
       const message = googleMessage(r.data, PULL_ERROR);
       if (row.lastError !== message) {
-        await prisma.hubNest.updateMany({ where: { householdId: key, subscription: row.subscription }, data: { lastError: message } });
+        await prisma.hubNest.updateMany({ where: { householdId: key, generation: row.generation }, data: { lastError: message } });
       }
       return;
     }
     const received = r.data.receivedMessages ?? [];
-    let newest: DoorEvent | null = null;
-    for (const m of received) {
-      try {
-        const json = JSON.parse(Buffer.from(m.message?.data ?? "", "base64").toString("utf8"));
-        newest = newerDoorEvent(newest, parseNestEvent(json, row.deviceName));
-      } catch {
-        // Not an event we understand.
+    // Sort, save and acknowledge in the same per-household queue as sign-in and disconnect. A sign-in can
+    // move the subscription's events to another doorbell before it saves; running here, this either
+    // finishes first or sees the new generation afterwards and leaves the messages for the next pull.
+    await withNestCleanup(key, async () => {
+      let newest: DoorEvent | null = null;
+      for (const m of received) {
+        try {
+          const json = JSON.parse(Buffer.from(m.message?.data ?? "", "base64").toString("utf8"));
+          newest = newerDoorEvent(newest, parseNestEvent(json, row.deviceName));
+        } catch {
+          // Not an event we understand.
+        }
       }
-    }
-    // Compare with what's saved now (another pull may have saved something meanwhile).
-    const current = await prisma.hubNest.findUnique({ where: { householdId: key } });
-    const data: { lastError?: string; lastEventId?: string; lastEventType?: string; lastEventAt?: Date } = {};
-    if (current && TRANSIENT.some((t) => current.lastError.startsWith(t))) data.lastError = "";
-    if (newest && current) {
-      const saved: DoorEvent | null =
-        current.lastEventId && current.lastEventAt
-          ? { id: current.lastEventId, type: current.lastEventType as DoorEventType, at: current.lastEventAt }
-          : null;
-      const pick = newerDoorEvent(saved, newest);
-      if (pick && (pick.id !== saved?.id || pick.type !== saved?.type)) {
-        Object.assign(data, { lastEventId: pick.id, lastEventType: pick.type, lastEventAt: pick.at });
+      // Compare with what's saved now (another pull may have saved something meanwhile).
+      const current = await prisma.hubNest.findUnique({ where: { householdId: key } });
+      const data: { lastError?: string; lastEventId?: string; lastEventType?: string; lastEventAt?: Date } = {};
+      if (current && TRANSIENT.some((t) => current.lastError.startsWith(t))) data.lastError = "";
+      if (newest && current) {
+        const saved: DoorEvent | null =
+          current.lastEventId && current.lastEventAt
+            ? { id: current.lastEventId, type: current.lastEventType as DoorEventType, at: current.lastEventAt }
+            : null;
+        const pick = newerDoorEvent(saved, newest);
+        if (pick && (pick.id !== saved?.id || pick.type !== saved?.type)) {
+          Object.assign(data, { lastEventId: pick.id, lastEventType: pick.type, lastEventAt: pick.at });
+        }
       }
-    }
-    // Skipped if the doorbell was disconnected (or set up again) while this pull ran.
-    if (Object.keys(data).length) await prisma.hubNest.updateMany({ where: { householdId: key, subscription: row.subscription }, data });
-    if (received.length) {
-      await google(`${PUBSUB}/${row.subscription}:acknowledge`, token, { method: "POST", body: { ackIds: received.map((m) => m.ackId) } });
-    }
+      // If the doorbell was disconnected or signed in again while this pull ran (every connection change
+      // moves the generation), save nothing and leave the messages unacknowledged: both connections read
+      // the same subscription, so Google hands them to the new connection's next pull instead of losing them.
+      if (!current || current.generation !== row.generation) return;
+      if (Object.keys(data).length) {
+        const saved = await prisma.hubNest.updateMany({ where: { householdId: key, generation: row.generation }, data });
+        if (saved.count === 0) return; // Changed between the read and the write: same as above.
+      }
+      if (received.length) {
+        await google(`${PUBSUB}/${row.subscription}:acknowledge`, token, { method: "POST", body: { ackIds: received.map((m) => m.ackId) } });
+      }
+    });
   })()
     .catch(() => undefined)
     .finally(() => {

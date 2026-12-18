@@ -24,7 +24,7 @@ export async function fetchTodayCalendarEventsForUser(
     include: {
       source: { include: { user: { select: { name: true } } } },
     },
-    orderBy: [{ allDay: "desc" }, { startAt: "asc" }],
+    orderBy: [{ allDay: "desc" }, { startAt: "asc" }, { source: { createdAt: "asc" } }, { id: "asc" }],
   });
 
   return dedupeEvents(rows, timeZone).map((r) => ({
@@ -56,7 +56,7 @@ export async function fetchTodayCalendarEventsForHousehold(
     include: {
       source: { include: { user: { select: { name: true } } } },
     },
-    orderBy: [{ allDay: "desc" }, { startAt: "asc" }],
+    orderBy: [{ allDay: "desc" }, { startAt: "asc" }, { source: { createdAt: "asc" } }, { id: "asc" }],
   });
 
   return dedupeEvents(rows, timeZone).map((r) => ({
@@ -99,7 +99,7 @@ export async function fetchUpcomingEventsForUser(
   const endUtc = first.plus({ days }).toUTC().toJSDate();
   const rows = await prisma.calendarEventCache.findMany({
     where: { ...calendarEventWhereVisibleToUser(householdId, userId), startAt: { lt: endUtc }, endAt: { gt: startUtc } },
-    orderBy: [{ allDay: "desc" }, { startAt: "asc" }],
+    orderBy: [{ allDay: "desc" }, { startAt: "asc" }, { source: { createdAt: "asc" } }, { id: "asc" }],
   });
   const unique = dedupeEvents(rows, timeZone);
   const out: UpcomingDay[] = [];

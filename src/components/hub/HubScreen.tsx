@@ -270,18 +270,42 @@ function EventLine({ ev, big }: { ev: HubEvent; big?: boolean }) {
   );
 }
 
+/** Just enough of the screen data's shape to draw it; a proxy's error page with status 200 is not. */
+function looksLikeHubData(d: unknown): d is HubData {
+  const x = d as Partial<HubData> | null;
+  return Boolean(
+    x &&
+      typeof x === "object" &&
+      typeof x.build === "string" &&
+      typeof x.reloadVersion === "number" &&
+      x.settings &&
+      typeof x.settings === "object" &&
+      Array.isArray(x.todos) &&
+      Array.isArray(x.shopping) &&
+      x.shopping.every((t) => Boolean(t) && typeof t === "object" && typeof t.id === "string" && typeof t.title === "string") &&
+      Array.isArray(x.chores) &&
+      Array.isArray(x.photos),
+  );
+}
+
 export function HubScreen({ token }: { token: string | null }) {
   const [data, setData] = useState<HubData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const first = useRef<{ build: string; reloadVersion: number } | null>(null);
+  // Polls can overlap on a slow network: only the newest one may change the screen.
+  const latest = useRef(0);
+  const failures = useRef(0);
   const q = token ? `?display=${encodeURIComponent(token)}` : "";
   // A real screen says how big it is, so the settings preview can draw the main screen at its own size.
   const sizeQ = useCallback(() => (token ? `&w=${window.innerWidth}&h=${window.innerHeight}` : ""), [token]);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (isCurrent: () => boolean = () => true) => {
+    const mine = ++latest.current;
+    const current = () => mine === latest.current && isCurrent();
     try {
       const res = await fetch(`/api/hub/data${q}${sizeQ()}`, { cache: "no-store", credentials: "include" });
-      const body = await res.json().catch(() => ({}));
+      const body = await res.json().catch(() => null);
+      if (!current()) return;
       if (!res.ok) {
         // 401/403: this screen was removed or its link is wrong. Stop showing the household's
         // calendar and lists right away instead of leaving the last copy up.
@@ -300,21 +324,25 @@ export function HubScreen({ token }: { token: string | null }) {
           setError("This screen isn't connected to SlipNote. To connect it, open SlipNote on your phone: More, TV hub, Set up a new screen.");
           return;
         }
-        setError(body.error ?? "SlipNote isn't answering");
+        setError((body as { error?: string } | null)?.error ?? "SlipNote isn't answering");
         return;
       }
-      const d = body as HubData;
+      if (!looksLikeHubData(body)) throw new Error("not screen data");
+      const d = body;
       // A new SlipNote version, or the Reload TV button: start fresh.
       if (first.current && (first.current.build !== d.build || first.current.reloadVersion !== d.reloadVersion)) {
         window.location.reload();
         return;
       }
       first.current ??= { build: d.build, reloadVersion: d.reloadVersion };
+      failures.current = 0;
       setData(d);
       setError(null);
     } catch {
-      // Keep showing what we have; the next poll tries again.
-      setError((e) => e ?? null);
+      if (!current()) return;
+      // Keep showing what we have; the next poll tries again. Say so if it keeps failing (or never worked).
+      failures.current += 1;
+      if (failures.current >= 2 || !first.current) setError("Can't reach SlipNote right now. Trying again…");
     }
   }, [q, sizeQ, token]);
 
@@ -324,22 +352,29 @@ export function HubScreen({ token }: { token: string | null }) {
   useEffect(() => {
     if (!token) return;
     const busy = () => Boolean(document.querySelector("[data-door-alert], [data-hold-reload]"));
+    let live = true;
     const t = setInterval(() => {
       if (busy()) return;
       fetch(`/api/hub/data${q}${sizeQ()}`, { cache: "no-store", credentials: "include" })
         .then((r) => {
-          // Look again: the doorbell may have rung while SlipNote answered.
-          if (r.ok && !busy()) window.location.reload();
+          // Look again: the doorbell may have rung while SlipNote answered (or this screen closed).
+          if (live && r.ok && !busy()) window.location.reload();
         })
         .catch(() => undefined);
     }, RELOAD_MS);
-    return () => clearInterval(t);
+    return () => {
+      live = false;
+      clearInterval(t);
+    };
   }, [q, sizeQ, token]);
 
   useEffect(() => {
-    const first = setTimeout(() => void load(), 0);
-    const t = setInterval(() => void load(), POLL_MS);
+    let live = true;
+    const isLive = () => live;
+    const first = setTimeout(() => void load(isLive), 0);
+    const t = setInterval(() => void load(isLive), POLL_MS);
     return () => {
+      live = false;
       clearTimeout(first);
       clearInterval(t);
     };
@@ -347,13 +382,35 @@ export function HubScreen({ token }: { token: string | null }) {
 
   // Keep the screen awake where the browser allows it (tablets, laptops).
   useEffect(() => {
-    let lock: { release: () => Promise<void> } | null = null;
-    const nav = navigator as Navigator & { wakeLock?: { request: (t: "screen") => Promise<{ release: () => Promise<void> }> } };
-    const ask = () => nav.wakeLock?.request("screen").then((l) => (lock = l)).catch(() => undefined);
-    void ask();
-    const again = () => document.visibilityState === "visible" && void ask();
+    type Sentinel = { release: () => Promise<void>; released?: boolean };
+    let lock: Sentinel | null = null;
+    let asking = false;
+    let done = false;
+    const nav = navigator as Navigator & { wakeLock?: { request: (t: "screen") => Promise<Sentinel> } };
+    const ask = () => {
+      // One request at a time, and only when the last lock is gone (the browser drops it when hidden).
+      if (asking || done || (lock && !lock.released)) return;
+      asking = true;
+      void nav.wakeLock
+        ?.request("screen")
+        .then((l) => {
+          // This screen closed while the browser was answering: let the lock go straight away.
+          if (done) void l.release().catch(() => undefined);
+          else lock = l;
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          asking = false;
+        });
+      if (!nav.wakeLock) asking = false;
+    };
+    ask();
+    const again = () => {
+      if (document.visibilityState === "visible") ask();
+    };
     document.addEventListener("visibilitychange", again);
     return () => {
+      done = true;
       document.removeEventListener("visibilitychange", again);
       void lock?.release().catch(() => undefined);
     };
@@ -525,6 +582,8 @@ export function HubScreen({ token }: { token: string | null }) {
     const agenda = s.showCalendar ? (
       <section className="min-h-0 flex-1 overflow-hidden">
         <h2 className="mb-[0.6vw] text-[1vw] font-medium uppercase tracking-[0.2em] text-amber-400/90">Today</h2>
+        {/* Today's school day, lunch and dinner (the strip below starts tomorrow). */}
+        {today ? <DayExtras d={today} wide /> : null}
         {todayLeft.length === 0 ? (
           <>
             <p className="text-[1.3vw] text-stone-400">{today?.events.length ? "That's everything for today." : "Nothing on the calendar today."}</p>
@@ -550,15 +609,32 @@ export function HubScreen({ token }: { token: string | null }) {
       </section>
     ) : null;
 
+    const listCount =
+      Number(s.showTodos && data.todos.length > 0) + Number(s.showShopping && data.shopping.length > 0) + Number(s.showChores && data.chores.length > 0);
     const lists =
-      (s.showTodos && data.todos.length > 0) || (s.showChores && data.chores.length > 0) ? (
-        <section className="grid shrink-0 grid-cols-2 gap-[1.5vw] border-t border-white/10 pt-[1vw] text-[1.05vw]">
+      listCount > 0 ? (
+        <section
+          className="grid shrink-0 gap-[1.5vw] border-t border-white/10 pt-[1vw] text-[1.05vw]"
+          style={{ gridTemplateColumns: `repeat(${Math.max(2, listCount)}, minmax(0, 1fr))` }}
+        >
           {s.showTodos && data.todos.length > 0 ? (
             <div className="min-w-0">
               <h2 className="mb-[0.4vw] text-[0.9vw] font-medium uppercase tracking-[0.2em] text-stone-500">To do</h2>
               <ul className="space-y-[0.25vw]">
                 {data.todos.slice(0, 5).map((t) => (
                   <li key={t.id} className={`truncate ${t.overdue ? "text-rose-300" : ""}`}>
+                    ○ {t.title}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          {s.showShopping && data.shopping.length > 0 ? (
+            <div className="min-w-0">
+              <h2 className="mb-[0.4vw] text-[0.9vw] font-medium uppercase tracking-[0.2em] text-stone-500">Shopping</h2>
+              <ul className="space-y-[0.25vw]">
+                {data.shopping.slice(0, 5).map((t) => (
+                  <li key={t.id} className="truncate">
                     ○ {t.title}
                   </li>
                 ))}
@@ -721,10 +797,13 @@ export function HubScreen({ token }: { token: string | null }) {
               <div className="min-h-0 flex-1 overflow-hidden px-[4vw] pt-[2.5vw] [mask-image:linear-gradient(to_bottom,black_88%,transparent)]">
                 {s.showCalendar
                   ? upcoming.map((d) => {
-                      if (shown >= budget) return null;
-                      const list = d.events.slice(0, Math.max(0, budget - shown));
-                      shown += list.length + 1;
                       const extras = Boolean(d.school || d.schoolMeals.length || d.dinner);
+                      // Days with nothing to show are skipped before they use any of the room.
+                      if (!d.events.length && !d.isToday && !extras) return null;
+                      if (shown >= budget) return null;
+                      // One line for the day's heading, then as many events as still fit.
+                      const list = d.events.slice(0, Math.max(0, budget - shown - 1));
+                      shown += list.length + 1;
                       if (!list.length && !d.isToday && !extras) return null;
                       const f = forecast(d.date);
                       return (
@@ -778,6 +857,8 @@ export function HubScreen({ token }: { token: string | null }) {
       if (s.style === "frame") {
         // Photo first: the whole screen is the photo, with one solid card of what matters.
         const next = upcoming.flatMap((d) => d.events.map((e) => ({ ...e, day: dayTitle(d) }))).slice(0, 6);
+        // School days off, lunch and dinner for the days in the card (and today, even with no events).
+        const extraDays = upcoming.filter((d) => (d.isToday || next.some((e) => e.day === dayTitle(d))) && (d.school || d.schoolMeals.length || d.dinner));
         return (
           <div className="fixed inset-0 z-[1000] cursor-none overflow-hidden bg-black text-stone-100 select-none">
             <Slideshow photos={data.photos} seconds={s.photoSeconds} fit={s.photoFit} photoUrl={photoUrl} />
@@ -814,6 +895,16 @@ export function HubScreen({ token }: { token: string | null }) {
                     ))}
                     {next.length === 0 ? <li className="text-[3vw] text-stone-400">Nothing coming up</li> : null}
                   </ul>
+                ) : null}
+                {s.showCalendar && extraDays.length ? (
+                  <div className="mt-[2.5vw] space-y-[1vw] border-t border-white/15 pt-[2vw]">
+                    {extraDays.map((d) => (
+                      <div key={d.date}>
+                        <p className="text-[2.2vw] text-stone-400">{dayTitle(d)}</p>
+                        <DayExtras d={d} big />
+                      </div>
+                    ))}
+                  </div>
                 ) : null}
                 {w ? (
                   <div className="mt-[3vw] flex justify-between border-t border-white/15 pt-[2.5vw] text-center">

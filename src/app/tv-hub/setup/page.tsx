@@ -429,20 +429,24 @@ export default function TvSetupPage() {
                   </label>
                   {sleepOn ? (
                     <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
-                      Sleep at
-                      <input
-                        type="time"
-                        className="rounded-lg border border-[var(--line)] bg-[var(--background)] px-2 py-1"
-                        value={sleepAt}
-                        onChange={(e) => setSleepAt(e.target.value)}
-                      />
-                      wake at
-                      <input
-                        type="time"
-                        className="rounded-lg border border-[var(--line)] bg-[var(--background)] px-2 py-1"
-                        value={wakeAt}
-                        onChange={(e) => setWakeAt(e.target.value)}
-                      />
+                      <label className="flex items-center gap-2">
+                        Sleep at
+                        <input
+                          type="time"
+                          className="rounded-lg border border-[var(--line)] bg-[var(--background)] px-2 py-1"
+                          value={sleepAt}
+                          onChange={(e) => setSleepAt(e.target.value)}
+                        />
+                      </label>
+                      <label className="flex items-center gap-2">
+                        wake at
+                        <input
+                          type="time"
+                          className="rounded-lg border border-[var(--line)] bg-[var(--background)] px-2 py-1"
+                          value={wakeAt}
+                          onChange={(e) => setWakeAt(e.target.value)}
+                        />
+                      </label>
                     </div>
                   ) : null}
                 </div>

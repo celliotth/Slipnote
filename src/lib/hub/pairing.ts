@@ -72,7 +72,8 @@ export async function startPairing(now = new Date()): Promise<PairStart> {
       take: waiting - MAX_WAITING + 1,
       select: { id: true },
     });
-    await prisma.hubPairing.deleteMany({ where: { id: { in: oldest.map((r) => r.id) } } });
+    // Only codes nobody has typed yet: one claimed meanwhile keeps its screen's link until collected.
+    await prisma.hubPairing.deleteMany({ where: { id: { in: oldest.map((r) => r.id) }, displayToken: null } });
   }
   const secret = newDisplayToken();
   const expiresAt = new Date(now.getTime() + PAIR_MINUTES * 60_000);

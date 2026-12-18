@@ -3,9 +3,14 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { jsonError, jsonOk } from "@/lib/api";
 import { requireApiAuth } from "@/lib/auth/guard";
+import { DateTime } from "luxon";
 import { googleDateToHouseholdStart } from "@/lib/calendar/sync";
 
-const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+// A real calendar date: "2026-02-30" has the right shape but no such day.
+const day = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .refine((s) => DateTime.fromISO(s, { zone: "utc" }).isValid);
 const schema = z.object({
   label: z.string().trim().min(1).max(80),
   events: z
@@ -46,7 +51,7 @@ export async function POST(req: Request) {
       select: { id: true, label: true },
     });
     const seen = new Set<string>();
-    await tx.calendarEventCache.createMany({
+    const saved = await tx.calendarEventCache.createMany({
       data: events
         .map((e) => {
           const uid = `pdf-${e.start}-${e.end}-${createHash("sha1").update(e.title).digest("hex").slice(0, 10)}`;
@@ -65,7 +70,8 @@ export async function POST(req: Request) {
         })
         .filter((x): x is NonNullable<typeof x> => x !== null),
     });
-    return created;
+    return { ...created, saved: saved.count };
   });
-  return jsonOk({ source, count: events.length });
+  // Repeats in the list are stored once: report what was saved.
+  return jsonOk({ source: { id: source.id, label: source.label }, count: source.saved });
 }

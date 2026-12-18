@@ -23,6 +23,8 @@ describe("live cams", () => {
     expect(parseYouTubeLink("https://www.youtube.com/watch?v=x10vL6_47Dw&t=3")).toEqual({ video: "x10vL6_47Dw" });
     expect(parseYouTubeLink("youtu.be/x10vL6_47Dw")).toEqual({ video: "x10vL6_47Dw" });
     expect(parseYouTubeLink("https://youtube.com/live/x10vL6_47Dw?si=abc")).toEqual({ video: "x10vL6_47Dw" });
+    expect(parseYouTubeLink("https://www.youtube.com/embed/live_stream?channel=UCnM5iMGiKsZg-iOlIO2ZkdQ")).toEqual({ channel: "UCnM5iMGiKsZg-iOlIO2ZkdQ" });
+    expect(parseYouTubeLink("https://www.youtube.com/embed/x10vL6_47Dw")).toEqual({ video: "x10vL6_47Dw" });
     expect(parseYouTubeLink("https://m.youtube.com/@stlzootube/live")).toEqual({ handle: "stlzootube" });
     expect(parseYouTubeLink("https://www.youtube.com/channel/UCnM5iMGiKsZg-iOlIO2ZkdQ")).toEqual({ channel: "UCnM5iMGiKsZg-iOlIO2ZkdQ" });
     expect(parseYouTubeLink("https://evil.example/watch?v=x10vL6_47Dw")).toBeNull();

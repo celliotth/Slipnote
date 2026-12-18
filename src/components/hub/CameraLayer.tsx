@@ -69,10 +69,15 @@ export function SnapshotView({ q, className }: { q: string; className?: string }
         // Swap once the new picture is decoded, then let the old one go.
         const img = new Image();
         img.src = url;
-        await img.decode().catch(() => undefined);
-        if (stop) {
+        // A picture the browser can't draw is a failure: keep the last good one up.
+        const decoded = await img.decode().then(
+          () => true,
+          () => false,
+        );
+        if (stop || !decoded) {
           URL.revokeObjectURL(url);
-          return;
+          if (stop) return;
+          throw new Error("undecodable picture");
         }
         setSrc(url);
         if (last) URL.revokeObjectURL(last);
@@ -228,8 +233,10 @@ export function DoorView({ q, className }: { q: string; className?: string }) {
     };
     async function start() {
       if (stopped) return;
+      let mine: RTCPeerConnection | null = null;
       try {
         const conn = openDoorConnection();
+        mine = conn;
         pc = conn;
         conn.ontrack = (e) => {
           if (e.track.kind !== "video" || !video.current) return;
@@ -276,8 +283,12 @@ export function DoorView({ q, className }: { q: string; className?: string }) {
         answer = r.data.answerSdp;
         offered = offerSdp;
         added = await applyDoorAnswer(conn, r.data.answerSdp);
+        // The connection may have failed (and a retry taken over) while the answer was applied.
+        if (stopped || pc !== conn) return;
         if (r.data.expiresAt) keepAlive(r.data.expiresAt);
       } catch (e) {
+        // Only the attempt that still owns the connection may report and retry.
+        if (stopped || pc !== mine) return;
         void report(pc, `the view couldn't start: ${e instanceof Error ? e.message : String(e)}`);
         retry("The door view couldn't start. Trying again…");
       }
@@ -328,11 +339,16 @@ function useDoorAlert(q: string, alerts: string[] | null): DoorAlert | null {
     const wanted = key.split(",").filter(Boolean);
     let stop = false;
     let clear: ReturnType<typeof setTimeout> | undefined;
+    // Checks can overlap on a slow network: only the newest answer counts.
+    let asked = 0;
+    let applied = 0;
     const check = async () => {
+      const mine = ++asked;
       try {
         const res = await fetch(`/api/hub/doorbell${q}`, { cache: "no-store", credentials: "include" });
         const body = (await res.json().catch(() => ({}))) as { event?: { id: string; type: string; at: string } | null; now?: string };
-        if (stop || !res.ok) return;
+        if (stop || !res.ok || mine < applied) return;
+        applied = mine;
         const ev = body.event;
         const first = seen.current === undefined;
         // A visit can grow (motion, then a ring): it is the same id with a stronger type.
@@ -361,6 +377,8 @@ function useDoorAlert(q: string, alerts: string[] | null): DoorAlert | null {
       stop = true;
       clearInterval(t);
       clearTimeout(clear);
+      // The alert's timer goes with this effect, so the alert must too (or the big view would stay).
+      setAlert(null);
     };
   }, [q, key]);
 

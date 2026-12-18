@@ -77,7 +77,8 @@ if [ -n "$TV_ON$TV_OFF" ]; then
 fi
 if [ -n "$SLEEP_AT$WAKE_AT" ]; then
   valid_hm "$SLEEP_AT" && valid_hm "$WAKE_AT" || die "--sleep and --wake need times like 00:00 and 05:30."
-  [ "$SLEEP_AT" != "$WAKE_AT" ] || die "--sleep and --wake need different times."
+  # Compare minutes, so 5:30 and 05:30 count as the same time.
+  [ $((10#${SLEEP_AT%%:*} * 60 + 10#${SLEEP_AT##*:})) -ne $((10#${WAKE_AT%%:*} * 60 + 10#${WAKE_AT##*:})) ] || die "--sleep and --wake need different times."
 fi
 if [ -n "$SLEEP_AT" ] && [ "$IS_PI" = 1 ]; then
   die "a Raspberry Pi can't wake itself up, so --sleep and --wake are for PCs. Use the TV's timer or --tv-on and --tv-off instead."
@@ -138,8 +139,9 @@ if [ -z "$URL" ]; then
     say "Connecting this screen to SlipNote"
     connect_screen
     # Keep the link right away, so running the line again after a problem doesn't ask for a new code.
-    echo "$URL" > /etc/slipnote-hub-url
-    chmod 644 /etc/slipnote-hub-url
+    # The link holds the screen's sign-in: only root reads it until the screen's account is known.
+    (umask 077; echo "$URL" > /etc/slipnote-hub-url)
+    chmod 600 /etc/slipnote-hub-url
   fi
 fi
 
@@ -159,7 +161,7 @@ say "Installing the screen software (this takes a while on an older $BOX)"
 if [ "$APT_UPDATED" = 0 ]; then apt-get update -q; APT_UPDATED=1; fi
 BROWSER_PKG=chromium
 apt-cache show chromium >/dev/null 2>&1 || BROWSER_PKG=chromium-browser
-apt_install cage "$BROWSER_PKG" fonts-noto-color-emoji fonts-dejavu-core curl || die "the screen software didn't install. Check the $BOX is connected to the internet and try again."
+apt_install cage "$BROWSER_PKG" fonts-noto-color-emoji fonts-dejavu-core curl cron || die "the screen software didn't install. Check the $BOX is connected to the internet and try again."
 BROWSER="$(command -v chromium || command -v chromium-browser)" || die "the browser didn't install."
 if [ -n "$TV_ON" ]; then apt_install cec-utils; fi
 if [ "$IS_PI" = 0 ]; then
@@ -171,8 +173,10 @@ fi
 
 say "Setting up the screen"
 if [ "$IS_PI" = 1 ]; then echo pi > /etc/slipnote-tv-box; else echo pc > /etc/slipnote-tv-box; fi
-echo "$URL" > /etc/slipnote-hub-url
-chmod 644 /etc/slipnote-hub-url
+# The link holds the screen's sign-in: readable by root and the screen's own account only.
+(umask 077; echo "$URL" > /etc/slipnote-hub-url)
+chown "root:$(id -gn "$KUSER")" /etc/slipnote-hub-url
+chmod 640 /etc/slipnote-hub-url
 # The camera (for "Wake when someone is near") is allowed for SlipNote only, without asking;
 # the microphone never. Any other page still has to ask, and nobody is there to say yes.
 for dir in /etc/chromium/policies/managed /etc/chromium-browser/policies/managed; do
@@ -322,20 +326,23 @@ if [ -n "$SLEEP_AT" ]; then
     echo "SLEEP_AT=$SLEEP_AT; WAKE_AT=$WAKE_AT"
     cat <<'SLEEPER'
 mins() { echo $(( 10#${1%%:*} * 60 + 10#${1##*:} )); }
+# One reading of the clock for every check below, so passing the wake time part way through can't
+# make it look like tomorrow's.
+SNAP=$(date +%s)
 if [ "${1:-}" = "--if-night" ]; then
-  NOW=$(mins "$(date +%H:%M)"); S=$(mins "$SLEEP_AT"); W=$(mins "$WAKE_AT")
+  NOW=$(mins "$(date -d "@$SNAP" +%H:%M)"); S=$(mins "$SLEEP_AT"); W=$(mins "$WAKE_AT")
   if [ "$S" -lt "$W" ]; then
     { [ "$NOW" -ge "$S" ] && [ "$NOW" -lt "$W" ]; } || exit 0
   else
     { [ "$NOW" -ge "$S" ] || [ "$NOW" -lt "$W" ]; } || exit 0
   fi
 fi
-T=$(date -d "today $WAKE_AT" +%s)
-if [ "$T" -le $(( $(date +%s) + 120 )) ]; then
-  # Started up just before wake time: stay awake rather than sleep a whole day.
-  [ "${1:-}" = "--if-night" ] && exit 0
-  T=$(date -d "tomorrow $WAKE_AT" +%s)
-fi
+# The next wake time: today's if it is still ahead, else tomorrow's.
+DAY=$(date -d "@$SNAP" +%F)
+T=$(date -d "$DAY $WAKE_AT" +%s)
+[ "$T" -gt "$SNAP" ] || T=$(date -d "$DAY $WAKE_AT tomorrow" +%s)
+# Started up just before wake time: stay awake rather than sleep for a minute or two.
+if [ "${1:-}" = "--if-night" ] && [ "$T" -le $(( SNAP + 120 )) ]; then exit 0; fi
 logger -t slipnote-tv "sleeping until $WAKE_AT"
 # Suspend to memory; a PC that can't uses the lightest sleep instead.
 rtcwake -m mem -t "$T" >/dev/null 2>&1 || rtcwake -m freeze -t "$T" >/dev/null 2>&1 || exit 1
@@ -369,7 +376,11 @@ if [ "$(cat /etc/slipnote-tv-box 2>/dev/null)" = pc ]; then
     writable|locked) echo "Nothing to do on a PC: just run the setup line again." ;;
     sleep-test)
       echo "Sleeping for 1 minute; the PC should wake up by itself."
-      rtcwake -m mem -s 60 || rtcwake -m freeze -s 60
+      if ! rtcwake -m mem -s 60 && ! rtcwake -m freeze -s 60; then
+        systemctl restart slipnote-tv.service
+        echo "This PC couldn't go to sleep and wake itself up, so --sleep and --wake won't work on it."
+        exit 1
+      fi
       systemctl restart slipnote-tv.service
       echo "It woke up, so overnight sleep will work." ;;
     desktop)
@@ -386,8 +397,11 @@ if [ "$(cat /etc/slipnote-tv-box 2>/dev/null)" = pc ]; then
   exit 0
 fi
 case "${1:-status}" in
-  writable) raspi-config nonint disable_bootro >/dev/null 2>&1 || true; raspi-config nonint do_overlayfs 1; echo "Card will be writable after a reboot: sudo reboot" ;;
-  locked)   raspi-config nonint do_overlayfs 0; echo "Card will be read-only after a reboot: sudo reboot" ;;
+  writable) raspi-config nonint disable_bootro >/dev/null 2>&1 || true
+            raspi-config nonint do_overlayfs 1 || { echo "Couldn't make the card writable."; exit 1; }
+            echo "Card will be writable after a reboot: sudo reboot" ;;
+  locked)   raspi-config nonint do_overlayfs 0 || { echo "Couldn't lock the card."; exit 1; }
+            echo "Card will be read-only after a reboot: sudo reboot" ;;
   restart)  systemctl restart slipnote-tv.service ;;
   status)   systemctl status --no-pager slipnote-tv.service; findmnt -n -o FSTYPE / | grep -q overlay && echo "Card: read-only (locked)" || echo "Card: writable" ;;
   *) echo "Use: slipnote-tv writable | locked | restart | status" ;;

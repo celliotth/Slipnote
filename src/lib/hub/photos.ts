@@ -23,8 +23,13 @@ export async function resizeForHub(input: Buffer): Promise<{ jpeg: Buffer; width
   return { jpeg: data, width: info.width, height: info.height };
 }
 
+/** The file isn't a picture SlipNote can open (as opposed to the disk being full or read-only). */
+export class UnreadablePhotoError extends Error {}
+
 export async function saveUploadedHubPhoto(householdId: string, input: Buffer, uploadedBy: string | null) {
-  const { jpeg, width, height } = await resizeForHub(input);
+  const { jpeg, width, height } = await resizeForHub(input).catch((e: unknown) => {
+    throw new UnreadablePhotoError(e instanceof Error ? e.message : "unreadable");
+  });
   await fs.mkdir(uploadsDir(), { recursive: true });
   const row = await prisma.hubPhoto.create({
     data: { householdId, fileName: "pending", width, height, uploadedBy },
@@ -47,8 +52,9 @@ export async function deleteUploadedHubPhoto(householdId: string, id: string, on
     where: { id, householdId, ...(onlyUploadedBy ? { uploadedBy: onlyUploadedBy } : {}) },
   });
   if (!row) return false;
-  await prisma.hubPhoto.delete({ where: { id } });
-  await fs.rm(path.join(uploadsDir(), path.basename(row.fileName)), { force: true });
+  // File first: if removing it fails, the row stays and the remove can be tried again.
+  if (row.fileName !== "pending") await fs.rm(path.join(uploadsDir(), path.basename(row.fileName)), { force: true });
+  await prisma.hubPhoto.deleteMany({ where: { id } });
   return true;
 }
 
@@ -82,6 +88,9 @@ export async function listHubPhotos(
   return { photos, driveError, driveCount, uploadCount: uploads.length };
 }
 
+/** Google Drive couldn't be asked whether the photo is in the folder (not the same as "not there"). */
+export class DriveUnavailableError extends Error {}
+
 /** A photo as a JPEG ready for the screen. Drive photos are downloaded once and kept. */
 export async function hubPhotoJpeg(householdId: string, ref: string): Promise<Buffer | null> {
   if (ref.startsWith("u_")) {
@@ -96,8 +105,11 @@ export async function hubPhotoJpeg(householdId: string, ref: string): Promise<Bu
     const settings = await prisma.hubSettings.findUnique({ where: { householdId }, select: { driveFolderUrl: true } });
     const folderId = driveFolderId(settings?.driveFolderUrl ?? "");
     if (!folderId) return null;
-    const { files } = await listDriveFolderImages(folderId, { resourceKey: driveResourceKey(settings?.driveFolderUrl ?? "") });
-    if (!files.some((f) => f.id === fileId)) return null;
+    const { files, failed, error } = await listDriveFolderImages(folderId, { resourceKey: driveResourceKey(settings?.driveFolderUrl ?? "") });
+    if (!files.some((f) => f.id === fileId)) {
+      if (failed && !files.length) throw new DriveUnavailableError(error ?? "Could not read the Google Drive folder");
+      return null;
+    }
     const cached = path.join(cacheDir(), `d_${fileId}.jpg`);
     const hit = await fs.readFile(cached).catch(() => null);
     if (hit) return hit;
@@ -109,11 +121,13 @@ export async function hubPhotoJpeg(householdId: string, ref: string): Promise<Bu
         const { jpeg } = await resizeForHub(await fetchDriveImage(fileId));
         await fs.mkdir(cacheDir(), { recursive: true });
         const tmp = `${cached}.${process.pid}.${Date.now()}.tmp`;
-        await fs.writeFile(tmp, jpeg);
-        await fs.rename(tmp, cached).catch(async (e) => {
-          await fs.rm(tmp, { force: true });
+        try {
+          await fs.writeFile(tmp, jpeg);
+          await fs.rename(tmp, cached);
+        } catch (e) {
+          await fs.rm(tmp, { force: true }).catch(() => undefined);
           throw e;
-        });
+        }
         return jpeg;
       })().finally(() => driveDownloads.delete(fileId));
       driveDownloads.set(fileId, pending);

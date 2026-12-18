@@ -19,10 +19,11 @@ export function ComingUp({
   const [data, setData] = useState<Upcoming | null>(null);
   const [ownPick, setOwnPick] = useState<string | null>(null);
   const picked = onPick ? (pickedProp ?? null) : ownPick;
+  // Always pass the date that was tapped: if the page stays open past midnight, the first cell is
+  // yesterday, and "null" (today) would show a different day from the one highlighted.
   const setPicked = (date: string) => {
-    const next = data && date === data.days[0]?.date ? null : date;
-    if (onPick) onPick(next);
-    else setOwnPick(next);
+    if (onPick) onPick(date);
+    else setOwnPick(date);
   };
 
   useEffect(() => {

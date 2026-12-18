@@ -11,6 +11,7 @@ describe("secureCookieFor", () => {
   it("is Secure only for https visits, so the same server works on http at home", () => {
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("SLIPNOTE_PUBLIC_URL", "https://home.example.com");
+    vi.stubEnv("SLIPNOTE_COOKIE_SECURE", "");
     // At home on plain http: no proxy header, a LAN address.
     expect(secureCookieFor(null, "192.168.12.232:43123")).toBe(false);
     // Through a tunnel or proxy that says https.

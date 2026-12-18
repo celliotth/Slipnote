@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { applyDoorAnswer, makeDoorOffer, openDoorConnection, pairStats, sdpCandidates, sdpShape } from "@/lib/hub/door-rtc";
+import { copyText } from "@/lib/copy-text";
 
 type Line = { ok: boolean | null; text: string };
 type Report = { at: string; screen: string; text: string };
@@ -9,31 +10,6 @@ type Report = { at: string; screen: string; text: string };
 const STREAM = "/api/hub/doorbell/stream";
 
 /** Copy text, also on a plain-http address where the browser has no clipboard API. */
-async function copyText(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard && window.isSecureContext) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {
-    // Fall back below.
-  }
-  const area = document.createElement("textarea");
-  area.value = text;
-  area.setAttribute("readonly", "");
-  area.style.position = "fixed";
-  area.style.opacity = "0";
-  document.body.appendChild(area);
-  area.select();
-  let ok = false;
-  try {
-    ok = document.execCommand("copy");
-  } catch {
-    ok = false;
-  }
-  area.remove();
-  return ok;
-}
 
 async function fetchReports(): Promise<Report[]> {
   const res = await fetch(STREAM, { cache: "no-store", credentials: "include" }).catch(() => null);
@@ -53,14 +29,21 @@ export function DoorbellCheck() {
   const [copied, setCopied] = useState<string | null>(null);
   const [reports, setReports] = useState<Report[]>([]);
   const video = useRef<HTMLVideoElement>(null);
+  // Leaving the page ends a check in progress at once (its connection and Google's session).
+  const gone = useRef(false);
+  const activeConn = useRef<RTCPeerConnection | null>(null);
 
   useEffect(() => {
     let live = true;
+    gone.current = false;
     void fetchReports().then((r) => {
       if (live) setReports(r);
     });
     return () => {
       live = false;
+      gone.current = true;
+      activeConn.current?.close();
+      activeConn.current = null;
     };
   }, []);
 
@@ -95,6 +78,7 @@ export function DoorbellCheck() {
       }
       const conn = openDoorConnection();
       pc = conn;
+      activeConn.current = conn;
       conn.ontrack = (e) => {
         if (e.track.kind === "video" && video.current) {
           video.current.srcObject = e.streams[0] ?? new MediaStream([e.track]);
@@ -116,6 +100,7 @@ export function DoorbellCheck() {
         return;
       }
       session = r.data.mediaSessionId ?? "";
+      if (gone.current) return; // the page closed while Google answered; finally ends the session
       setAnswer(r.data.answerSdp);
       add(true, `${at()} 2. Google answered: ${sdpShape(r.data.answerSdp)}.`);
 
@@ -132,11 +117,12 @@ export function DoorbellCheck() {
       // browsers empty it once the connection has failed.
       let last = await pairStats(conn);
       const end = Date.now() + 20_000;
-      while (Date.now() < end && conn.connectionState !== "connected" && conn.connectionState !== "failed") {
+      while (!gone.current && Date.now() < end && conn.connectionState !== "connected" && conn.connectionState !== "failed" && conn.connectionState !== "closed") {
         await new Promise((res) => setTimeout(res, 1000));
         const now = await pairStats(conn).catch(() => null);
         if (now && (now.pairs.length || !last.pairs.length)) last = now;
       }
+      if (gone.current) return;
       if (conn.connectionState === "connected") {
         await new Promise((res) => setTimeout(res, 3000));
         last = await pairStats(conn);
@@ -155,8 +141,11 @@ export function DoorbellCheck() {
     } finally {
       if (session) await post({ action: "stop", mediaSessionId: session }).catch(() => undefined);
       pc?.close();
-      setRunning(false);
-      void fetchReports().then(setReports);
+      if (activeConn.current === pc) activeConn.current = null;
+      if (!gone.current) {
+        setRunning(false);
+        void fetchReports().then(setReports);
+      }
     }
   }
 

@@ -76,9 +76,12 @@ export function ScreenSettings({ display, onSaved }: { display: HubDisplayWire; 
   async function save(next: HubScreenOverrides) {
     setBusy(true);
     setMsg(null);
+    // The boxes as they were when Save (or a preset, or "Same as main settings") was pressed.
+    const before = JSON.stringify(o);
     try {
       const r = await clientApi.updateHubDisplay(display.id, { overrides: next });
-      setO(r.display.overrides ?? {});
+      // Take the server's tidied version, unless something was changed while it saved.
+      setO((cur) => (JSON.stringify(cur) === before ? (r.display.overrides ?? {}) : cur));
       onSaved(r.display);
       setMsg({ ok: true, text: "Saved. This screen updates within a minute." });
     } catch (e) {

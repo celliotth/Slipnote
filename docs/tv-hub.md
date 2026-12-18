@@ -45,6 +45,12 @@ screen shows a fresh one when a code runs out.
    shows on the screen right at the start of the setup; once it's typed, the install carries on by itself.
    Optional: fill in TV on and off times to have the Pi switch the TV over
    HDMI-CEC.
+
+   The setup lines run the script as root (or, on Windows, as administrator) straight from your SlipNote
+   server. On plain `http` that's only as safe as your home network. To read it before running it,
+   download it first, look it over, then run the copy: `curl -fsSL http://your-server:43123/pi -o
+   slipnote-tv.sh`, `less slipnote-tv.sh`, then `sudo bash slipnote-tv.sh --rotate 90`. If SlipNote has an
+   `https` address, use that in the line instead.
 2. **A smart TV, Fire TV Stick, tablet or laptop.** Open its web browser, go to `http://your-server:43123/tv`
    and the code appears.
 
@@ -93,9 +99,13 @@ filled in):
 
 - adds a Startup shortcut that opens `SERVER/tv` in Microsoft Edge, full screen, in its own Edge
   profile (`%LOCALAPPDATA%\SlipNoteTV`), so the screen's link survives restarts;
-- turns off screen and PC sleep while plugged in, and lets the PC keep running with the lid shut;
+- turns off screen and PC sleep while plugged in, and lets the PC keep running with the lid shut
+  (it first notes how they were set on each power plan it changes, in
+  `%ProgramData%\SlipNoteTV\before-setup.json`, and undo puts them back);
 - lets SlipNote's address use the camera without asking (Edge policy `VideoCaptureAllowedUrls`),
-  for wake on motion.
+  for wake on motion. Edge only gives the camera to an `https` address, so on a plain `http` address
+  the screen works without wake on motion and nothing is added. Undo removes the entries SlipNote
+  setup added (including one an older version added); any other entry stays.
 
 The screen then shows a pairing code. Press Alt+F4 to leave the SlipNote screen. To undo it, run
 `irm "http://SERVER:43123/pi/windows?undo=1" | iex`. To come back after a restart without a
@@ -104,9 +114,10 @@ password, turn off automatic sign-in prompts (`netplwiz`), as the guide explains
 ### Keeping the screen fresh (every box)
 
 - The page reloads itself every 15 minutes (only when SlipNote answers, and not during a doorbell alert).
-- A watchdog on the Pi or PC checks every 5 minutes that the page is still talking to SlipNote
+- On a Pi or Linux PC, a watchdog checks every 5 minutes that the page is still talking to SlipNote
   (`/api/hub/alive`); after 15 quiet minutes it restarts the browser.
-- The browser also restarts every night at 3:30.
+- On a Pi or Linux PC, the browser also restarts every night at 3:30. (On Windows, Edge opens at sign-in
+  and isn't restarted on a schedule.)
 
 ### Older Pis
 

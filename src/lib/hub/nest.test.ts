@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const db = vi.hoisted(() => ({ updates: [] as Array<Record<string, unknown>>, current: null as Record<string, unknown> | null }));
+const db = vi.hoisted(() => ({
+  updates: [] as Array<Record<string, unknown>>,
+  wheres: [] as Array<Record<string, unknown>>,
+  current: null as Record<string, unknown> | null,
+}));
 vi.mock("@/lib/db", () => ({
   prisma: {
     hubNest: {
@@ -9,8 +13,9 @@ vi.mock("@/lib/db", () => ({
         return data;
       },
       findUnique: async () => db.current,
-      updateMany: async ({ data }: { data: Record<string, unknown> }) => {
+      updateMany: async ({ where, data }: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
         db.updates.push(data);
+        db.wheres.push(where);
         return { count: 1 };
       },
     },
@@ -29,6 +34,7 @@ import {
   pullNestEvents,
   saveTokens,
   setUpNestEvents,
+  withNestCleanup,
   type NestRow,
 } from "./nest";
 
@@ -51,6 +57,7 @@ function row(extra: Partial<NestRow> = {}): NestRow {
     lastEventType: "",
     lastEventAt: null,
     lastError: "",
+    generation: 0,
     updatedAt: new Date(),
     ...extra,
   };
@@ -117,15 +124,31 @@ describe("Nest doorbell", () => {
     const calls: Array<{ url: string; method: string; body: unknown }> = [];
     vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
       calls.push({ url, method: init.method ?? "GET", body: init.body ? JSON.parse(String(init.body)) : undefined });
-      if (url.endsWith(":getIamPolicy")) return new Response(JSON.stringify({ etag: "E" }), { status: 200 });
+      if (url.includes(":getIamPolicy")) return new Response(JSON.stringify({ etag: "E" }), { status: 200 });
       if (init.method === "PUT" && url.includes("/topics/")) return new Response("{}", { status: 409 });
       return new Response("{}", { status: 200 });
     });
     const r = await setUpNestEvents("slipnote-home", "at");
     expect(r).toEqual({ topic: "projects/slipnote-home/topics/slipnote-doorbell", subscription: "projects/slipnote-home/subscriptions/slipnote-doorbell" });
     const policy = calls.find((c) => c.url.endsWith(":setIamPolicy"))?.body as { policy: { bindings: Array<{ role: string; members: string[] }>; etag: string } };
-    expect(policy.policy).toEqual({ bindings: [{ role: "roles/pubsub.publisher", members: ["group:sdm-publisher@googlegroups.com"] }], etag: "E" });
+    expect(policy.policy).toEqual({ version: 3, bindings: [{ role: "roles/pubsub.publisher", members: ["group:sdm-publisher@googlegroups.com"] }], etag: "E" });
     expect(calls.find((c) => c.method === "PUT" && c.url.includes("/subscriptions/"))?.body).toMatchObject({ topic: r.topic, expirationPolicy: {} });
+  });
+
+  it("keeps conditional publishers and refuses a taken subscription that reads another topic", async () => {
+    const calls: Array<{ url: string; method: string; body: unknown }> = [];
+    const conditional = { role: "roles/pubsub.publisher", members: ["user:a@example.com"], condition: { expression: "true" } };
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      calls.push({ url, method: init.method ?? "GET", body: init.body ? JSON.parse(String(init.body)) : undefined });
+      if (url.includes(":getIamPolicy")) return new Response(JSON.stringify({ version: 3, etag: "E", bindings: [conditional] }), { status: 200 });
+      if (init.method === "PUT") return new Response("{}", { status: 409 });
+      if (url.includes("/subscriptions/")) return new Response(JSON.stringify({ topic: "projects/slipnote-home/topics/other" }), { status: 200 });
+      return new Response("{}", { status: 200 });
+    });
+    await expect(setUpNestEvents("slipnote-home", "at")).rejects.toThrow(/different topic/);
+    expect(calls.find((c) => c.url.includes(":getIamPolicy"))?.url).toContain("requestedPolicyVersion=3");
+    const policy = calls.find((c) => c.url.endsWith(":setIamPolicy"))?.body as { policy: { bindings: unknown[] } };
+    expect(policy.policy.bindings).toEqual([conditional, { role: "roles/pubsub.publisher", members: ["group:sdm-publisher@googlegroups.com"] }]);
   });
 
   it("pulls events, keeps the newest for this doorbell, and acknowledges them", async () => {
@@ -153,13 +176,80 @@ describe("Nest doorbell", () => {
     await pullNestEvents(row());
     expect(acked).toEqual(["a1", "a2", "a3"]);
     expect(db.updates.at(-1)).toMatchObject({ lastEventId: "new", lastEventType: "ring" });
+    // Saved only to the connection that pulled: a sign-in or disconnect meanwhile moves the generation.
+    expect(db.wheres.at(-1)).toEqual({ householdId: "h1", generation: 0 });
+  });
+
+  it("leaves events unacknowledged when the doorbell was signed in again during the pull", async () => {
+    const data = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64");
+    const acked: string[] = [];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      if (url.endsWith(":pull")) {
+        return new Response(
+          JSON.stringify({
+            receivedMessages: [{ ackId: "b1", message: { data: data(msg({ "sdm.devices.events.DoorbellChime.Chime": { eventSessionId: "s9" } })) } }],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith(":acknowledge")) acked.push(...(JSON.parse(String(init.body)) as { ackIds: string[] }).ackIds);
+      return new Response("{}", { status: 200 });
+    });
+    // The pull started on generation 0; a new sign-in moved it to 1 before the messages came back.
+    // Another household, so the one-second gap after the previous test's pull doesn't skip this one.
+    db.current = row({ householdId: "h2", generation: 1 });
+    db.updates.length = 0;
+    let pulls = 0;
+    const realFetch = globalThis.fetch;
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      if (url.endsWith(":pull")) pulls++;
+      return realFetch(url, init);
+    });
+    await pullNestEvents(row({ householdId: "h2" }));
+    expect(pulls).toBe(1);
+    expect(acked).toEqual([]);
+    expect(db.updates).toEqual([]);
+  });
+
+  it("waits for a sign-in in progress before sorting or acknowledging pulled events", async () => {
+    const data = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64");
+    const acked: string[] = [];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      if (url.endsWith(":pull")) {
+        // A ring from the doorbell the new sign-in is about to save: the old row doesn't know this device.
+        const ring = msg({ "sdm.devices.events.DoorbellChime.Chime": { eventSessionId: "s7" } }, undefined, "enterprises/p1/devices/new-bell");
+        return new Response(JSON.stringify({ receivedMessages: [{ ackId: "c1", message: { data: data(ring) } }] }), { status: 200 });
+      }
+      if (url.endsWith(":acknowledge")) acked.push(...(JSON.parse(String(init.body)) as { ackIds: string[] }).ackIds);
+      return new Response("{}", { status: 200 });
+    });
+    db.current = row({ householdId: "h3" });
+    db.updates.length = 0;
+    let finishSignIn!: () => void;
+    const signIn = withNestCleanup("h3", async () => {
+      await new Promise<void>((r) => (finishSignIn = r));
+      db.current = row({ householdId: "h3", deviceName: "enterprises/p1/devices/new-bell", generation: 1 });
+    });
+    const pull = pullNestEvents(row({ householdId: "h3" }));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(acked).toEqual([]); // Still waiting for the sign-in.
+    finishSignIn();
+    await signIn;
+    await pull;
+    expect(acked).toEqual([]);
+    expect(db.updates).toEqual([]);
   });
 
   it("keeps one alert per visit: a person seen after the ring doesn't flash again", () => {
     const at = new Date();
     const ring = { id: "s1", type: "ring" as const, at };
     expect(newerDoorEvent(ring, { id: "s1", type: "person", at: new Date(at.getTime() + 2000) })).toBe(ring);
-    expect(newerDoorEvent({ id: "s1", type: "motion", at }, { id: "s1", type: "ring", at: new Date(at.getTime() + 2000) })).toMatchObject({ id: "s1", type: "ring", at });
+    // The ring keeps its own time, so a TV seeing it for the first time still finds it fresh.
+    expect(newerDoorEvent({ id: "s1", type: "motion", at }, { id: "s1", type: "ring", at: new Date(at.getTime() + 2000) })).toMatchObject({
+      id: "s1",
+      type: "ring",
+      at: new Date(at.getTime() + 2000),
+    });
     expect(newerDoorEvent(ring, { id: "s2", type: "motion", at: new Date(at.getTime() + 60_000) })).toMatchObject({ id: "s2" });
   });
 
@@ -175,5 +265,53 @@ describe("Nest doorbell", () => {
     // The same press reported twice stays one ring; a later person update in the visit doesn't replace it.
     expect(newerDoorEvent(again, { ...again!, at: new Date(at.getTime() + 41_000) })).toBe(again);
     expect(newerDoorEvent(again, { id: "s1", type: "person", at: new Date(at.getTime() + 50_000) })).toBe(again);
+  });
+});
+
+describe("withNestCleanup", () => {
+  function gate() {
+    let open!: () => void;
+    const p = new Promise<void>((r) => (open = r));
+    return { p, open };
+  }
+
+  it("runs a sign-in and a disconnect for one household strictly one after the other", async () => {
+    const log: string[] = [];
+    const exchange = gate();
+    const signIn = withNestCleanup("h1", async () => {
+      log.push("sign-in read");
+      await exchange.p; // Google is being asked
+      log.push("sign-in save");
+    });
+    const disconnect = withNestCleanup("h1", async () => {
+      log.push("disconnect reset");
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(log).toEqual(["sign-in read"]); // the reset can't land between read and save
+    exchange.open();
+    await Promise.all([signIn, disconnect]);
+    expect(log).toEqual(["sign-in read", "sign-in save", "disconnect reset"]);
+  });
+
+  it("makes a sign-in wait for a revoke already running, and keeps going after a failure", async () => {
+    const log: string[] = [];
+    const revoke = gate();
+    const cleanup = withNestCleanup("h1", async () => {
+      await revoke.p;
+      log.push("revoked");
+      throw new Error("Google down");
+    });
+    const signIn = withNestCleanup("h1", async () => {
+      log.push("sign-in");
+      return 7;
+    });
+    const other = await withNestCleanup("h2", async () => "other household runs at once");
+    expect(other).toBe("other household runs at once");
+    expect(log).toEqual([]);
+    revoke.open();
+    await expect(cleanup).rejects.toThrow("Google down");
+    await expect(signIn).resolves.toBe(7);
+    expect(log).toEqual(["revoked", "sign-in"]);
   });
 });

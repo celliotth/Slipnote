@@ -35,37 +35,42 @@ export function Slideshow({
 
   useEffect(() => {
     if (!order.length) return;
-    const t = setInterval(() => setIndex((i) => i + 1), Math.max(5, seconds) * 1000);
-    return () => clearInterval(t);
-  }, [order.length, seconds]);
-
-  useEffect(() => {
-    if (!order.length) return;
     const id = order[index % order.length]!;
     const url = photoUrl(id);
     const img = new Image();
     let cancelled = false;
-    img.onload = () => {
-      if (cancelled) return;
-      failures.current = 0;
-      setLayers((cur) => (cur.showA ? { ...cur, b: url, showA: false, n: cur.n + 1 } : { ...cur, a: url, showA: true, n: cur.n + 1 }));
-    };
-    let retry: ReturnType<typeof setTimeout> | undefined;
-    img.onerror = () => {
-      if (cancelled) return;
+    let settled = false;
+    let advance: ReturnType<typeof setTimeout> | undefined;
+    const period = Math.max(5, seconds) * 1000;
+    const failed = () => {
+      if (cancelled || settled) return;
+      settled = true;
+      img.src = "";
       // Skip a broken photo, but back off so a server that's down (or a screen that was removed)
       // doesn't get hammered with requests. After a full pass of failures, wait the normal interval.
       failures.current += 1;
-      const delay = failures.current >= order.length ? Math.max(5, seconds) * 1000 : Math.min(failures.current * 2000, 10_000);
-      retry = setTimeout(() => setIndex((i) => i + 1), delay);
+      const delay = failures.current >= order.length ? period : Math.min(failures.current * 2000, 10_000);
+      advance = setTimeout(() => setIndex((i) => i + 1), delay);
     };
+    img.onload = () => {
+      if (cancelled || settled) return;
+      settled = true;
+      failures.current = 0;
+      setLayers((cur) => (cur.showA ? { ...cur, b: url, showA: false, n: cur.n + 1 } : { ...cur, a: url, showA: true, n: cur.n + 1 }));
+      // Each photo gets its full time on screen, counted from when it is ready.
+      advance = setTimeout(() => setIndex((i) => i + 1), period);
+    };
+    img.onerror = failed;
+    // A photo that never finishes loading counts as broken, so the show moves on.
+    const loadLimit = setTimeout(failed, 30_000);
     img.src = url;
     // Warm the next photo so the fade never waits on the network.
     const next = new Image();
     next.src = photoUrl(order[(index + 1) % order.length]!);
     return () => {
       cancelled = true;
-      if (retry) clearTimeout(retry);
+      clearTimeout(loadLimit);
+      if (advance) clearTimeout(advance);
     };
   }, [index, order, photoUrl, seconds]);
 
@@ -85,8 +90,10 @@ export function Slideshow({
           animation: `slipnote-kenburns ${Math.max(5, seconds) + 2}s ease-out forwards`,
         } as React.CSSProperties)
       : undefined;
+  // A photo taken out of the list (deleted, or the folder changed) stops showing, even if the next one is slow.
+  const eligible = new Set(order.map((id) => photoUrl(id)));
   const layer = (url: string | null, visible: boolean, n: number) =>
-    url ? (
+    url && eligible.has(url) ? (
       <div
         className="absolute inset-0 bg-black transition-opacity duration-[1500ms] ease-in-out"
         style={{ opacity: visible ? 1 : 0 }}

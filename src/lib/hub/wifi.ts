@@ -8,7 +8,9 @@ export function escapeWifiValue(v: string): string {
 /** The standard Wi-Fi join payload that phone cameras understand. */
 export function wifiPayload(ssid: string, password: string, security: string, hidden: boolean): string {
   const t = security === "nopass" ? "nopass" : security === "WEP" ? "WEP" : "WPA";
-  return `WIFI:T:${t};S:${escapeWifiValue(ssid)};${t === "nopass" ? "" : `P:${escapeWifiValue(password)};`}${hidden ? "H:true;" : ""};`;
+  // A name made only of hex digits ("Cafe", "4142") could be read as hex bytes: quote it, as the format asks.
+  const name = /^[0-9A-Fa-f]+$/.test(ssid) ? `"${escapeWifiValue(ssid)}"` : escapeWifiValue(ssid);
+  return `WIFI:T:${t};S:${name};${t === "nopass" ? "" : `P:${escapeWifiValue(password)};`}${hidden ? "H:true;" : ""};`;
 }
 
 /** The QR code as an SVG string, black on white, with a small quiet zone. */
