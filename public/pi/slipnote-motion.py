@@ -3,8 +3,8 @@
 
 Runs on the TV computer (Linux, X11), outside the browser. It watches the USB webcam and, when
 someone moves, sends the SlipNote screen a key press (Left Shift), which wakes it. Every 30 seconds
-it also sends Right Shift ("my camera works") or Right Ctrl ("I can't open the camera"), so the page
-knows to leave the camera to this helper. Nothing is recorded or sent anywhere: each picture is
+it also sends Right Shift twice ("my camera works"), or Right Ctrl twice when the camera is busy
+(the page has it), so the page leaves the camera to this helper. Nothing is recorded or sent anywhere: each picture is
 shrunk to 64 by 48 grey dots, compared with the last one, and thrown away.
 
 Needs only Python 3 and the X11 libraries every Linux desktop has (no OpenCV, ffmpeg or xdotool).
@@ -73,6 +73,12 @@ class Keys:
         if not self.dpy:
             self.dpy = self.x11.XOpenDisplay(None)
         return self.dpy
+
+    def signal(self, name):
+        """A status signal for the page: the key twice, 0.1 s apart (one press is just a person at a keyboard)."""
+        self.press(name)
+        time.sleep(0.1)
+        self.press(name)
 
     def press(self, name):
         dpy = self._display()
@@ -197,7 +203,7 @@ def shrink(data, w, h, stride):
 def watch(keys):
     cam = Camera(DEVICE)
     log(f"camera open: {DEVICE} {cam.w}x{cam.h}")
-    keys.press("Shift_R")
+    keys.signal("Shift_R")
     prev, prev_mean, streak, noise = None, 0.0, 0, 0.0
     last_sample = last_beat = last_status = time.monotonic()
     best, wakes, frames, same = 0.0, 0, 0, 0
@@ -209,7 +215,7 @@ def watch(keys):
                 raise OSError(errno.EIO, "no pictures from the camera for 5 seconds")
             now = time.monotonic()
             if now - last_beat >= BEAT_S:
-                keys.press("Shift_R")
+                keys.signal("Shift_R")
                 last_beat = now
             if now - last_status >= 60:
                 log(f"ok: {frames} pictures, most movement {best:.1f}% (wakes at {WAKE_SHARE * 100:.1f}%), woke {wakes}x, noise {noise:.1f}")
@@ -264,8 +270,10 @@ def main():
         try:
             watch(keys)
         except OSError as e:
-            # Most often the browser still has the camera: Right Ctrl asks the page to let go.
-            keys.press("Control_R")
+            # Busy: the browser still has the camera, so Right Ctrl (twice) asks the page to let go.
+            # Any other problem: say nothing to the page, which goes back to its own camera after 3 minutes.
+            if e.errno == errno.EBUSY:
+                keys.signal("Control_R")
             if time.monotonic() - last_complaint > 300:
                 log(f"camera not available ({e}); trying again")
                 last_complaint = time.monotonic()

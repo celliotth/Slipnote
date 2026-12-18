@@ -84,8 +84,8 @@ export function usePresence(enabled: boolean): {
 
     // The SlipNote motion helper: a small program on the TV computer that watches the webcam itself
     // (outside the browser, so a stuck browser camera can't stop the screen waking). It talks to the
-    // page with keys nobody presses on a wall screen: Right Shift every 30 s = "the helper's camera
-    // works", Right Ctrl = "the helper is here but can't open the camera" (often because this page
+    // page with keys nobody presses on a wall screen: Right Shift twice every 30 s = "the helper's
+    // camera works", Right Ctrl twice = "the helper is here but the camera is busy" (because this page
     // has it: the page lets go), Left Shift = someone moved. While the helper is heard, the page
     // leaves the camera alone; if it goes quiet for 3 minutes, the page uses the camera again.
     let helperAt = 0;
@@ -93,6 +93,22 @@ export function usePresence(enabled: boolean): {
     let resumeCamera = () => {};
     let pageCameraOpen = () => false;
     const helperOn = () => helperAt > 0 && Date.now() - helperAt < HELPER_QUIET_MS;
+    // Status signals come as a double press (two of the same key within 0.4 s), so one real press of
+    // Right Shift or Right Ctrl on a keyboard is just a touch and never takes the camera.
+    const pending: Partial<Record<string, ReturnType<typeof setTimeout>>> = {};
+    const helperStatus = (code: string) => {
+      const first = !helperOn();
+      helperAt = Date.now();
+      if (first) releaseCamera();
+      const works = code === "ShiftRight";
+      setAvailable(works);
+      if (showCheck)
+        setCheck({
+          camera: works ? "SlipNote motion helper: watching the camera" : "SlipNote motion helper: can't open the camera",
+          level: 0,
+          wakes: WAKE_SHARE * 100,
+        });
+    };
     const helperKey = (e: KeyboardEvent): boolean => {
       if (e.code !== "ShiftRight" && e.code !== "ControlRight" && e.code !== "ShiftLeft") return false;
       if (e.code === "ShiftLeft") {
@@ -101,17 +117,19 @@ export function usePresence(enabled: boolean): {
         seen(true);
         return true;
       }
-      const first = !helperOn();
-      helperAt = Date.now();
-      if (first) releaseCamera();
-      const works = e.code === "ShiftRight";
-      setAvailable(works);
-      if (showCheck)
-        setCheck({
-          camera: works ? "SlipNote motion helper: watching the camera" : "SlipNote motion helper: can't open the camera",
-          level: 0,
-          wakes: WAKE_SHARE * 100,
-        });
+      const code = e.code;
+      const waiting = pending[code];
+      if (waiting) {
+        clearTimeout(waiting);
+        delete pending[code];
+        helperStatus(code);
+      } else {
+        // A single press is a person at a keyboard: it counts as a touch once no second press follows.
+        pending[code] = setTimeout(() => {
+          delete pending[code];
+          if (!stopped) seen(true);
+        }, 400);
+      }
       return true;
     };
     const helperWatch = setInterval(() => {
@@ -133,6 +151,7 @@ export function usePresence(enabled: boolean): {
     wakeEvents.forEach((e) => window.addEventListener(e, touched, { passive: true }));
     const unTouch = () => {
       clearInterval(helperWatch);
+      Object.values(pending).forEach((t) => clearTimeout(t));
       wakeEvents.forEach((e) => window.removeEventListener(e, touched));
     };
 
