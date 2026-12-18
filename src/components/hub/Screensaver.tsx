@@ -96,11 +96,26 @@ export function usePresence(enabled: boolean): {
     // Status signals come as a double press (two of the same key within 0.4 s), so one real press of
     // Right Shift or Right Ctrl on a keyboard is just a touch and never takes the camera.
     const pending: Partial<Record<string, ReturnType<typeof setTimeout>>> = {};
+    // "Busy" handoffs are bounded: if the page lets go twice and the helper still never reports a working
+    // camera, the page keeps its own camera and ignores "busy" for 30 minutes (a helper that can't use
+    // this camera, or another program holding it, must not keep taking it away).
+    let busyReleases = 0;
+    let ignoreBusyUntil = 0;
     const helperStatus = (code: string) => {
+      const works = code === "ShiftRight";
+      if (works) busyReleases = 0;
+      else if (Date.now() < ignoreBusyUntil) return;
       const first = !helperOn();
+      if (first && !works) {
+        busyReleases += 1;
+        if (busyReleases > 2) {
+          busyReleases = 0;
+          ignoreBusyUntil = Date.now() + 30 * 60_000;
+          return;
+        }
+      }
       helperAt = Date.now();
       if (first) releaseCamera();
-      const works = code === "ShiftRight";
       setAvailable(works);
       if (showCheck)
         setCheck({

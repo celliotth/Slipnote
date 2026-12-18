@@ -227,7 +227,9 @@ first movement brings the calendar back.
   camera works), Right Ctrl twice (the camera is busy; the page lets go of it), Left Shift (someone
   moved). A single Right Shift or Ctrl from a real keyboard is just a touch. If the helper
   can't open the camera for any reason but "busy", it stays quiet, so after 3 minutes the page
-  uses its own camera again; until a camera works, the screen just stays awake. While it's heard, the page leaves the camera alone; if it stops for 3 minutes, the page
+  uses its own camera again; until a camera works, the screen just stays awake. If the page has let go of the
+  camera twice and the helper still never reports it working, the page keeps its own camera and
+  ignores "busy" for 30 minutes. While it's heard, the page leaves the camera alone; if it stops for 3 minutes, the page
   uses the camera again. While it runs, read `~/.cache/slipnote-motion.log` (a status line every
   minute: pictures seen, most movement, wakes). To watch the movement level live, stop it first
   (`pkill -f slipnote-motion.py`; only one program can have the camera), run
