@@ -13,6 +13,8 @@ const MOTION_KEY = "slipnote-hub-last-motion";
 const FROZEN_MS = 30_000;
 /** A gap this long between two checks means the computer was asleep: open the camera fresh. */
 const RESUME_GAP_MS = 60_000;
+/** How long to wait for the browser to answer a camera request before saying it is stuck. */
+const ASK_MS = 20_000;
 /** Share of the picture that must change, two frames running, to count as someone moving. */
 const WAKE_SHARE = 0.012;
 /** Fully Kiosk Browser's JavaScript interface (Fire tablets and other Android tablets). */
@@ -143,6 +145,7 @@ export function usePresence(enabled: boolean): {
     let frozenSince = 0;
     let frozenRestarts = 0;
     let lastSampleAt = Date.now();
+    let unanswered: ReturnType<typeof setTimeout> | undefined;
     // The camera's own flicker from frame to frame (average per pixel), so a noisy dark picture
     // doesn't count as someone moving now that the bar drops in the dark.
     let noise = 0;
@@ -246,11 +249,26 @@ export function usePresence(enabled: boolean): {
       // first camera running with nobody to stop it.
       if (opening || stopped) return;
       opening = true;
+      // A camera request the browser never answers (a kiosk browser can hide its "Allow camera?" question,
+      // so nobody can click it) would otherwise wait silently forever. Say so in the camera check, and
+      // keep the screen awake meanwhile; if the answer comes later, the camera still opens then.
+      clearTimeout(unanswered);
+      unanswered = setTimeout(() => {
+        if (!opening || stopped) return;
+        setAvailable(false);
+        if (showCheck)
+          setCheck({
+            camera: "Waiting for permission to use the camera. The browser never asked or got no answer: allow this address to use the camera.",
+            level: 0,
+            wakes: WAKE_SHARE * 100,
+          });
+      }, ASK_MS);
       navigator.mediaDevices
         // The front camera, where there is a choice (a Surface or other tablet also has a back one).
         .getUserMedia({ video: { facingMode: { ideal: "user" }, width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 5 } }, audio: false })
         .finally(() => {
           opening = false;
+          clearTimeout(unanswered);
         })
         .then((s) => {
           if (stopped || stream) {
@@ -300,6 +318,7 @@ export function usePresence(enabled: boolean): {
       unTouch();
       navigator.mediaDevices.removeEventListener?.("devicechange", plugged);
       clearTimeout(retry);
+      clearTimeout(unanswered);
       closeCamera();
       video.remove();
     };
