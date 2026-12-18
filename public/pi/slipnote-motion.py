@@ -176,18 +176,19 @@ class Camera:
 
 
 def shrink(data, w, h, stride):
-    """YUYV picture -> 64x48 grey values (averaged blocks of the Y bytes)."""
-    bw, bh = w // W, h // H
+    """YUYV picture -> 64x48 grey values (averaged blocks of the Y bytes, covering the whole picture)."""
+    xs = [gx * w // W for gx in range(W + 1)]
+    ys = [gy * h // H for gy in range(H + 1)]
     out = [0.0] * (W * H)
-    n = bw * bh
     for gy in range(H):
+        y0, y1 = ys[gy], ys[gy + 1]
         for gx in range(W):
+            x0, x1 = xs[gx], xs[gx + 1]
             total = 0
-            x0 = gx * bw * 2
-            for yy in range(gy * bh, gy * bh + bh):
-                row = yy * stride + x0
-                total += sum(data[row : row + bw * 2 : 2])
-            out[gy * W + gx] = total / n
+            for yy in range(y0, y1):
+                row = yy * stride
+                total += sum(data[row + x0 * 2 : row + x1 * 2 : 2])
+            out[gy * W + gx] = total / max(1, (x1 - x0) * (y1 - y0))
     return out
 
 
@@ -224,10 +225,13 @@ def watch(keys):
                 prev, prev_mean = grey, mean
                 continue
             changed = 0
-            raw = 0.0
+            raw = 0.0  # plain change, for spotting a stuck camera
+            flicker = 0.0  # change after taking out the room getting lighter or darker
             for a, b in zip(grey, prev):
                 raw += abs(a - b)
-                if abs(a - mean - (b - prev_mean)) > bar:
+                d = abs(a - mean - (b - prev_mean))
+                flicker += d
+                if d > bar:
                     changed += 1
             # The very same picture again and again: the camera is stuck. Open it again.
             same = same + 1 if raw == 0 and mean > 4 else 0
@@ -237,8 +241,8 @@ def watch(keys):
             share = changed / len(grey)
             best = max(best, share * 100)
             streak = streak + 1 if share > WAKE_SHARE else 0
-            if raw > 0 and streak == 0:
-                pix = raw / len(grey)
+            if flicker > 0 and streak == 0:
+                pix = flicker / len(grey)
                 noise = noise * 0.95 + pix * 0.05 if noise else pix
             if CHECK:
                 print(f"movement {share * 100:5.1f}%  {'MOVING' if share > WAKE_SHARE else 'still'}  light {mean:.0f}", flush=True)

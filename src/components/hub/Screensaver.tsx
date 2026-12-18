@@ -91,6 +91,7 @@ export function usePresence(enabled: boolean): {
     let helperAt = 0;
     let releaseCamera = () => {};
     let resumeCamera = () => {};
+    let pageCameraOpen = () => false;
     const helperOn = () => helperAt > 0 && Date.now() - helperAt < HELPER_QUIET_MS;
     const helperKey = (e: KeyboardEvent): boolean => {
       if (e.code !== "ShiftRight" && e.code !== "ControlRight" && e.code !== "ShiftLeft") return false;
@@ -117,7 +118,8 @@ export function usePresence(enabled: boolean): {
       if (helperAt > 0 && !helperOn()) {
         // The helper stopped: no camera until the page's own one opens (the screen stays awake).
         helperAt = 0;
-        setAvailable(false);
+        // The page's own camera may already be open again (plugged in, or a late answer): keep it counted.
+        if (!pageCameraOpen()) setAvailable(false);
         resumeCamera();
       }
     }, 30_000);
@@ -359,6 +361,7 @@ export function usePresence(enabled: boolean): {
     resumeCamera = () => {
       if (!stream && !retry) open();
     };
+    pageCameraOpen = () => stream !== null;
     open();
     // A webcam plugged in (or found by the computer) after the page opened: try it straight away.
     const plugged = () => {

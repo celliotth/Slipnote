@@ -226,7 +226,7 @@ first movement brings the calendar back.
   `python3 /home/USER/.local/bin/slipnote-motion.py`). Keys it sends: Right Shift every 30 s (its
   camera works), Right Ctrl (it can't open the camera; the page lets go of it), Left Shift (someone
   moved). While it's heard, the page leaves the camera alone; if it stops for 3 minutes, the page
-  uses the camera again. `python3 slipnote-motion.py --check` prints the movement level live; a
+  uses the camera again. `python3 ~/.local/bin/slipnote-motion.py --check` prints the movement level live; a
   status line goes to `~/.cache/slipnote-motion.log` every minute. Not for the Wayland (cage) boxes
   the setup line makes.
 
