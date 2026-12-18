@@ -203,9 +203,9 @@ def shrink(data, w, h, stride):
 def watch(keys):
     cam = Camera(DEVICE)
     log(f"camera open: {DEVICE} {cam.w}x{cam.h}")
-    keys.signal("Shift_R")
     prev, prev_mean, streak, noise = None, 0.0, 0, 0.0
-    last_sample = last_beat = last_status = time.monotonic()
+    last_sample = last_status = time.monotonic()
+    last_beat = None  # "my camera works" is only said once real, changing pictures come in
     best, wakes, frames, same = 0.0, 0, 0, 0
     last_wake = 0.0
     try:
@@ -214,9 +214,6 @@ def watch(keys):
             if data is None:
                 raise OSError(errno.EIO, "no pictures from the camera for 5 seconds")
             now = time.monotonic()
-            if now - last_beat >= BEAT_S:
-                keys.signal("Shift_R")
-                last_beat = now
             if now - last_status >= 60:
                 log(f"ok: {frames} pictures, most movement {best:.1f}% (wakes at {WAKE_SHARE * 100:.1f}%), woke {wakes}x, noise {noise:.1f}")
                 best, wakes, frames, last_status = 0.0, 0, 0, now
@@ -244,6 +241,9 @@ def watch(keys):
             if same > 75:
                 raise OSError(errno.EIO, "the picture is stuck")
             prev, prev_mean = grey, mean
+            if same == 0 and (last_beat is None or now - last_beat >= BEAT_S):
+                keys.signal("Shift_R")
+                last_beat = now
             share = changed / len(grey)
             best = max(best, share * 100)
             streak = streak + 1 if share > WAKE_SHARE else 0

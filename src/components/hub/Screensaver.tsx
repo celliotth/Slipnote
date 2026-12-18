@@ -96,26 +96,41 @@ export function usePresence(enabled: boolean): {
     // Status signals come as a double press (two of the same key within 0.4 s), so one real press of
     // Right Shift or Right Ctrl on a keyboard is just a touch and never takes the camera.
     const pending: Partial<Record<string, ReturnType<typeof setTimeout>>> = {};
-    // "Busy" handoffs are bounded: if the page lets go twice and the helper still never reports a working
-    // camera, the page keeps its own camera and ignores "busy" for 30 minutes (a helper that can't use
-    // this camera, or another program holding it, must not keep taking it away).
-    let busyReleases = 0;
+    // "Busy" handoffs are bounded: if the page has let go and the helper still says "busy" 20 s later
+    // without ever reporting a working camera, something else holds it (or the helper can't use it):
+    // the page takes its own camera back and ignores "busy" for 30 minutes.
+    let releasedAt = 0; // when the page last let go for the helper (0 = not let go)
+    let workedSince = false; // the helper reported a working camera since then
     let ignoreBusyUntil = 0;
     const helperStatus = (code: string) => {
       const works = code === "ShiftRight";
-      if (works) busyReleases = 0;
-      else if (Date.now() < ignoreBusyUntil) return;
-      const first = !helperOn();
-      if (first && !works) {
-        busyReleases += 1;
-        if (busyReleases > 2) {
-          busyReleases = 0;
-          ignoreBusyUntil = Date.now() + 30 * 60_000;
+      const now = Date.now();
+      if (works) {
+        ignoreBusyUntil = 0;
+        if (!releasedAt) {
+          releasedAt = now;
+          releaseCamera();
+        }
+        workedSince = true;
+      } else {
+        if (now < ignoreBusyUntil) return;
+        if (!releasedAt || workedSince) {
+          // A new "busy" spell: let go (again) and give the helper 20 s to open the camera.
+          releasedAt = now;
+          workedSince = false;
+          releaseCamera();
+        } else if (now - releasedAt > 20_000) {
+          ignoreBusyUntil = now + 30 * 60_000;
+          helperAt = 0;
+          releasedAt = 0;
+          if (!pageCameraOpen()) setAvailable(false);
+          resumeCamera();
+          if (showCheck)
+            setCheck({ camera: "SlipNote motion helper can't get the camera: using the page's camera", level: 0, wakes: WAKE_SHARE * 100 });
           return;
         }
       }
-      helperAt = Date.now();
-      if (first) releaseCamera();
+      helperAt = now;
       setAvailable(works);
       if (showCheck)
         setCheck({
@@ -151,6 +166,7 @@ export function usePresence(enabled: boolean): {
       if (helperAt > 0 && !helperOn()) {
         // The helper stopped: no camera until the page's own one opens (the screen stays awake).
         helperAt = 0;
+        releasedAt = 0;
         // The page's own camera may already be open again (plugged in, or a late answer): keep it counted.
         if (!pageCameraOpen()) setAvailable(false);
         resumeCamera();
