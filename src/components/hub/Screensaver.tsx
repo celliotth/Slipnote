@@ -15,6 +15,8 @@ const FROZEN_MS = 30_000;
 const RESUME_GAP_MS = 60_000;
 /** How long to wait for the browser to answer a camera request before saying it is stuck. */
 const ASK_MS = 20_000;
+/** The motion helper says it's there every 30 seconds; this long without a word, and it's gone. */
+const HELPER_QUIET_MS = 3 * 60_000;
 /** Share of the picture that must change, two frames running, to count as someone moving. */
 const WAKE_SHARE = 0.012;
 /** Fully Kiosk Browser's JavaScript interface (Fire tablets and other Android tablets). */
@@ -78,12 +80,59 @@ export function usePresence(enabled: boolean): {
       }
     };
 
+    const showCheck = new URLSearchParams(window.location.search).get("motion") === "1";
+
+    // The SlipNote motion helper: a small program on the TV computer that watches the webcam itself
+    // (outside the browser, so a stuck browser camera can't stop the screen waking). It talks to the
+    // page with keys nobody presses on a wall screen: Right Shift every 30 s = "the helper's camera
+    // works", Right Ctrl = "the helper is here but can't open the camera" (often because this page
+    // has it: the page lets go), Left Shift = someone moved. While the helper is heard, the page
+    // leaves the camera alone; if it goes quiet for 3 minutes, the page uses the camera again.
+    let helperAt = 0;
+    let releaseCamera = () => {};
+    let resumeCamera = () => {};
+    const helperOn = () => helperAt > 0 && Date.now() - helperAt < HELPER_QUIET_MS;
+    const helperKey = (e: KeyboardEvent): boolean => {
+      if (e.code !== "ShiftRight" && e.code !== "ControlRight" && e.code !== "ShiftLeft") return false;
+      if (e.code === "ShiftLeft") {
+        // Movement only counts from a helper the page already knows (a real keyboard's Shift still wakes).
+        if (!helperOn()) return false;
+        seen(true);
+        return true;
+      }
+      const first = !helperOn();
+      helperAt = Date.now();
+      if (first) releaseCamera();
+      const works = e.code === "ShiftRight";
+      setAvailable(works);
+      if (showCheck)
+        setCheck({
+          camera: works ? "SlipNote motion helper: watching the camera" : "SlipNote motion helper: can't open the camera",
+          level: 0,
+          wakes: WAKE_SHARE * 100,
+        });
+      return true;
+    };
+    const helperWatch = setInterval(() => {
+      if (helperAt > 0 && !helperOn()) {
+        // The helper stopped: no camera until the page's own one opens (the screen stays awake).
+        helperAt = 0;
+        setAvailable(false);
+        resumeCamera();
+      }
+    }, 30_000);
+
     // A touch, click or key always wakes the screen, camera or not (tablets, touch screens).
-    const touched = () => seen(true);
+    const touched = (e: Event) => {
+      if (e instanceof KeyboardEvent && helperKey(e)) return;
+      seen(true);
+    };
     const wakeEvents = ["pointerdown", "touchstart", "keydown", "wheel"] as const;
     wakeEvents.forEach((e) => window.addEventListener(e, touched, { passive: true }));
-    const unTouch = () => wakeEvents.forEach((e) => window.removeEventListener(e, touched));
-    const showCheck = new URLSearchParams(window.location.search).get("motion") === "1";
+    const unTouch = () => {
+      clearInterval(helperWatch);
+      wakeEvents.forEach((e) => window.removeEventListener(e, touched));
+    };
 
     const fully = (window as unknown as { fully?: Fully }).fully;
     if (fully?.bind) {
@@ -247,14 +296,14 @@ export function usePresence(enabled: boolean): {
     const open = () => {
       // One camera request at a time: a second one (a camera plugged in meanwhile) would leave the
       // first camera running with nobody to stop it.
-      if (opening || stopped) return;
+      if (opening || stopped || helperOn()) return;
       opening = true;
       // A camera request the browser never answers (a kiosk browser can hide its "Allow camera?" question,
       // so nobody can click it) would otherwise wait silently forever. Say so in the camera check, and
       // keep the screen awake meanwhile; if the answer comes later, the camera still opens then.
       clearTimeout(unanswered);
       unanswered = setTimeout(() => {
-        if (!opening || stopped) return;
+        if (!opening || stopped || helperOn()) return;
         setAvailable(false);
         if (showCheck)
           setCheck({
@@ -271,7 +320,7 @@ export function usePresence(enabled: boolean): {
           clearTimeout(unanswered);
         })
         .then((s) => {
-          if (stopped || stream) {
+          if (stopped || stream || helperOn()) {
             s.getTracks().forEach((t) => t.stop());
             return;
           }
@@ -292,7 +341,7 @@ export function usePresence(enabled: boolean): {
           timer = setInterval(sample, 400);
         })
         .catch((e: unknown) => {
-          if (stopped) return;
+          if (stopped || helperOn()) return;
           setAvailable(false);
           if (showCheck) setCheck({ camera: `Camera blocked: ${e instanceof Error ? e.message : String(e)}`, level: 0, wakes: WAKE_SHARE * 100 });
           // A camera that is busy or still starting up: try again in a minute (a refusal just fails again).
@@ -301,6 +350,14 @@ export function usePresence(enabled: boolean): {
             open();
           }, 60_000);
         });
+    };
+    releaseCamera = () => {
+      clearTimeout(retry);
+      retry = undefined;
+      closeCamera();
+    };
+    resumeCamera = () => {
+      if (!stream && !retry) open();
     };
     open();
     // A webcam plugged in (or found by the computer) after the page opened: try it straight away.
