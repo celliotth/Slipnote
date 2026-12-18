@@ -237,8 +237,9 @@ def watch(keys):
                 if d > bar:
                     changed += 1
             # The very same picture again and again: the camera is stuck. Open it again.
-            same = same + 1 if raw == 0 and mean > 4 else 0
-            if same > 75:
+            # (A pitch-dark room can give a few identical black pictures, so dark gets longer: 3 minutes.)
+            same = same + 1 if raw == 0 else 0
+            if same > (75 if mean > 4 else 450):
                 raise OSError(errno.EIO, "the picture is stuck")
             prev, prev_mean = grey, mean
             if same == 0 and (last_beat is None or now - last_beat >= BEAT_S):
