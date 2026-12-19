@@ -225,7 +225,7 @@ first movement brings the calendar back.
   `~/.local/bin/slipnote-motion.py` and start it at login (`~/.config/autostart`, Exec
   `python3 /home/USER/.local/bin/slipnote-motion.py`). Keys it sends: Right Shift twice every 30 s (its
   camera works), Right Ctrl twice (the camera is busy; the page lets go of it), Left Shift (someone
-  moved). A single Right Shift or Ctrl from a real keyboard is just a touch. If the helper
+  moved; the screen shows a small random emoji at the bottom for 3 seconds, so you can see it works). A single Right Shift or Ctrl from a real keyboard is just a touch. If the helper
   can't open the camera for any reason but "busy", it stays quiet, so after 3 minutes the page
   uses its own camera again; until a camera works, the screen just stays awake. If the helper still says "busy" 20 s
   after the page let go (and never reported the camera working), the page takes its camera back and
