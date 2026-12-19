@@ -218,6 +218,23 @@ first movement brings the calendar back.
   Screen On, Enable Visual Motion Detection, Enable JavaScript Interface; motion detection and the
   JavaScript Interface need Fully's PLUS license). The screen sleeps only after Fully has reported
   motion once, so if motion detection is off it stays awake.
+- **Motion helper (Linux desktop TV computers, X11).** When the browser's own camera use is
+  unreliable (a kiosk browser can leave the camera request hanging with nobody to answer it),
+  `public/pi/slipnote-motion.py` watches the webcam outside the browser and wakes the screen with a
+  key press. It needs only Python 3 and the desktop's X11 libraries. Save it as
+  `~/.local/bin/slipnote-motion.py` and start it at login (`~/.config/autostart`, Exec
+  `python3 /home/USER/.local/bin/slipnote-motion.py`). Keys it sends: Right Shift twice every 30 s (its
+  camera works), Right Ctrl twice (the camera is busy; the page lets go of it), Left Shift (someone
+  moved). A single Right Shift or Ctrl from a real keyboard is just a touch. If the helper
+  can't open the camera for any reason but "busy", it stays quiet, so after 3 minutes the page
+  uses its own camera again; until a camera works, the screen just stays awake. If the helper still says "busy" 20 s
+  after the page let go (and never reported the camera working), the page takes its camera back and
+  ignores "busy" for 30 minutes. It reports a working camera only while real pictures come in. While it's heard, the page leaves the camera alone; if it stops for 3 minutes, the page
+  uses the camera again. While it runs, read `~/.cache/slipnote-motion.log` (a status line every
+  minute: pictures seen, most movement, wakes). To watch the movement level live, stop it first
+  (`pkill -f slipnote-motion.py`; only one program can have the camera), run
+  `python3 ~/.local/bin/slipnote-motion.py --check`, then log out and in (or reboot) to start it again. Not for the Wayland (cage) boxes
+  the setup line makes.
 
 ## Each screen its own way
 
