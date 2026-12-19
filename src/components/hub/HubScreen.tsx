@@ -16,7 +16,7 @@ import {
 import { forgetSavedScreen } from "@/lib/hub/saved-screen";
 import { CameraLayer, rowTileWidth, tileWidthVmin, type HubCamera, type HubDoorbell, type HubSecurityCam, type TileSize } from "./CameraLayer";
 import { Slideshow } from "./Slideshow";
-import { Screensaver, usePresence, type ScreensaverEffect, type ScreensaverStyle } from "./Screensaver";
+import { MotionEmoji, Screensaver, usePresence, type ScreensaverEffect, type ScreensaverStyle } from "./Screensaver";
 
 interface HubEvent {
   id: string;
@@ -1142,6 +1142,8 @@ export function HubScreen({ token }: { token: string | null }) {
           day={clock.date}
         />
       ) : null}
+      {/* The motion helper saw someone: a little sign for 3 s (not at night, when the screen is dark). */}
+      {token && s.presenceEnabled && !quietNow ? <MotionEmoji at={presence.helperMotion} /> : null}
       {presence.check ? (
         // Camera check (open the screen's address with ?motion=1): shows what the motion sensing sees.
         <div className="fixed left-[1vw] top-[1vw] z-[3000] max-w-[40vw] rounded-lg bg-black/85 px-[1vw] py-[0.6vw] font-mono text-[max(12px,1vw)] text-white">

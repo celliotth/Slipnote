@@ -31,6 +31,8 @@ type Fully = { bind?: (event: string, code: string) => void };
 export function usePresence(enabled: boolean): {
   available: boolean | null;
   lastMotion: number;
+  /** When the motion helper last reported movement (0 = not yet): the screen shows a little sign. */
+  helperMotion: number;
   /** Only with ?motion=1 in the screen's address: which camera, and how much it sees moving. */
   check: { camera: string; level: number; wakes: number } | null;
 } {
@@ -39,6 +41,7 @@ export function usePresence(enabled: boolean): {
   // Kept across the 15-minute reloads, so a reload doesn't wake the screen up.
   // 0 until the page is running in the browser (the page is prerendered, where there's no clock).
   const [lastMotion, setLastMotion] = useState(0);
+  const [helperMotion, setHelperMotion] = useState(0);
   const shown = useRef(0);
 
   useEffect(() => {
@@ -145,6 +148,7 @@ export function usePresence(enabled: boolean): {
         // Movement only counts from a helper the page already knows (a real keyboard's Shift still wakes).
         if (!helperOn()) return false;
         seen(true);
+        setHelperMotion(Date.now());
         return true;
       }
       const code = e.code;
@@ -434,7 +438,36 @@ export function usePresence(enabled: boolean): {
     };
   }, [enabled]);
 
-  return { available: enabled ? available : null, lastMotion, check: enabled ? check : null };
+  return { available: enabled ? available : null, lastMotion, helperMotion: enabled ? helperMotion : 0, check: enabled ? check : null };
+}
+
+const MOTION_EMOJI = ["👋", "😀", "🙂", "😎", "🤗", "🐾", "⭐", "🌟", "🎉", "🌈", "🦊", "🐻", "🐶", "🐱", "🦉", "🍀", "🌻", "🚀"];
+
+/**
+ * A small random emoji at the bottom of the screen for 3 seconds each time the motion helper sees
+ * someone, so the family can tell the helper is working.
+ */
+export function MotionEmoji({ at }: { at: number }) {
+  const [shown, setShown] = useState<{ at: number; emoji: string } | null>(null);
+  useEffect(() => {
+    // Only fresh news: a screen coming back from night mode mustn't show the last sign again.
+    if (!at || Date.now() - at > 3000) return;
+    const show = setTimeout(() => setShown({ at, emoji: MOTION_EMOJI[Math.floor(Math.random() * MOTION_EMOJI.length)] }), 0);
+    const hide = setTimeout(() => setShown((cur) => (cur?.at === at ? null : cur)), Math.max(0, at + 3000 - Date.now()));
+    return () => {
+      clearTimeout(show);
+      clearTimeout(hide);
+    };
+  }, [at]);
+  if (!shown) return null;
+  return (
+    <div
+      aria-hidden
+      className="pointer-events-none fixed bottom-[1.5vmin] left-1/2 z-[3000] -translate-x-1/2 text-[4vmin] leading-none drop-shadow-[0_0.3vmin_0.6vmin_rgba(0,0,0,0.6)]"
+    >
+      {shown.emoji}
+    </div>
+  );
 }
 
 interface Card {
